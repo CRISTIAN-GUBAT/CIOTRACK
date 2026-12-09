@@ -1,0 +1,75 @@
+<resources>
+    <string name="app_name">CIOTRACK</string>
+    <string name="login">Login</string>
+    <string name="register">Register</string>
+    <string name="email">Email</string>
+    <string name="password">Password</string>
+    <string name="full_name">Full Name</string>
+    <string name="sign_in">Sign In</string>
+    <string name="sign_up">Sign Up</string>
+    <string name="no_account">Don\'t have an account? Sign Up</string>
+    <string name="have_account">Already have an account? Sign In</string>
+
+    <string name="dashboard">Dashboard</string>
+    <string name="today_income">Today\'s Income</string>
+    <string name="weekly_income">Weekly Income</string>
+    <string name="monthly_income">Monthly Income</string>
+    <string name="total_transactions">Total Transactions</string>
+    <string name="cash_in">Cash In</string>
+    <string name="cash_out">Cash Out</string>
+    <string name="total_fees">Service Fees</string>
+
+    <string name="capture">Capture Receipt</string>
+    <string name="choose_wallet">Select E-Wallet</string>
+    <string name="scan_receipt">Scan Receipt</string>
+    <string name="processing_ocr">Processing Receipt...</string>
+    <string name="transaction_details">Transaction Details</string>
+    <string name="reference_number">Reference Number</string>
+    <string name="amount">Amount</string>
+    <string name="customer_name_label">Customer Name</string>
+    <string name="phone_number">Phone Number</string>
+    <string name="date_time">Date &amp; Time</string>
+    <string name="service_fee">Service Fee</string>
+    <string name="save_transaction">Save Transaction</string>
+
+    <string name="transactions">Transactions</string>
+    <string name="search_hint">Search by reference, name, or wallet</string>
+    <string name="filter">Filter</string>
+    <string name="transaction_history">Transaction History</string>
+
+    <string name="reports">Reports</string>
+    <string name="generate_report">Generate Report</string>
+    <string name="print_receipt">Print Receipt</string>
+    <string name="export_pdf">Export PDF</string>
+    <string name="sales_report">Sales Report</string>
+
+    <string name="accounts">Accounts</string>
+    <string name="add_account">Add Account</string>
+    <string name="account_number">Account Number</string>
+    <string name="wallet_type">Wallet Type</string>
+    <string name="no_accounts">No accounts added yet</string>
+    <string name="account_added">Account added successfully!</string>
+
+    <string name="transaction_saved">Transaction saved successfully!</string>
+    <string name="duplicate_found">Duplicate reference number found!</string>
+    <string name="ocr_success">Receipt processed successfully!</string>
+    <string name="ocr_failed">Failed to process receipt. Please try again.</string>
+    <string name="error_connection">Connection error. Please check your internet.</string>
+    <string name="error_authentication">Invalid email or password.</string>
+    <string name="error_required_field">Please fill in all required fields</string>
+    <string name="error_invalid_email">Please enter a valid email</string>
+    <string name="error_password_short">Password must be at least 6 characters</string>
+
+    <string-array name="wallet_types">
+        <item>GCash</item>
+        <item>Maya</item>
+        <item>GrabPay</item>
+        <item>ShopeePay</item>
+        <item>Coins.ph</item>
+    </string-array>
+
+    <string-array name="transaction_types">
+        <item>Cash In</item>
+        <item>Cash Out</item>
+    </string-array>
+</resources>

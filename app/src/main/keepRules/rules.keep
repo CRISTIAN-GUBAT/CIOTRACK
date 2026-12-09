@@ -1,0 +1,26 @@
+# Keep all classes in the app
+-keep class com.ciotrack.** { *; }
+
+# Keep Supabase classes
+-keep class io.github.jan.supabase.** { *; }
+
+# Keep Google ML Kit classes
+-keep class com.google.mlkit.** { *; }
+
+# Keep Kotlin metadata
+-keep class kotlin.Metadata { *; }
+
+# Keep annotations
+-keepattributes *Annotation*
+-keepattributes SourceFile,LineNumberTable
+
+# Keep Parcelable
+-keep class * implements android.os.Parcelable {
+    public static final android.os.Parcelable$Creator *;
+}
+
+# Keep R8 from removing everything
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
