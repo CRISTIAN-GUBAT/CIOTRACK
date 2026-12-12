@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.headers
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 
 class AdminRepository(private val context: Context) {
@@ -31,7 +32,9 @@ class AdminRepository(private val context: Context) {
         return try {
             val session = supabaseClient.auth.currentSessionOrNull()
             session?.accessToken
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get access token error: ${e.message}", e)
             null
         }
@@ -66,7 +69,9 @@ class AdminRepository(private val context: Context) {
                 )
             }
             Result.success(users)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get all users error: ${e.message}", e)
             Result.failure(e)
         }
@@ -99,7 +104,9 @@ class AdminRepository(private val context: Context) {
                 )
             }
             Result.success(users)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get active users error: ${e.message}", e)
             Result.failure(e)
         }
@@ -123,7 +130,9 @@ class AdminRepository(private val context: Context) {
                 )
             }
             Result.success(accounts)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get all e-wallet accounts error: ${e.message}", e)
             Result.failure(e)
         }
@@ -151,7 +160,9 @@ class AdminRepository(private val context: Context) {
                 )
             }
             Result.success(accounts)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get e-wallet accounts for user error: ${e.message}", e)
             Result.failure(e)
         }
@@ -170,7 +181,9 @@ class AdminRepository(private val context: Context) {
                 }
 
             Result.success(true)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Archive user error: ${e.message}", e)
             Result.failure(e)
         }
@@ -189,7 +202,9 @@ class AdminRepository(private val context: Context) {
                 }
 
             Result.success(true)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Unarchive user error: ${e.message}", e)
             Result.failure(e)
         }
@@ -202,7 +217,9 @@ class AdminRepository(private val context: Context) {
                 .decodeList<Map<String, String>>()
 
             Result.success(response.size)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get registered users count error: ${e.message}", e)
             Result.failure(e)
         }
@@ -219,7 +236,9 @@ class AdminRepository(private val context: Context) {
                 .decodeList<Map<String, String>>()
 
             Result.success(response.size)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get active users count error: ${e.message}", e)
             Result.failure(e)
         }
@@ -245,7 +264,9 @@ class AdminRepository(private val context: Context) {
             } else {
                 Result.success(false)
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "isUserArchived error: ${e.message}", e)
             Result.failure(e)
         }
@@ -267,7 +288,9 @@ class AdminRepository(private val context: Context) {
             } else {
                 Result.success(false)
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "isUserAdmin error: ${e.message}", e)
             Result.failure(e)
         }
@@ -322,7 +345,9 @@ class AdminRepository(private val context: Context) {
             }
 
             Result.success(transactions)
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.e(TAG, "Get all transactions for admin error: ${e.message}", e)
             Result.failure(e)
         }

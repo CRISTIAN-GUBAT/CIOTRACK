@@ -259,7 +259,7 @@ class AccountManagementActivity : ComponentActivity() {
                 errorMessage = "Failed to load accounts: ${error?.message}"
                 Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: RuntimeException) {
             Log.e("AccountManagement", "Error loading accounts: ${e.message}", e)
             errorMessage = "Error: ${e.message}"
             Toast.makeText(this, "Error loading accounts: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -267,6 +267,7 @@ class AccountManagementActivity : ComponentActivity() {
         isLoading = false
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun addAccount(name: String, accountNumber: String, walletType: String) {
         if (name.isEmpty() || accountNumber.isEmpty()) {
             Toast.makeText(this, "Please fill in all fields", Toast.LENGTH_SHORT).show()
@@ -305,6 +306,7 @@ class AccountManagementActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun updateAccount(account: EWalletAccount, name: String, accountNumber: String, walletType: String) {
         if (name.isEmpty() || accountNumber.isEmpty()) {
             Toast.makeText(this, "Please fill in all fields", Toast.LENGTH_SHORT).show()
@@ -368,7 +370,7 @@ class AccountManagementActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+            } catch (e: RuntimeException) {
                 Log.e("AccountManagement", "Delete account error: ${e.message}", e)
                 Toast.makeText(
                     this@AccountManagementActivity,

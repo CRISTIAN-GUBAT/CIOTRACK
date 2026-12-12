@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.theme.CIOTRACKTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class VerifyOtpActivity : ComponentActivity() {
@@ -45,7 +46,9 @@ class VerifyOtpActivity : ComponentActivity() {
             CIOTRACKTheme {
                 VerifyOtpScreen(
                     email = email,
-                    onVerifyClick = { otp -> performVerify(email, username, otp, mode) },
+                    onVerifyClick = { otp, setLoading ->
+                        performVerify(email, username, otp, mode, setLoading)
+                    },
                     onResendClick = { performResend(email, mode) },
                     onBackClick = {
                         if (mode == "reset") {
@@ -60,7 +63,13 @@ class VerifyOtpActivity : ComponentActivity() {
         }
     }
 
-    private fun performVerify(email: String, username: String, otp: String, mode: String) {
+    private fun performVerify(
+        email: String,
+        username: String,
+        otp: String,
+        mode: String,
+        setLoading: (Boolean) -> Unit
+    ) {
         // ✅ 8-digit validation
         if (otp.length != 8) {
             Toast.makeText(this, "Please enter the 8-digit OTP", Toast.LENGTH_SHORT).show()
@@ -68,6 +77,7 @@ class VerifyOtpActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            setLoading(true)
             try {
                 if (mode == "signup") {
                     val result = repository.verifySignupOtp(email, otp)
@@ -78,7 +88,6 @@ class VerifyOtpActivity : ComponentActivity() {
                             Toast.LENGTH_LONG
                         ).show()
 
-                        // ✅ Dito na siya pupunta sa LOGIN page (hindi dashboard)
                         startActivity(
                             Intent(this@VerifyOtpActivity, LoginActivity::class.java).apply {
                                 putExtra("registered_username", username)
@@ -110,26 +119,53 @@ class VerifyOtpActivity : ComponentActivity() {
                         ).show()
                     }
                 }
+            } catch (e: CancellationException) {
+                // Activity destroyed / coroutine cancelled — let it propagate
+                throw e
             } catch (e: Exception) {
-                Log.e("VerifyOtpActivity", "error: ${e.message}", e)
-                Toast.makeText(this@VerifyOtpActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                // The repository methods return Result for expected failures, so this
+                // branch is only reached for unexpected runtime errors. Log the full
+                // exception but show a generic message to the user (never leak internals).
+                Log.e("VerifyOtpActivity", "Unexpected verify error", e)
+                Toast.makeText(
+                    this@VerifyOtpActivity,
+                    "Something went wrong. Please try again.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                setLoading(false)
             }
         }
     }
 
     private fun performResend(email: String, mode: String) {
         lifecycleScope.launch {
-            val result = if (mode == "signup") {
-                repository.resendSignupOtp(email)
-            } else {
-                repository.sendPasswordResetOtp(email)
-            }
-            if (result.isSuccess) {
-                Toast.makeText(this@VerifyOtpActivity, "OTP resent to $email", Toast.LENGTH_SHORT).show()
-            } else {
+            try {
+                val result = if (mode == "signup") {
+                    repository.resendSignupOtp(email)
+                } else {
+                    repository.sendPasswordResetOtp(email)
+                }
+                if (result.isSuccess) {
+                    Toast.makeText(
+                        this@VerifyOtpActivity,
+                        "OTP resent to $email",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this@VerifyOtpActivity,
+                        result.exceptionOrNull()?.message ?: "Failed to resend",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("VerifyOtpActivity", "Unexpected resend error", e)
                 Toast.makeText(
                     this@VerifyOtpActivity,
-                    result.exceptionOrNull()?.message ?: "Failed to resend",
+                    "Failed to resend OTP. Please try again.",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -141,7 +177,7 @@ class VerifyOtpActivity : ComponentActivity() {
 @Composable
 fun VerifyOtpScreen(
     email: String,
-    onVerifyClick: (String) -> Unit,
+    onVerifyClick: (String, (Boolean) -> Unit) -> Unit,
     onResendClick: () -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -154,7 +190,7 @@ fun VerifyOtpScreen(
             TopAppBar(
                 title = { Text("Verify Email") },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !isLoading) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 }
@@ -199,10 +235,8 @@ fun VerifyOtpScreen(
 
             Button(
                 onClick = {
-                    if (!isLoading) {
-                        isLoading = true
-                        onVerifyClick(otp)
-                        isLoading = false
+                    if (!isLoading && otp.length == 8) {
+                        onVerifyClick(otp) { newLoading -> isLoading = newLoading }
                     }
                 },
                 modifier = Modifier

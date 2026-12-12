@@ -31,6 +31,7 @@ import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.auth.LoginActivity
 import com.ciotrack.ui.details.formatDateTime
 import com.ciotrack.ui.theme.CIOTRACKTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -121,6 +122,15 @@ class FrequentCustomersActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * `getFrequentCustomers()` returns `Result`, so expected failures are handled
+     * via the `Result` type. The try/catch here is a safety net for unexpected
+     * runtime errors and MUST rethrow [CancellationException] so that coroutine
+     * cancellation (Activity destroyed, `onResume` fires again, etc.) is honored.
+     *
+     * `isLoading` is reset in `finally` so the spinner never gets stuck if the
+     * coroutine is cancelled mid-flight.
+     */
     private suspend fun loadFrequentCustomers() {
         isLoading = true
         try {
@@ -130,16 +140,23 @@ class FrequentCustomersActivity : ComponentActivity() {
                 applyFilter()
                 Log.d("FrequentCustomers", "Loaded ${customers.size} frequent customers")
             } else {
+                // Result already carries the failure; log full detail but show a
+                // user-friendly message (avoid leaking raw server/exception text).
+                val error = result.exceptionOrNull()
+                Log.w("FrequentCustomers", "Failed to load frequent customers", error)
                 Toast.makeText(
                     this,
-                    "Failed to load: ${result.exceptionOrNull()?.message}",
+                    "Failed to load frequent customers. Please try again.",
                     Toast.LENGTH_SHORT
                 ).show()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e("FrequentCustomers", "Error: ${e.message}", e)
+            Log.e("FrequentCustomers", "Unexpected error loading frequent customers", e)
+        } finally {
+            isLoading = false
         }
-        isLoading = false
     }
 
     override fun onResume() {
