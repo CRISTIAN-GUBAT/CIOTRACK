@@ -38,6 +38,19 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.*
 
+// ============================================================
+// CUSTOM EXCEPTIONS — fix "generic Exception" warnings
+// ============================================================
+
+/**
+ * Thrown when a network/server request fails with a non-2xx status or an
+ * unexpected server response body. Replaces bare `Exception(...)` throws.
+ */
+class DataRepositoryException(
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
 class TransactionRepository(private val context: Context) {
 
     companion object {
@@ -105,7 +118,7 @@ class TransactionRepository(private val context: Context) {
             is IOException -> CONNECTION_ERROR
             else -> e.message ?: "Unexpected error"
         }
-        return Result.failure(Exception(message))
+        return Result.failure(DataRepositoryException(message, e))
     }
 
     // ============================================================
@@ -123,19 +136,23 @@ class TransactionRepository(private val context: Context) {
 
             val usernameTaken = isUsernameTakenSafe(username)
                 ?: return Result.failure(
-                    Exception("Could not verify username availability. Please try again.")
+                    DataRepositoryException("Could not verify username availability. Please try again.")
                 )
 
-            if (usernameTaken) return Result.failure(Exception("USERNAME_TAKEN"))
+            if (usernameTaken) return Result.failure(DataRepositoryException("USERNAME_TAKEN"))
 
             val user = performSignUp(email, password, username, storeName)
             if (user == null) {
-                return Result.failure(Exception("Registration failed. Please try again."))
+                return Result.failure(DataRepositoryException("Registration failed. Please try again."))
             }
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("signUp", e, mapSignupError(e))
+        } catch (e: SerializationException) {
+            handleError("signUp", e, mapSignupError(e))
+        } catch (e: IOException) {
             handleError("signUp", e, mapSignupError(e))
         }
     }
@@ -202,7 +219,11 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("verifySignupOtp", e, mapOtpVerificationError(e))
+        } catch (e: SerializationException) {
+            handleError("verifySignupOtp", e, mapOtpVerificationError(e))
+        } catch (e: IOException) {
             handleError("verifySignupOtp", e, mapOtpVerificationError(e))
         }
     }
@@ -216,7 +237,9 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("resendSignupOtp", e)
+        } catch (e: IOException) {
             handleError("resendSignupOtp", e)
         }
     }
@@ -228,7 +251,7 @@ class TransactionRepository(private val context: Context) {
             val emailResult = lookupEmailByUsername(username)
             if (emailResult.isNullOrBlank()) {
                 Log.e(TAG, "signIn: Username '$username' not found via RPC")
-                return Result.failure(Exception("Invalid username or password."))
+                return Result.failure(DataRepositoryException("Invalid username or password."))
             }
 
             supabaseClient.auth.signInWith(Email) {
@@ -238,13 +261,13 @@ class TransactionRepository(private val context: Context) {
 
             val session = supabaseClient.auth.currentSessionOrNull()
             val userData = session?.user
-                ?: return Result.failure(Exception("Session error. Please try again."))
+                ?: return Result.failure(DataRepositoryException("Session error. Please try again."))
 
             val role = getUserRoleFromDatabase(userData.id)
             if (role == "archived") {
                 supabaseClient.auth.signOut()
                 return Result.failure(
-                    Exception("Your account has been archived. Please contact the administrator.")
+                    DataRepositoryException("Your account has been archived. Please contact the administrator.")
                 )
             }
 
@@ -254,7 +277,11 @@ class TransactionRepository(private val context: Context) {
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("signIn", e, mapLoginError(e))
+        } catch (e: SerializationException) {
+            handleError("signIn", e, mapLoginError(e))
+        } catch (e: IOException) {
             handleError("signIn", e, mapLoginError(e))
         }
     }
@@ -266,7 +293,6 @@ class TransactionRepository(private val context: Context) {
         ).decodeAs<String>()
     }
 
-    // ✅ FIXED: role is now taken from getUserRoleFromDatabase, not hardcoded
     private fun buildUserFromSession(
         userData: UserInfo,
         profile: UserProfile?,
@@ -307,8 +333,10 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
             handleError("sendPasswordResetOtp", e, "Failed to send reset OTP: ${e.message}")
+        } catch (e: IOException) {
+            handleError("sendPasswordResetOtp", e, "Failed to send reset OTP: $CONNECTION_ERROR")
         }
     }
 
@@ -323,7 +351,11 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("verifyPasswordResetOtp", e, mapOtpVerificationError(e))
+        } catch (e: SerializationException) {
+            handleError("verifyPasswordResetOtp", e, mapOtpVerificationError(e))
+        } catch (e: IOException) {
             handleError("verifyPasswordResetOtp", e, mapOtpVerificationError(e))
         }
     }
@@ -335,8 +367,10 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
             handleError("updatePassword", e, "Failed to update password: ${e.message}")
+        } catch (e: IOException) {
+            handleError("updatePassword", e, "Failed to update password: $CONNECTION_ERROR")
         }
     }
 
@@ -365,6 +399,9 @@ class TransactionRepository(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: RestException) {
+            Log.e(TAG, "Get current user error: ${e.message}", e)
+            null
+        } catch (e: SerializationException) {
             Log.e(TAG, "Get current user error: ${e.message}", e)
             null
         } catch (e: IOException) {
@@ -494,25 +531,29 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("updateProfileName", e)
+        } catch (e: IOException) {
             handleError("updateProfileName", e)
         }
     }
 
     suspend fun changePassword(currentPassword: String, newPassword: String): Result<Boolean> {
         return try {
-            val user = getCurrentUser() ?: return Result.failure(Exception("User not authenticated"))
+            val user = getCurrentUser() ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             val signInResult = signIn(user.username, currentPassword)
             if (signInResult.isFailure) {
-                return Result.failure(Exception("Current password is incorrect"))
+                return Result.failure(DataRepositoryException("Current password is incorrect"))
             }
 
             supabaseClient.auth.updateUser { password = newPassword }
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("changePassword", e)
+        } catch (e: IOException) {
             handleError("changePassword", e)
         }
     }
@@ -526,20 +567,24 @@ class TransactionRepository(private val context: Context) {
     ): Result<EWalletAccount> {
         return try {
             val userId = supabaseClient.auth.currentSessionOrNull()?.user?.id
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             if (!profileExists(userId)) {
-                return Result.failure(Exception("User profile not found. Please re-login."))
+                return Result.failure(DataRepositoryException("User profile not found. Please re-login."))
             }
 
             insertAccount(userId, name, accountNumber, walletType)
             val account = fetchAccount(userId, accountNumber)
-                ?: return Result.failure(Exception("Failed to retrieve created account"))
+                ?: return Result.failure(DataRepositoryException("Failed to retrieve created account"))
 
             Result.success(account)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("addEWalletAccount", e, mapAddAccountError(e))
+        } catch (e: SerializationException) {
+            handleError("addEWalletAccount", e, mapAddAccountError(e))
+        } catch (e: IOException) {
             handleError("addEWalletAccount", e, mapAddAccountError(e))
         }
     }
@@ -599,7 +644,7 @@ class TransactionRepository(private val context: Context) {
     suspend fun getEWalletAccounts(): Result<List<EWalletAccount>> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             val response = supabaseClient.from("e_wallet_accounts")
                 .select { filter { eq("user_id", userId) } }
@@ -608,7 +653,11 @@ class TransactionRepository(private val context: Context) {
             Result.success(response.map { toEWalletAccount(it) })
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("getEWalletAccounts", e)
+        } catch (e: SerializationException) {
+            handleError("getEWalletAccounts", e)
+        } catch (e: IOException) {
             handleError("getEWalletAccounts", e)
         }
     }
@@ -627,7 +676,7 @@ class TransactionRepository(private val context: Context) {
     ): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             val update = mapOf(
                 "name" to name,
@@ -642,7 +691,9 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("updateEWalletAccount", e)
+        } catch (e: IOException) {
             handleError("updateEWalletAccount", e)
         }
     }
@@ -650,7 +701,7 @@ class TransactionRepository(private val context: Context) {
     suspend fun updateEWalletAccountName(accountId: String, name: String): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             val update = mapOf("name" to name)
             supabaseClient.from("e_wallet_accounts")
@@ -661,7 +712,9 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("updateEWalletAccountName", e)
+        } catch (e: IOException) {
             handleError("updateEWalletAccountName", e)
         }
     }
@@ -669,10 +722,10 @@ class TransactionRepository(private val context: Context) {
     suspend fun deleteEWalletAccount(accountId: String): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             if (checkIfAccountHasTransactions(accountId)) {
-                return Result.failure(Exception("Cannot delete account with transaction history"))
+                return Result.failure(DataRepositoryException("Cannot delete account with transaction history"))
             }
 
             supabaseClient.from("e_wallet_accounts")
@@ -683,7 +736,9 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("deleteEWalletAccount", e)
+        } catch (e: IOException) {
             handleError("deleteEWalletAccount", e)
         }
     }
@@ -691,20 +746,26 @@ class TransactionRepository(private val context: Context) {
     suspend fun getTransactionsByEWalletAccount(accountId: String): Result<List<Transaction>> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             if (!accountExists(accountId, userId)) {
-                return Result.failure(Exception("Account not found or does not belong to user"))
+                return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
             }
 
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
             val transactions = fetchTransactionsForAccount(token, accountId)
             Result.success(transactions)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: DataRepositoryException) {
+            handleError("getTransactionsByEWalletAccount", e, e.message)
+        } catch (e: RestException) {
+            handleError("getTransactionsByEWalletAccount", e)
+        } catch (e: JSONException) {
+            handleError("getTransactionsByEWalletAccount", e, "Failed to load transactions: unexpected server response.")
+        } catch (e: IOException) {
             handleError("getTransactionsByEWalletAccount", e)
         }
     }
@@ -732,7 +793,7 @@ class TransactionRepository(private val context: Context) {
 
         if (response.status.value !in 200..299) {
             val errorBody = response.bodyAsText()
-            throw Exception("Failed to fetch transactions: $errorBody")
+            throw DataRepositoryException("Failed to fetch transactions: $errorBody")
         }
 
         val jsonArray = JSONArray(response.bodyAsText())
@@ -782,6 +843,15 @@ class TransactionRepository(private val context: Context) {
 
     // ============ FEE SETUP ============
 
+    // ✅ NEW: bundled input for insertFeeTier — fixes 6-param warning
+    private data class FeeTierInput(
+        val userId: String,
+        val minAmount: Double,
+        val maxAmount: Double,
+        val feeAmount: Double,
+        val discountPercent: Double
+    )
+
     suspend fun saveFeeTier(
         minAmount: Double,
         maxAmount: Double,
@@ -790,36 +860,38 @@ class TransactionRepository(private val context: Context) {
     ): Result<FeeSetup> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
-            insertFeeTier(token, userId, minAmount, maxAmount, feeAmount, discountPercent)
+            val input = FeeTierInput(userId, minAmount, maxAmount, feeAmount, discountPercent)
+            insertFeeTier(token, input)
             delay(500)
 
             val tier = fetchFeeTier(token, userId, minAmount, maxAmount)
-                ?: return Result.failure(Exception("Fee tier created but not found when fetching"))
+                ?: return Result.failure(DataRepositoryException("Fee tier created but not found when fetching"))
 
             Result.success(tier)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: DataRepositoryException) {
+            handleError("saveFeeTier", e, e.message)
+        } catch (e: RestException) {
+            handleError("saveFeeTier", e)
+        } catch (e: IOException) {
             handleError("saveFeeTier", e)
         }
     }
 
-    private suspend fun insertFeeTier(
-        token: String, userId: String,
-        minAmount: Double, maxAmount: Double,
-        feeAmount: Double, discountPercent: Double
-    ) {
+    // ✅ FIXED: 6 params → 2 (token + FeeTierInput)
+    private suspend fun insertFeeTier(token: String, input: FeeTierInput) {
         val requestBody = """
             {
-            "user_id":"$userId",
-            "min_amount":$minAmount,
-            "max_amount":$maxAmount,
-            "fee_amount":$feeAmount,
-            "discount_percent":$discountPercent
+            "user_id":"${input.userId}",
+            "min_amount":${input.minAmount},
+            "max_amount":${input.maxAmount},
+            "fee_amount":${input.feeAmount},
+            "discount_percent":${input.discountPercent}
             }
         """.trimIndent()
 
@@ -834,7 +906,7 @@ class TransactionRepository(private val context: Context) {
 
         if (insertResponse.status.value !in 200..299) {
             val errorBody = insertResponse.bodyAsText()
-            throw Exception("Failed to insert: $errorBody")
+            throw DataRepositoryException("Failed to insert: $errorBody")
         }
     }
 
@@ -867,9 +939,9 @@ class TransactionRepository(private val context: Context) {
     suspend fun getFeeTiers(): Result<List<FeeSetup>> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
             val url = "$SUPABASE_URL/rest/v1/fee_setup?user_id=eq.$userId"
             val response = httpClient.get(url) {
@@ -886,7 +958,11 @@ class TransactionRepository(private val context: Context) {
             Result.success(feeTiers)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("getFeeTiers", e)
+        } catch (e: JSONException) {
+            handleError("getFeeTiers", e, "Failed to load fee tiers: unexpected server response.")
+        } catch (e: IOException) {
             handleError("getFeeTiers", e)
         }
     }
@@ -900,9 +976,9 @@ class TransactionRepository(private val context: Context) {
     ): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
             val requestBody = """
                 {
@@ -926,12 +1002,14 @@ class TransactionRepository(private val context: Context) {
 
             if (response.status.value !in 200..299) {
                 val errorBody = response.bodyAsText()
-                return Result.failure(Exception("Failed to update: $errorBody"))
+                return Result.failure(DataRepositoryException("Failed to update: $errorBody"))
             }
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("updateFeeTier", e)
+        } catch (e: IOException) {
             handleError("updateFeeTier", e)
         }
     }
@@ -939,9 +1017,9 @@ class TransactionRepository(private val context: Context) {
     suspend fun deleteFeeTier(tierId: String): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
             val url = "$SUPABASE_URL/rest/v1/fee_setup?id=eq.$tierId"
             val response = httpClient.delete(url) {
@@ -954,12 +1032,14 @@ class TransactionRepository(private val context: Context) {
 
             if (response.status.value !in 200..299) {
                 val errorBody = response.bodyAsText()
-                return Result.failure(Exception("Failed to delete: $errorBody"))
+                return Result.failure(DataRepositoryException("Failed to delete: $errorBody"))
             }
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("deleteFeeTier", e)
+        } catch (e: IOException) {
             handleError("deleteFeeTier", e)
         }
     }
@@ -1060,6 +1140,20 @@ class TransactionRepository(private val context: Context) {
 
     // ============ TRANSACTIONS ============
 
+    // ✅ NEW: bundled payload for buildTransactionJson — fixes 6-param warning
+    private data class TransactionInsertPayload(
+        val accountId: String,
+        val referenceNumber: String,
+        val customerName: String,
+        val customerPhone: String,
+        val amount: Double,
+        val serviceFee: Double,
+        val transactionType: String,
+        val walletType: String,
+        val receiptImageUrl: String,
+        val dateTime: String?
+    )
+
     suspend fun saveTransaction(
         accountId: String,
         ocrResult: OCRResult,
@@ -1069,45 +1163,60 @@ class TransactionRepository(private val context: Context) {
     ): Result<Transaction> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             if (checkDuplicateReference(ocrResult.referenceNumber)) {
                 Log.e(TAG, "DUPLICATE REFERENCE DETECTED: ${ocrResult.referenceNumber}")
-                return Result.failure(Exception("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
+                return Result.failure(DataRepositoryException("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
             }
 
             if (!accountExists(accountId, userId)) {
-                return Result.failure(Exception("Account not found or does not belong to user"))
+                return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
             }
 
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
             val feeData = computeFeeData(ocrResult.amount, manualFee)
             val transactionDateTime = parseOcrDateTime(ocrResult.dateTime)
-            val jsonString = buildTransactionJson(
-                accountId, ocrResult, walletType, receiptImageUrl,
-                feeData, transactionDateTime
+            val payload = TransactionInsertPayload(
+                accountId = accountId,
+                referenceNumber = ocrResult.referenceNumber,
+                customerName = ocrResult.customerName,
+                customerPhone = ocrResult.customerPhone,
+                amount = ocrResult.amount,
+                serviceFee = feeData.finalFee,
+                transactionType = ocrResult.transactionType,
+                walletType = walletType,
+                receiptImageUrl = receiptImageUrl,
+                dateTime = transactionDateTime
             )
+            val jsonString = buildTransactionJson(payload)
 
             val insertResponse = insertTransaction(token, jsonString)
             if (insertResponse.status.value !in 200..299) {
                 val errorBody = insertResponse.bodyAsText()
                 if (errorBody.contains("duplicate key") || errorBody.contains("reference_number")) {
-                    return Result.failure(Exception("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
+                    return Result.failure(DataRepositoryException("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
                 }
-                return Result.failure(Exception("Failed to insert: $errorBody"))
+                return Result.failure(DataRepositoryException("Failed to insert: $errorBody"))
             }
 
             val responseBody = insertResponse.bodyAsText()
             val transactionData = parseInsertedTransaction(responseBody)
                 ?: fetchFallbackTransaction(accountId, ocrResult.referenceNumber)
-                ?: return Result.failure(Exception("Transaction created but not found"))
+                ?: return Result.failure(DataRepositoryException("Transaction created but not found"))
 
             Result.success(transactionData)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: DataRepositoryException) {
+            handleError("saveTransaction", e, e.message)
+        } catch (e: RestException) {
+            handleError("saveTransaction", e)
+        } catch (e: JSONException) {
+            handleError("saveTransaction", e, "Failed to save transaction: unexpected server response.")
+        } catch (e: IOException) {
             handleError("saveTransaction", e)
         }
     }
@@ -1161,32 +1270,26 @@ class TransactionRepository(private val context: Context) {
         return null
     }
 
-    private fun buildTransactionJson(
-        accountId: String,
-        ocrResult: OCRResult,
-        walletType: String,
-        receiptImageUrl: String,
-        fee: FeeData,
-        transactionDateTime: String?
-    ): String {
+    // ✅ FIXED: 6 params → 1 (payload)
+    private fun buildTransactionJson(payload: TransactionInsertPayload): String {
         val nowUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())
 
         return buildString {
             append("{")
-            append("\"account_id\":\"$accountId\",")
-            append("\"reference_number\":\"${escapeJson(ocrResult.referenceNumber)}\",")
-            append("\"customer_name\":\"${escapeJson(ocrResult.customerName)}\",")
-            append("\"customer_phone\":\"${escapeJson(ocrResult.customerPhone)}\",")
-            append("\"amount\":${ocrResult.amount},")
-            append("\"service_fee\":${fee.finalFee},")
-            append("\"transaction_type\":\"${escapeJson(ocrResult.transactionType)}\",")
-            if (transactionDateTime != null) append("\"date_time\":\"$transactionDateTime\",")
+            append("\"account_id\":\"${payload.accountId}\",")
+            append("\"reference_number\":\"${escapeJson(payload.referenceNumber)}\",")
+            append("\"customer_name\":\"${escapeJson(payload.customerName)}\",")
+            append("\"customer_phone\":\"${escapeJson(payload.customerPhone)}\",")
+            append("\"amount\":${payload.amount},")
+            append("\"service_fee\":${payload.serviceFee},")
+            append("\"transaction_type\":\"${escapeJson(payload.transactionType)}\",")
+            if (payload.dateTime != null) append("\"date_time\":\"${payload.dateTime}\",")
             else append("\"date_time\":null,")
             append("\"is_delivered\":false,")
-            append("\"wallet_type\":\"$walletType\",")
-            append("\"receipt_image_url\":\"$receiptImageUrl\",")
+            append("\"wallet_type\":\"${payload.walletType}\",")
+            append("\"receipt_image_url\":\"${payload.receiptImageUrl}\",")
             append("\"status\":\"completed\",")
             append("\"printed_at\":null,")
             append("\"created_at\":\"$nowUtc\"")
@@ -1273,20 +1376,24 @@ class TransactionRepository(private val context: Context) {
     ): Result<List<TransactionResponse>> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             val accountIds = getAccountIdsForUser(userId)
             if (accountIds.isEmpty()) return Result.success(emptyList())
 
             val token = getAccessToken()
-                ?: return Result.failure(Exception("Not authenticated"))
+                ?: return Result.failure(DataRepositoryException("Not authenticated"))
 
             var transactions = fetchAllTransactionsForAccounts(token, accountIds)
             transactions = applyTransactionFilters(transactions, startDate, endDate, walletType, searchQuery)
             Result.success(transactions)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("getTransactions", e)
+        } catch (e: JSONException) {
+            handleError("getTransactions", e, "Failed to load transactions: unexpected server response.")
+        } catch (e: IOException) {
             handleError("getTransactions", e)
         }
     }
@@ -1398,10 +1505,10 @@ class TransactionRepository(private val context: Context) {
     suspend fun updatePrintedAt(transactionId: String): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             if (!transactionBelongsToUser(transactionId, userId)) {
-                return Result.failure(Exception("Transaction not found or unauthorized"))
+                return Result.failure(DataRepositoryException("Transaction not found or unauthorized"))
             }
 
             val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
@@ -1416,7 +1523,9 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("updatePrintedAt", e)
+        } catch (e: IOException) {
             handleError("updatePrintedAt", e)
         }
     }
@@ -1442,10 +1551,10 @@ class TransactionRepository(private val context: Context) {
     suspend fun updateTransactionStatus(transactionId: String, status: String): Result<Boolean> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             if (!transactionBelongsToUser(transactionId, userId)) {
-                return Result.failure(Exception("Transaction not found or unauthorized"))
+                return Result.failure(DataRepositoryException("Transaction not found or unauthorized"))
             }
 
             supabaseClient.from("transactions")
@@ -1456,7 +1565,9 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("updateTransactionStatus", e)
+        } catch (e: IOException) {
             handleError("updateTransactionStatus", e)
         }
     }
@@ -1628,12 +1739,12 @@ class TransactionRepository(private val context: Context) {
     suspend fun getFrequentCustomers(minTransactions: Int = 2): Result<List<FrequentCustomer>> {
         return try {
             val userId = getAuthenticatedUserId()
-                ?: return Result.failure(Exception("User not authenticated"))
+                ?: return Result.failure(DataRepositoryException("User not authenticated"))
 
             val transactionsResult = getTransactions()
             if (transactionsResult.isFailure) {
                 return Result.failure(
-                    transactionsResult.exceptionOrNull() ?: Exception("Failed to load transactions")
+                    transactionsResult.exceptionOrNull() ?: DataRepositoryException("Failed to load transactions")
                 )
             }
 
@@ -1642,7 +1753,11 @@ class TransactionRepository(private val context: Context) {
             Result.success(frequentCustomers)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
+        } catch (e: RestException) {
+            handleError("getFrequentCustomers", e)
+        } catch (e: SerializationException) {
+            handleError("getFrequentCustomers", e)
+        } catch (e: IOException) {
             handleError("getFrequentCustomers", e)
         }
     }

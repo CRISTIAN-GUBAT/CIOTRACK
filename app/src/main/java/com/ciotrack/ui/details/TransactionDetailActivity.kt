@@ -56,7 +56,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 // ============================================================
-// BUNDLED PARAMETER TYPES — fix 26-param / 19-param / 7-param warnings
+// BUNDLED PARAMETER TYPES
 // ============================================================
 
 data class TransactionDetailState(
@@ -128,6 +128,34 @@ data class PrinterSelectionCallbacks(
     val getDeviceAddress: (BluetoothDevice) -> String
 )
 
+// ✅ NEW: bundled config for receipt rendering — fixes 14/10/6 param warnings
+private data class ReceiptRenderContext(
+    val config: PrintPreviewConfig,
+    val currencyFormat: NumberFormat,
+    val lineWidth: Int,
+    val isCashIn: Boolean,
+    val total: Double,
+    val hasDiscount: Boolean,
+    val printedDate: String,
+    val transactionDate: String,
+    val hasValidTransactionDate: Boolean,
+    val shouldShowPhone: Boolean,
+    val cleanPhone: String,
+    val shortStoreName: String,
+    val previewMutedColor: Color,
+    val previewTextColor: Color
+)
+
+// ✅ NEW: bundled config for summary card — fixes 6-param warning
+private data class SummaryCardContext(
+    val state: TransactionDetailState,
+    val currencyFormat: NumberFormat,
+    val isCashIn: Boolean,
+    val statusColor: Color,
+    val hasValidDate: Boolean,
+    val formattedDate: String
+)
+
 // ============================================================
 // ACTIVITY
 // ============================================================
@@ -196,7 +224,6 @@ class TransactionDetailActivity : ComponentActivity() {
         else Toast.makeText(this, "Bluetooth permission required for printing", Toast.LENGTH_SHORT).show()
     }
 
-    // ✅ FIXED: onCreate was 170 LOC → now ~10 LOC
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
@@ -207,7 +234,6 @@ class TransactionDetailActivity : ComponentActivity() {
         loadStoreNameAndShowContent()
     }
 
-    // ✅ Extracted from onCreate
     private fun extractIntentExtras() {
         transactionId = intent.getStringExtra("transaction_id") ?: ""
         referenceNumber = intent.getStringExtra("reference_number") ?: ""
@@ -233,7 +259,6 @@ class TransactionDetailActivity : ComponentActivity() {
         idPictureLocked = hasIdPicture
     }
 
-    // ✅ Extracted from onCreate
     private fun loadStoreNameAndShowContent() {
         lifecycleScope.launch {
             val user = repository.getCurrentUser()
@@ -349,7 +374,6 @@ class TransactionDetailActivity : ComponentActivity() {
         showIdPreviewDialog = false
     }
 
-    // ✅ FIXED: removed `return@TransactionDetailScreen` label — extracted helper
     private fun handlePrintClick() {
         if (!hasSignature) {
             Toast.makeText(this, "Please capture the customer signature before printing.", Toast.LENGTH_LONG).show()
@@ -538,7 +562,6 @@ class TransactionDetailActivity : ComponentActivity() {
         pairedDevices = getPairedDevicesSafe()
     }
 
-    // ✅ FIXED: was 76 LOC + deeply nested → now ~20 LOC using helper
     private suspend fun printDirectly() {
         if (!receiptPrinter.isBluetoothEnabled()) {
             runOnUiThread { promptEnableBluetooth(continuePrintAfter = false) }
@@ -561,7 +584,6 @@ class TransactionDetailActivity : ComponentActivity() {
         }
     }
 
-    // ✅ Extracted from printDirectly
     private fun openPrinterSelectionOrWarn() {
         isPrinting = false
         pairedDevices = getPairedDevicesSafe()
@@ -572,7 +594,6 @@ class TransactionDetailActivity : ComponentActivity() {
         }
     }
 
-    // ✅ Extracted from printDirectly
     private fun handleDirectPrintFailure(result: Result<Boolean>) {
         val exception = result.exceptionOrNull()
         val reason = (exception as? ReceiptPrinter.PrinterConnectionException)?.reason
@@ -617,7 +638,6 @@ class TransactionDetailActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIXED: was 75 LOC → now ~25 LOC using helper
     private suspend fun printReceipt(deviceAddress: String) {
         isPrinting = true
         showPrinterDialog = false
@@ -1001,7 +1021,7 @@ private fun SignatureConfirmDialog(onBack: () -> Unit, onConfirm: () -> Unit) {
 }
 
 // ============================================================
-// TRANSACTION DETAIL SCREEN — 2 params (state + callbacks)
+// TRANSACTION DETAIL SCREEN
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1046,7 +1066,17 @@ fun TransactionDetailScreen(
         ) {
             StoreNameCard(state.storeName)
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                TransactionSummaryCard(state, currencyFormat, isCashIn, statusColor, hasValidDate, formattedDate)
+                // ✅ FIXED: 6 params → 1 bundled object
+                TransactionSummaryCard(
+                    SummaryCardContext(
+                        state = state,
+                        currencyFormat = currencyFormat,
+                        isCashIn = isCashIn,
+                        statusColor = statusColor,
+                        hasValidDate = hasValidDate,
+                        formattedDate = formattedDate
+                    )
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 CustomerInfoCard(state, shouldShowPhone, cleanPhone)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1098,17 +1128,11 @@ private fun StoreNameCard(storeName: String) {
     }
 }
 
+// ✅ FIXED: 6 params → 1 bundled object
 @Composable
-private fun TransactionSummaryCard(
-    state: TransactionDetailState,
-    currencyFormat: NumberFormat,
-    isCashIn: Boolean,
-    statusColor: Color,
-    hasValidDate: Boolean,
-    formattedDate: String
-) {
-    val totalAmount = state.amount + state.serviceFee
-    val hasDiscount = state.discountPercent > 0 && state.originalFee > 0
+private fun TransactionSummaryCard(ctx: SummaryCardContext) {
+    val totalAmount = ctx.state.amount + ctx.state.serviceFee
+    val hasDiscount = ctx.state.discountPercent > 0 && ctx.state.originalFee > 0
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1119,27 +1143,27 @@ private fun TransactionSummaryCard(
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (isCashIn) "Cash In" else "Cash Out",
+                    if (ctx.isCashIn) "Cash In" else "Cash Out",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
+                    color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
                 )
-                StatusPill(state.status, statusColor)
+                StatusPill(ctx.state.status, ctx.statusColor)
             }
             Spacer(modifier = Modifier.height(8.dp))
-            ReferenceRow(state.referenceNumber)
+            ReferenceRow(ctx.state.referenceNumber)
             Spacer(modifier = Modifier.height(12.dp))
-            if (hasValidDate && formattedDate.isNotEmpty()) {
-                TransactionDateRow(formattedDate)
+            if (ctx.hasValidDate && ctx.formattedDate.isNotEmpty()) {
+                TransactionDateRow(ctx.formattedDate)
                 Spacer(modifier = Modifier.height(12.dp))
             }
-            AmountRow("Amount", currencyFormat.format(state.amount), MaterialTheme.colorScheme.onSurface)
-            if (state.serviceFee > 0 || hasDiscount) {
+            AmountRow("Amount", ctx.currencyFormat.format(ctx.state.amount), MaterialTheme.colorScheme.onSurface)
+            if (ctx.state.serviceFee > 0 || hasDiscount) {
                 Spacer(modifier = Modifier.height(4.dp))
-                FeeRows(state, currencyFormat, hasDiscount)
+                FeeRows(ctx.state, ctx.currencyFormat, hasDiscount)
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
-                AmountRow("Total Amount", currencyFormat.format(totalAmount), Color(0xFF2E7D32))
+                AmountRow("Total Amount", ctx.currencyFormat.format(totalAmount), Color(0xFF2E7D32))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
             }
         }
@@ -1479,7 +1503,7 @@ private fun BackButton(onBackClick: () -> Unit) {
 }
 
 // ============================================================
-// PRINT PREVIEW DIALOG — 3 params (config + callbacks + isPrinting)
+// PRINT PREVIEW DIALOG
 // ============================================================
 
 @Composable
@@ -1514,6 +1538,23 @@ fun PrintPreviewDialog(
     val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
     val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
 
+    val renderContext = ReceiptRenderContext(
+        config = config,
+        currencyFormat = currencyFormat,
+        lineWidth = lineWidth,
+        isCashIn = isCashIn,
+        total = total,
+        hasDiscount = hasDiscount,
+        printedDate = printedDate,
+        transactionDate = transactionDate,
+        hasValidTransactionDate = hasValidTransactionDate,
+        shouldShowPhone = shouldShowPhone,
+        cleanPhone = cleanPhone,
+        shortStoreName = shortStoreName,
+        previewMutedColor = previewMutedColor,
+        previewTextColor = previewTextColor
+    )
+
     AlertDialog(
         onDismissRequest = callbacks.onCancel,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -1529,11 +1570,7 @@ fun PrintPreviewDialog(
                     modifier = Modifier.fillMaxWidth().background(previewBg, RoundedCornerShape(4.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp).border(1.dp, previewBorder, RoundedCornerShape(4.dp))
                 ) {
-                    PrintPreviewReceipt(
-                        config, currencyFormat, lineWidth, isCashIn, total, hasDiscount,
-                        printedDate, transactionDate, hasValidTransactionDate, shouldShowPhone, cleanPhone,
-                        shortStoreName, previewMutedColor, previewTextColor
-                    )
+                    PrintPreviewReceipt(renderContext)
                 }
             }
         },
@@ -1561,97 +1598,71 @@ private fun PrintPreviewTitle() {
     }
 }
 
+// ✅ FIXED: 14 params → 1 bundled ReceiptRenderContext
 @Composable
-private fun PrintPreviewReceipt(
-    config: PrintPreviewConfig,
-    currencyFormat: NumberFormat,
-    lineWidth: Int,
-    isCashIn: Boolean,
-    total: Double,
-    hasDiscount: Boolean,
-    printedDate: String,
-    transactionDate: String,
-    hasValidTransactionDate: Boolean,
-    shouldShowPhone: Boolean,
-    cleanPhone: String,
-    shortStoreName: String,
-    previewMutedColor: Color,
-    previewTextColor: Color
-) {
-    PrintReceiptHeader(shortStoreName, printedDate, lineWidth, isCashIn, previewMutedColor, previewTextColor)
+private fun PrintPreviewReceipt(ctx: ReceiptRenderContext) {
+    PrintReceiptHeader(ctx)
     Spacer(Modifier.height(6.dp))
-    PrintReceiptBody(config, currencyFormat, lineWidth, hasDiscount, transactionDate, hasValidTransactionDate, shouldShowPhone, cleanPhone, previewMutedColor, previewTextColor)
+    PrintReceiptBody(ctx)
     Spacer(Modifier.height(4.dp))
-    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = previewMutedColor)
+    Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
     Spacer(Modifier.height(4.dp))
-    PrintReceiptTotal(total, currencyFormat, previewTextColor)
-    if (config.hasSignature && config.signatureBitmap != null) {
-        PrintReceiptSignature(config.signatureBitmap, lineWidth, previewMutedColor, previewTextColor)
+    PrintReceiptTotal(ctx.total, ctx.currencyFormat, ctx.previewTextColor)
+    if (ctx.config.hasSignature && ctx.config.signatureBitmap != null) {
+        PrintReceiptSignature(ctx.config.signatureBitmap, ctx.lineWidth, ctx.previewMutedColor, ctx.previewTextColor)
     }
-    PrintReceiptFooter(config, shortStoreName, lineWidth, previewMutedColor, previewTextColor)
+    PrintReceiptFooter(ctx)
 }
 
+// ✅ FIXED: 6 params → 1 bundled ReceiptRenderContext
 @Composable
-private fun PrintReceiptHeader(
-    shortStoreName: String, printedDate: String, lineWidth: Int, isCashIn: Boolean,
-    previewMutedColor: Color, previewTextColor: Color
-) {
+private fun PrintReceiptHeader(ctx: ReceiptRenderContext) {
     Text(
-        shortStoreName.uppercase(),
+        ctx.shortStoreName.uppercase(),
         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = previewTextColor
+        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = ctx.previewTextColor
     )
-    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
-    Text("Printed: $printedDate", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), color = previewMutedColor, fontSize = 9.sp)
-    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
+    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
+    Text("Printed: ${ctx.printedDate}", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), color = ctx.previewMutedColor, fontSize = 9.sp)
+    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
     Spacer(Modifier.height(6.dp))
     Text(
-        if (isCashIn) "CASH IN" else "CASH OUT",
+        if (ctx.isCashIn) "CASH IN" else "CASH OUT",
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-        color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828), fontSize = 13.sp
+        color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828), fontSize = 13.sp
     )
-    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = previewMutedColor)
+    Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
 }
 
+// ✅ FIXED: 10 params → 1 bundled ReceiptRenderContext
 @Composable
-private fun PrintReceiptBody(
-    config: PrintPreviewConfig,
-    currencyFormat: NumberFormat,
-    lineWidth: Int,
-    hasDiscount: Boolean,
-    transactionDate: String,
-    hasValidTransactionDate: Boolean,
-    shouldShowPhone: Boolean,
-    cleanPhone: String,
-    previewMutedColor: Color,
-    previewTextColor: Color
-) {
+private fun PrintReceiptBody(ctx: ReceiptRenderContext) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ReceiptLine("Ref:", config.referenceNumber, previewMutedColor, previewTextColor, maxLines = 3)
-        ReceiptLine("Customer:", config.customerName.takeIf { it.isNotEmpty() } ?: "N/A", previewMutedColor, previewTextColor, maxLines = 2)
-        if (shouldShowPhone) ReceiptLine("Phone:", cleanPhone, previewMutedColor, previewTextColor)
-        if (hasValidTransactionDate) ReceiptLine("Date:", transactionDate, previewMutedColor, previewTextColor, maxLines = 2)
+        ReceiptLine("Ref:", ctx.config.referenceNumber, ctx.previewMutedColor, ctx.previewTextColor, maxLines = 3)
+        ReceiptLine("Customer:", ctx.config.customerName.takeIf { it.isNotEmpty() } ?: "N/A", ctx.previewMutedColor, ctx.previewTextColor, maxLines = 2)
+        if (ctx.shouldShowPhone) ReceiptLine("Phone:", ctx.cleanPhone, ctx.previewMutedColor, ctx.previewTextColor)
+        if (ctx.hasValidTransactionDate) ReceiptLine("Date:", ctx.transactionDate, ctx.previewMutedColor, ctx.previewTextColor, maxLines = 2)
     }
     Spacer(Modifier.height(4.dp))
-    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = previewMutedColor)
+    Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
     Spacer(Modifier.height(4.dp))
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ReceiptAmountLine("Amount:", currencyFormat.format(config.amount), previewMutedColor, previewTextColor, FontWeight.Bold)
-        if (hasDiscount) {
-            ReceiptAmountLine("Original Fee:", currencyFormat.format(config.originalFee), previewMutedColor, previewTextColor)
+        ReceiptAmountLine("Amount:", ctx.currencyFormat.format(ctx.config.amount), ctx.previewMutedColor, ctx.previewTextColor, FontWeight.Bold)
+        if (ctx.hasDiscount) {
+            ReceiptAmountLine("Original Fee:", ctx.currencyFormat.format(ctx.config.originalFee), ctx.previewMutedColor, ctx.previewTextColor)
             ReceiptAmountLine(
                 "Discount:",
-                "${String.format(Locale.US, "%.0f", config.discountPercent)}% (-${currencyFormat.format(config.originalFee - config.serviceFee)})",
-                previewMutedColor, Color(0xFF2E7D32)
+                "${String.format(Locale.US, "%.0f", ctx.config.discountPercent)}% (-${ctx.currencyFormat.format(ctx.config.originalFee - ctx.config.serviceFee)})",
+                ctx.previewMutedColor, Color(0xFF2E7D32)
             )
             ReceiptAmountLine(
-                if (config.discountPercent >= 100) "Fee (100% off):" else "Fee:",
-                currencyFormat.format(config.serviceFee),
-                previewMutedColor, Color(0xFF2E7D32), fontWeight = FontWeight.Bold
+                if (ctx.config.discountPercent >= 100) "Fee (100% off):" else "Fee:",
+                ctx.currencyFormat.format(ctx.config.serviceFee),
+                ctx.previewMutedColor, Color(0xFF2E7D32), fontWeight = FontWeight.Bold
             )
-        } else if (config.serviceFee > 0) {
-            ReceiptAmountLine("Fee:", currencyFormat.format(config.serviceFee), previewMutedColor, previewTextColor)
+        } else if (ctx.config.serviceFee > 0) {
+            ReceiptAmountLine("Fee:", ctx.currencyFormat.format(ctx.config.serviceFee), ctx.previewMutedColor, ctx.previewTextColor)
         }
     }
 }
@@ -1700,21 +1711,22 @@ private fun PrintReceiptSignature(signatureBitmap: Bitmap, lineWidth: Int, previ
     Spacer(Modifier.height(6.dp))
 }
 
+// ✅ FIXED: 5 params → 1 bundled ReceiptRenderContext
 @Composable
-private fun PrintReceiptFooter(config: PrintPreviewConfig, shortStoreName: String, lineWidth: Int, previewMutedColor: Color, previewTextColor: Color) {
-    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
+private fun PrintReceiptFooter(ctx: ReceiptRenderContext) {
+    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
     Spacer(Modifier.height(4.dp))
     Text("STORE OWNER", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = Color(0xFF1A237E), modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
     Spacer(Modifier.height(4.dp))
-    ReceiptLine("Wallet:", config.walletType, previewMutedColor, previewTextColor)
-    ReceiptLine("Account:", config.accountNumber.takeIf { it.isNotEmpty() } ?: "N/A", previewMutedColor, previewTextColor)
-    ReceiptLine("Store:", shortStoreName, previewMutedColor, previewTextColor)
+    ReceiptLine("Wallet:", ctx.config.walletType, ctx.previewMutedColor, ctx.previewTextColor)
+    ReceiptLine("Account:", ctx.config.accountNumber.takeIf { it.isNotEmpty() } ?: "N/A", ctx.previewMutedColor, ctx.previewTextColor)
+    ReceiptLine("Store:", ctx.shortStoreName, ctx.previewMutedColor, ctx.previewTextColor)
     Spacer(Modifier.height(6.dp))
-    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
+    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
     Spacer(Modifier.height(4.dp))
     Text("Thank you!", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color(0xFF1A237E))
-    Text("Visit again.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), color = previewMutedColor, fontSize = 12.sp)
-    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
+    Text("Visit again.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), color = ctx.previewMutedColor, fontSize = 12.sp)
+    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
 }
 
 @Composable
@@ -1760,7 +1772,7 @@ fun DetailRow2(label: String, value: String) {
 }
 
 // ============================================================
-// PRINTER SELECTION DIALOG — 2 params (config + callbacks)
+// PRINTER SELECTION DIALOG
 // ============================================================
 
 @Composable
