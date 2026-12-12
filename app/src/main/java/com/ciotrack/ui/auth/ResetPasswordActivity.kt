@@ -57,25 +57,15 @@ class ResetPasswordActivity : ComponentActivity() {
         lifecycleScope.launch {
             val result = repository.updatePassword(newPass)
             if (result.isSuccess) {
-                Toast.makeText(
-                    this@ResetPasswordActivity,
-                    "Password updated! Please sign in.",
-                    Toast.LENGTH_LONG
-                ).show()
-
+                Toast.makeText(this@ResetPasswordActivity,
+                    "Password updated! Please sign in.", Toast.LENGTH_LONG).show()
                 repository.signOut()
-
-                startActivity(
-                    Intent(this@ResetPasswordActivity, LoginActivity::class.java)
-                        .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK }
-                )
+                startActivity(Intent(this@ResetPasswordActivity, LoginActivity::class.java)
+                    .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK })
                 finish()
             } else {
-                Toast.makeText(
-                    this@ResetPasswordActivity,
-                    result.exceptionOrNull()?.message ?: "Failed",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this@ResetPasswordActivity,
+                    result.exceptionOrNull()?.message ?: "Failed", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -131,6 +121,10 @@ private fun PasswordField(
     )
 }
 
+// ============================================================
+// RESET PASSWORD SCREEN — compact
+// ============================================================
+
 @Composable
 fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
     var newPassword by rememberSaveable { mutableStateOf("") }
@@ -139,42 +133,17 @@ fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
     var showConfirm by rememberSaveable { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
 
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            AdaptiveLogo(
-                modifier = Modifier
-                    .width(180.dp)
-                    .height(72.dp)
-            )
-
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "New Password",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = primaryColor
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Enter your new password",
-                style = MaterialTheme.typography.bodyMedium,
-                color = onSurfaceVariant
-            )
-            Spacer(Modifier.height(24.dp))
-
+            ResetPasswordHeader()
             PasswordField(
                 state = PasswordFieldState(
-                    value = newPassword,
-                    label = "New Password",
-                    isVisible = showPass,
-                    isEnabled = !isLoading
+                    value = newPassword, label = "New Password",
+                    isVisible = showPass, isEnabled = !isLoading
                 ),
                 callbacks = PasswordFieldCallbacks(
                     onValueChange = { newPassword = it },
@@ -182,13 +151,10 @@ fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
                 )
             )
             Spacer(Modifier.height(12.dp))
-
             PasswordField(
                 state = PasswordFieldState(
-                    value = confirmPassword,
-                    label = "Confirm New Password",
-                    isVisible = showConfirm,
-                    isEnabled = !isLoading
+                    value = confirmPassword, label = "Confirm New Password",
+                    isVisible = showConfirm, isEnabled = !isLoading
                 ),
                 callbacks = PasswordFieldCallbacks(
                     onValueChange = { confirmPassword = it },
@@ -196,30 +162,49 @@ fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
                 )
             )
             Spacer(Modifier.height(24.dp))
-
-            Button(
-                onClick = {
-                    if (!isLoading) {
-                        isLoading = true
-                        onResetClick(newPassword, confirmPassword)
-                        isLoading = false
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(12.dp),
-                enabled = !isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text("Update Password", fontWeight = FontWeight.Bold)
+            ResetSubmitButton(isLoading) {
+                if (!isLoading) {
+                    isLoading = true
+                    onResetClick(newPassword, confirmPassword)
+                    isLoading = false
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ResetPasswordHeader() {
+    AdaptiveLogo(modifier = Modifier.width(180.dp).height(72.dp))
+    Spacer(Modifier.height(16.dp))
+    Text("New Password",
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(8.dp))
+    Text("Enter your new password",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(24.dp))
+}
+
+@Composable
+private fun ResetSubmitButton(isLoading: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(12.dp),
+        enabled = !isLoading,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Text("Update Password", fontWeight = FontWeight.Bold)
         }
     }
 }

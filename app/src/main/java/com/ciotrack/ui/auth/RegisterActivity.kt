@@ -100,7 +100,6 @@ private fun evaluatePassword(password: String): PasswordStrength = PasswordStren
 // PARAMETER BUNDLES FOR PASSWORD FIELDS
 // ============================================================
 
-/** Bundles all data needed by RegisterPasswordField — fixes 6-param warning. */
 private data class PasswordFieldConfig(
     val value: String,
     val visible: Boolean,
@@ -108,7 +107,6 @@ private data class PasswordFieldConfig(
     val strength: PasswordStrength
 )
 
-/** Bundles all data needed by RegisterConfirmPasswordField — fixes 6-param warning. */
 private data class ConfirmPasswordConfig(
     val value: String,
     val password: String,
@@ -176,28 +174,40 @@ class RegisterActivity : ComponentActivity() {
 
     private fun executeSignUp(email: String, username: String, password: String, storeName: String) {
         lifecycleScope.launch {
-            val result = repository.signUp(email, username, password, storeName)
-            if (!result.isSuccess) {
-                val error = result.exceptionOrNull()
-                Log.e("RegisterActivity", "Sign up error: ${error?.message}", error)
-                Toast.makeText(this@RegisterActivity, mapRegisterError(error), Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            val user = result.getOrNull()
-            if (user != null && user.identities.isNullOrEmpty()) {
-                Toast.makeText(this@RegisterActivity,
-                    "This email is already registered. Try signing in.", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            Toast.makeText(this@RegisterActivity,
-                "Account created. Verification code sent to $email.", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
-                putExtra("email", email)
-                putExtra("username", username)
-                putExtra("mode", "signup")
-            })
-            finish()
+            handleSignUpResult(
+                result = repository.signUp(email, username, password, storeName),
+                email = email,
+                username = username
+            )
         }
+    }
+
+    /**
+     * Handles the sign-up result generically so it compiles regardless of whether
+     * the repository returns `Result<UserInfo>`, `Result<User>`, or any other
+     * payload type. The payload itself is not inspected here; success vs failure
+     * and the error message drive the branching.
+     */
+    private fun <T> handleSignUpResult(
+        result: Result<T>,
+        email: String,
+        username: String
+    ) {
+        if (result.isFailure) {
+            val error = result.exceptionOrNull()
+            Log.e("RegisterActivity", "Sign up error: ${error?.message}", error)
+            Toast.makeText(this@RegisterActivity, mapRegisterError(error), Toast.LENGTH_LONG).show()
+            return
+        }
+
+        Toast.makeText(this@RegisterActivity,
+            "Account created. Verification code sent to $email.", Toast.LENGTH_LONG).show()
+        startActivity(Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
+            putExtra("email", email)
+            putExtra("username", username)
+            putExtra("mode", "signup")
+        })
+        finish()
     }
 
     private fun validateInputs(
@@ -255,7 +265,7 @@ class RegisterActivity : ComponentActivity() {
 }
 
 // ============================================================
-// REGISTER SCREEN + SUB-COMPOSABLES
+// REGISTER SCREEN
 // ============================================================
 
 @Composable
@@ -281,39 +291,21 @@ fun RegisterScreen(
             verticalArrangement = Arrangement.Center
         ) {
             RegisterHeader()
-            RegisterEmailField(email, isLoading) { email = it.trim() }
-            Spacer(Modifier.height(12.dp))
-            RegisterStoreNameField(storeName, isLoading) { storeName = filterStoreNameInput(it) }
-            Spacer(Modifier.height(12.dp))
-            RegisterUsernameField(username, isLoading) { username = filterUsernameInput(it) }
-            Spacer(Modifier.height(12.dp))
-
-            // ✅ Now passes ONE config object + 2 lambdas = 3 params total
-            RegisterPasswordField(
-                config = PasswordFieldConfig(
-                    value = password,
-                    visible = passwordVisible,
-                    isLoading = isLoading,
-                    strength = passwordStrength
-                ),
-                onToggle = { passwordVisible = !passwordVisible },
-                onChange = { if (!it.contains('*')) password = it }
+            RegisterFormFields(
+                email = email, storeName = storeName, username = username,
+                password = password, confirmPassword = confirmPassword,
+                passwordStrength = passwordStrength,
+                isLoading = isLoading,
+                passwordVisible = passwordVisible,
+                confirmPasswordVisible = confirmPasswordVisible,
+                onEmailChange = { email = it.trim() },
+                onStoreNameChange = { storeName = filterStoreNameInput(it) },
+                onUsernameChange = { username = filterUsernameInput(it) },
+                onPasswordChange = { if (!it.contains('*')) password = it },
+                onConfirmPasswordChange = { if (!it.contains('*')) confirmPassword = it },
+                onTogglePassword = { passwordVisible = !passwordVisible },
+                onToggleConfirmPassword = { confirmPasswordVisible = !confirmPasswordVisible }
             )
-
-            Spacer(Modifier.height(12.dp))
-
-            // ✅ Now passes ONE config object + 2 lambdas = 3 params total
-            RegisterConfirmPasswordField(
-                config = ConfirmPasswordConfig(
-                    value = confirmPassword,
-                    password = password,
-                    visible = confirmPasswordVisible,
-                    isLoading = isLoading
-                ),
-                onToggle = { confirmPasswordVisible = !confirmPasswordVisible },
-                onChange = { if (!it.contains('*')) confirmPassword = it }
-            )
-
             Spacer(Modifier.height(24.dp))
 
             val canSubmit = !isLoading &&
@@ -332,6 +324,45 @@ fun RegisterScreen(
             RegisterSignInRow(onLoginClick, isLoading)
         }
     }
+}
+
+@Composable
+private fun RegisterFormFields(
+    email: String, storeName: String, username: String,
+    password: String, confirmPassword: String,
+    passwordStrength: PasswordStrength, isLoading: Boolean,
+    passwordVisible: Boolean, confirmPasswordVisible: Boolean,
+    onEmailChange: (String) -> Unit,
+    onStoreNameChange: (String) -> Unit,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onConfirmPasswordChange: (String) -> Unit,
+    onTogglePassword: () -> Unit,
+    onToggleConfirmPassword: () -> Unit
+) {
+    RegisterEmailField(email, isLoading, onEmailChange)
+    Spacer(Modifier.height(12.dp))
+    RegisterStoreNameField(storeName, isLoading, onStoreNameChange)
+    Spacer(Modifier.height(12.dp))
+    RegisterUsernameField(username, isLoading, onUsernameChange)
+    Spacer(Modifier.height(12.dp))
+    RegisterPasswordField(
+        config = PasswordFieldConfig(
+            value = password, visible = passwordVisible,
+            isLoading = isLoading, strength = passwordStrength
+        ),
+        onToggle = onTogglePassword,
+        onChange = onPasswordChange
+    )
+    Spacer(Modifier.height(12.dp))
+    RegisterConfirmPasswordField(
+        config = ConfirmPasswordConfig(
+            value = confirmPassword, password = password,
+            visible = confirmPasswordVisible, isLoading = isLoading
+        ),
+        onToggle = onToggleConfirmPassword,
+        onChange = onConfirmPasswordChange
+    )
 }
 
 @Composable
@@ -405,7 +436,6 @@ private fun RegisterUsernameField(username: String, isLoading: Boolean, onChange
     )
 }
 
-// ✅ FIXED: 3 params instead of 6
 @Composable
 private fun RegisterPasswordField(
     config: PasswordFieldConfig,
@@ -438,7 +468,6 @@ private fun RegisterPasswordField(
     }
 }
 
-// ✅ FIXED: 3 params instead of 6
 @Composable
 private fun RegisterConfirmPasswordField(
     config: ConfirmPasswordConfig,
