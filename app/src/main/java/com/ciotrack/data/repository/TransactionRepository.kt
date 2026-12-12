@@ -10,6 +10,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.user.UserInfo
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -27,12 +28,14 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -180,7 +183,6 @@ class TransactionRepository(private val context: Context) {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     suspend fun signIn(username: String, password: String): Result<User> {
         return try {
             Log.d(TAG, "signIn: Attempting login for username='$username'")
@@ -233,14 +235,30 @@ class TransactionRepository(private val context: Context) {
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "signIn ERROR: ${e.message}", e)
-            val msg = when {
-                e.message?.contains("Invalid login", true) == true -> "Invalid username or password."
-                e.message?.contains("Email not confirmed", true) == true -> "Please verify your email first."
-                else -> "Login failed: ${e.message}"
-            }
-            Result.failure(Exception(msg))
+        } catch (e: RestException) {
+            Log.e(TAG, "signIn RestException: ${e.message}", e)
+            Result.failure(Exception(mapLoginError(e)))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "signIn SerializationException: ${e.message}", e)
+            Result.failure(Exception(mapLoginError(e)))
+        } catch (e: IOException) {
+            Log.e(TAG, "signIn IOException: ${e.message}", e)
+            Result.failure(Exception(mapLoginError(e)))
+        }
+    }
+
+    private fun mapLoginError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("Invalid login", ignoreCase = true) ->
+                "Invalid username or password."
+            message.contains("Email not confirmed", ignoreCase = true) ->
+                "Please verify your email first."
+            message.contains("rate limit", ignoreCase = true) ->
+                "Too many attempts. Please try again later."
+            error is IOException ->
+                "No internet connection. Please check your network."
+            else -> "Login failed: ${error.message}"
         }
     }
 
@@ -1298,7 +1316,7 @@ class TransactionRepository(private val context: Context) {
                             parser.timeZone = phTimeZone
                             parsedDate = parser.parse(ocrResult.dateTime)
                             if (parsedDate != null) break
-                        } catch (_: Exception) {
+                        } catch (_: java.text.ParseException) {
                             // try next format
                         }
                     }
@@ -1780,7 +1798,7 @@ class TransactionRepository(private val context: Context) {
                     try {
                         utcDate = format.parse(createdAt)
                         if (utcDate != null) break
-                    } catch (_: Exception) {
+                    } catch (_: java.text.ParseException) {
                         // try next format
                     }
                 }
