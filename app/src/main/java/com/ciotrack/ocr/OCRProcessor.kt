@@ -103,18 +103,10 @@ class OCRProcessor {
         "dd/MM/yyyy"
     )
 
-    //============================================================
-    // ✅ ROUTER
-    // 1. Always run EWalletParser first (your Maya logic lives there)
-    // 2. If wallet is Maya AND EWalletParser missed ref/name,
-    //    run EWalletParser2 and merge the missing fields
-    //============================================================
     private fun parseExtractedText(extractedText: String, walletType: String): OCRResult {
-        // Step 1: Always call EWalletParser (untouched — your Maya logic runs here)
         Log.d(TAG, "🔵 EWalletParser (wallet=$walletType)")
         val primary = EWalletParser.parseReceipt(extractedText, walletType)
 
-        // Step 2: Only for Maya wallets — run EWalletParser2 as fallback/merge
         val isMaya = walletType.equals("Maya", ignoreCase = true) ||
                 EWalletParser2.isMayaReceipt(extractedText)
 
@@ -127,7 +119,6 @@ class OCRProcessor {
         val missingPhone = primary.customerPhone.isEmpty()
         val missingDate = primary.dateTime.isEmpty() || primary.dateTime == "Unknown"
 
-        // 👇 FIX: Extracted the long condition into a variable to reduce complexity
         val allFieldsPresent = !missingRef && !missingName && !missingAmount &&
                 !missingPhone && !missingDate
 
@@ -169,51 +160,46 @@ class OCRProcessor {
 
                 recognizer.process(image)
                     .addOnSuccessListener { visionText ->
-                        try {
-                            val extractedText = extractTextWithLines(visionText)
-                            Log.d(TAG, "OCR Success: Extracted ${extractedText.length} characters")
-                            Log.d(TAG, "First 500 chars: ${extractedText.take(500)}")
+                        val extractedText = extractTextWithLines(visionText)
+                        Log.d(TAG, "OCR Success: Extracted ${extractedText.length} characters")
+                        Log.d(TAG, "First 500 chars: ${extractedText.take(500)}")
 
-                            if (extractedText.isBlank()) {
-                                Log.w(TAG, "OCR returned empty text")
-                                continuation.resume(
-                                    OCRResult(
-                                        success = false,
-                                        rawText = "",
-                                        transactionType = walletType
-                                    )
+                        if (extractedText.isBlank()) {
+                            Log.w(TAG, "OCR returned empty text")
+                            continuation.resume(
+                                OCRResult(
+                                    success = false,
+                                    rawText = "",
+                                    transactionType = walletType
                                 )
-                                return@addOnSuccessListener
-                            }
+                            )
+                            return@addOnSuccessListener
+                        }
 
-                            Log.d(TAG, "=== EXTRACTED TEXT ===")
-                            Log.d(TAG, extractedText)
-                            Log.d(TAG, "=== END EXTRACTED TEXT ===")
+                        Log.d(TAG, "=== EXTRACTED TEXT ===")
+                        Log.d(TAG, extractedText)
+                        Log.d(TAG, "=== END EXTRACTED TEXT ===")
 
-                            val result = parseExtractedText(extractedText, walletType)
+                        val result = parseExtractedText(extractedText, walletType)
 
-                            val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
-                                Log.d(TAG, "⚠️ Date not found in parsing, trying to extract from raw text...")
-                                val extractedDate = extractDateFromText(extractedText)
-                                if (extractedDate.isNotEmpty()) {
-                                    Log.d(TAG, "✅ Date extracted from raw text: $extractedDate")
-                                    result.copy(dateTime = extractedDate)
-                                } else {
-                                    Log.d(TAG, "❌ No date found in raw text")
-                                    result
-                                }
+                        val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
+                            Log.d(TAG, "⚠️ Date not found in parsing, trying to extract from raw text...")
+                            val extractedDate = extractDateFromText(extractedText)
+                            if (extractedDate.isNotEmpty()) {
+                                Log.d(TAG, "✅ Date extracted from raw text: $extractedDate")
+                                result.copy(dateTime = extractedDate)
                             } else {
-                                Log.d(TAG, "✅ Date found: ${result.dateTime}")
+                                Log.d(TAG, "❌ No date found in raw text")
                                 result
                             }
-
-                            Log.d(TAG, "Parsing result: success=${finalResult.success}, ref=${finalResult.referenceNumber}")
-                            Log.d(TAG, "Final result: amount=${finalResult.amount}, date=${finalResult.dateTime}, customer=${finalResult.customerName}")
-                            continuation.resume(finalResult)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error parsing OCR result: ${e.message}", e)
-                            continuation.resumeWithException(e)
+                        } else {
+                            Log.d(TAG, "✅ Date found: ${result.dateTime}")
+                            result
                         }
+
+                        Log.d(TAG, "Parsing result: success=${finalResult.success}, ref=${finalResult.referenceNumber}")
+                        Log.d(TAG, "Final result: amount=${finalResult.amount}, date=${finalResult.dateTime}, customer=${finalResult.customerName}")
+                        continuation.resume(finalResult)
                     }
                     .addOnFailureListener { e ->
                         Log.e(TAG, "OCR Failed: ${e.message}", e)

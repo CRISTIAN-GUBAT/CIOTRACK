@@ -2,7 +2,6 @@ package com.ciotrack.ui.auth
 
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.theme.CIOTRACKTheme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class VerifyOtpActivity : ComponentActivity() {
@@ -78,23 +76,23 @@ class VerifyOtpActivity : ComponentActivity() {
         lifecycleScope.launch {
             setLoading(true)
             try {
-                if (mode == "signup") {
-                    handleSignupVerify(email, username, otp)
-                } else {
-                    handleResetVerify(email, otp)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("VerifyOtpActivity", "Unexpected verify error", e)
-                Toast.makeText(
-                    this@VerifyOtpActivity,
-                    "Something went wrong. Please try again.",
-                    Toast.LENGTH_LONG
-                ).show()
+                runVerify(email, username, otp, mode)
             } finally {
                 setLoading(false)
             }
+        }
+    }
+
+    private suspend fun runVerify(
+        email: String,
+        username: String,
+        otp: String,
+        mode: String
+    ) {
+        if (mode == "signup") {
+            handleSignupVerify(email, username, otp)
+        } else {
+            handleResetVerify(email, otp)
         }
     }
 
@@ -141,32 +139,21 @@ class VerifyOtpActivity : ComponentActivity() {
 
     private fun performResend(email: String, mode: String) {
         lifecycleScope.launch {
-            try {
-                val result = if (mode == "signup") {
-                    repository.resendSignupOtp(email)
-                } else {
-                    repository.sendPasswordResetOtp(email)
-                }
-                if (result.isSuccess) {
-                    Toast.makeText(
-                        this@VerifyOtpActivity,
-                        "OTP resent to $email",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        this@VerifyOtpActivity,
-                        result.exceptionOrNull()?.message ?: "Failed to resend",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("VerifyOtpActivity", "Unexpected resend error", e)
+            val result = if (mode == "signup") {
+                repository.resendSignupOtp(email)
+            } else {
+                repository.sendPasswordResetOtp(email)
+            }
+            if (result.isSuccess) {
                 Toast.makeText(
                     this@VerifyOtpActivity,
-                    "Failed to resend OTP. Please try again.",
+                    "OTP resent to $email",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    this@VerifyOtpActivity,
+                    result.exceptionOrNull()?.message ?: "Failed to resend",
                     Toast.LENGTH_LONG
                 ).show()
             }

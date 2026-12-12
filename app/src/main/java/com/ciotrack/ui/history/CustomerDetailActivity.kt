@@ -27,7 +27,6 @@ import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.details.TransactionDetailActivity
 import com.ciotrack.ui.details.formatDateTime
 import com.ciotrack.ui.theme.CIOTRACKTheme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.*
@@ -49,8 +48,8 @@ class CustomerDetailActivity : ComponentActivity() {
         customerPhone = intent.getStringExtra("customer_phone") ?: ""
 
         lifecycleScope.launch {
-            loadAccountNumbers()
-            loadTransactions()
+            cacheAccountNumbersForDisplay()
+            loadTransactionsForThisCustomer()
         }
 
         setContent {
@@ -69,17 +68,7 @@ class CustomerDetailActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Best-effort preload of account numbers so that the navigation to
-     * [TransactionDetailActivity] can pass a human-readable account number
-     * instead of the raw UUID.
-     *
-     * `getEWalletAccounts()` returns `Result`, so expected failures are
-     * already handled — no try/catch is needed. The only thing that could
-     * escape is a coroutine [CancellationException], which must be allowed
-     * to propagate so that lifecycle-aware cancellation works correctly.
-     */
-    private suspend fun loadAccountNumbers() {
+    private suspend fun cacheAccountNumbersForDisplay() {
         val result = repository.getEWalletAccounts()
         if (result.isSuccess) {
             result.getOrNull()?.forEach { account ->
@@ -114,13 +103,7 @@ class CustomerDetailActivity : ComponentActivity() {
         startActivity(intent)
     }
 
-    /**
-     * `getTransactions()` returns `Result`, so expected failures are handled
-     * via the `Result` type. The catch below is only reached for unexpected
-     * runtime errors — we rethrow [CancellationException] so that coroutine
-     * cancellation semantics are preserved, and log the rest.
-     */
-    private suspend fun loadTransactions() {
+    private suspend fun loadTransactionsForThisCustomer() {
         isLoading = true
         try {
             val result = repository.getTransactions()
@@ -147,10 +130,6 @@ class CustomerDetailActivity : ComponentActivity() {
                     "Failed to load transactions: ${result.exceptionOrNull()?.message}"
                 )
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("CustomerDetail", "Error: ${e.message}", e)
         } finally {
             isLoading = false
         }

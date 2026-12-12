@@ -2,7 +2,6 @@ package com.ciotrack.ui.auth
 
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -56,32 +55,27 @@ class ResetPasswordActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            try {
-                val result = repository.updatePassword(newPass)
-                if (result.isSuccess) {
-                    Toast.makeText(
-                        this@ResetPasswordActivity,
-                        "Password updated! Please sign in.",
-                        Toast.LENGTH_LONG
-                    ).show()
+            val result = repository.updatePassword(newPass)
+            if (result.isSuccess) {
+                Toast.makeText(
+                    this@ResetPasswordActivity,
+                    "Password updated! Please sign in.",
+                    Toast.LENGTH_LONG
+                ).show()
 
-                    repository.signOut()
+                repository.signOut()
 
-                    startActivity(
-                        Intent(this@ResetPasswordActivity, LoginActivity::class.java)
-                            .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK }
-                    )
-                    finish()
-                } else {
-                    Toast.makeText(
-                        this@ResetPasswordActivity,
-                        result.exceptionOrNull()?.message ?: "Failed",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: Exception) {
-                Log.e("ResetPasswordActivity", "error: ${e.message}", e)
-                Toast.makeText(this@ResetPasswordActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                startActivity(
+                    Intent(this@ResetPasswordActivity, LoginActivity::class.java)
+                        .apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK }
+                )
+                finish()
+            } else {
+                Toast.makeText(
+                    this@ResetPasswordActivity,
+                    result.exceptionOrNull()?.message ?: "Failed",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

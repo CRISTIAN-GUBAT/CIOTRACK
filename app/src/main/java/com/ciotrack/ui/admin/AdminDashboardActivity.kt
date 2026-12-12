@@ -270,13 +270,10 @@ class AdminDashboardActivity : ComponentActivity() {
             } else {
                 totalTransactions = 0
             }
-
-        } catch (e: Exception) {
-            errorMessage = e.message ?: "Unknown error"
+        } finally {
+            isLoading = false
+            updateCurrentDateTime()
         }
-
-        isLoading = false
-        updateCurrentDateTime()
     }
 
     private fun archiveUser(userId: String) {
