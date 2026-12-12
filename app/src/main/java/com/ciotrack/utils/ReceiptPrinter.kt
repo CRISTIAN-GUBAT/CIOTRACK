@@ -68,6 +68,41 @@ class ReceiptPrinter(private val context: Context) {
         UNKNOWN
     }
 
+    // ============================================================
+    // SHARED PRECONDITIONS
+    // ============================================================
+
+    /**
+     * Returns a [PrinterConnectionException] if the printer is not ready to
+     * receive a print job, or `null` if all preconditions are met. Consolidates
+     * the identical guard clauses in [printReceipt] and [testPrint].
+     */
+    private fun checkPrinterReady(): PrinterConnectionException? {
+        if (!isBluetoothSupported()) {
+            return PrinterConnectionException(
+                "Bluetooth is not supported on this device",
+                PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
+            )
+        }
+        if (!isBluetoothEnabled()) {
+            return PrinterConnectionException(
+                "Bluetooth is OFF. Please turn on Bluetooth to print.",
+                PrinterErrorReason.BLUETOOTH_OFF
+            )
+        }
+        if (!isConnected || bluetoothSocket == null) {
+            return PrinterConnectionException(
+                "Not connected to printer. Please connect first.",
+                PrinterErrorReason.CONNECTION_FAILED
+            )
+        }
+        return null
+    }
+
+    // ============================================================
+    // DEVICE PREFERENCES
+    // ============================================================
+
     @Suppress("TooGenericExceptionCaught")
     fun saveLastDevice(address: String, name: String) {
         try {
@@ -107,6 +142,10 @@ class ReceiptPrinter(private val context: Context) {
     fun hasSavedPrinter(): Boolean {
         return !getLastDeviceAddress().isNullOrEmpty()
     }
+
+    // ============================================================
+    // BLUETOOTH STATE
+    // ============================================================
 
     fun isBluetoothSupported(): Boolean {
         return getBluetoothAdapter() != null
@@ -154,6 +193,10 @@ class ReceiptPrinter(private val context: Context) {
     fun canPrint(): Boolean {
         return isBluetoothSupported() && isBluetoothEnabled() && hasBluetoothPermission()
     }
+
+    // ============================================================
+    // PERMISSIONS
+    // ============================================================
 
     private fun hasBluetoothConnectPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -212,6 +255,10 @@ class ReceiptPrinter(private val context: Context) {
             emptyList()
         }
     }
+
+    // ============================================================
+    // CONNECTION
+    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     suspend fun connectToDevice(deviceAddress: String): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -400,6 +447,10 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    // ============================================================
+    // PRINT RECEIPT
+    // ============================================================
+
     @Suppress("TooGenericExceptionCaught")
     suspend fun printReceipt(
         transaction: TransactionResponse,
@@ -407,32 +458,7 @@ class ReceiptPrinter(private val context: Context) {
         signatureBitmap: Bitmap? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            if (!isBluetoothSupported()) {
-                return@withContext Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth is not supported on this device",
-                        PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
-                    )
-                )
-            }
-
-            if (!isBluetoothEnabled()) {
-                return@withContext Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth is OFF. Please turn on Bluetooth to print.",
-                        PrinterErrorReason.BLUETOOTH_OFF
-                    )
-                )
-            }
-
-            if (!isConnected || bluetoothSocket == null) {
-                return@withContext Result.failure(
-                    PrinterConnectionException(
-                        "Not connected to printer. Please connect first.",
-                        PrinterErrorReason.CONNECTION_FAILED
-                    )
-                )
-            }
+            checkPrinterReady()?.let { return@withContext Result.failure(it) }
 
             val output = outputStream ?: return@withContext Result.failure(
                 PrinterConnectionException(
@@ -442,37 +468,7 @@ class ReceiptPrinter(private val context: Context) {
             )
 
             Log.d(TAG, "Printing receipt for transaction: ${transaction.reference_number}")
-
-            output.write(RESET)
-            output.write(SELECT_CHARACTER_TABLE)
-            output.flush()
-            delay(50)
-
-            printHeader(output, storeName)
-            output.flush()
-            delay(100)
-
-            printTransactionDetails(output, transaction)
-            output.flush()
-            delay(100)
-
-            printSeparator(output)
-            output.flush()
-            delay(100)
-
-            if (signatureBitmap != null) {
-                printSignatureSection(output, signatureBitmap)
-                output.flush()
-                delay(500)
-            }
-
-            printStoreOwnerInfo(output, transaction, storeName)
-            output.flush()
-            delay(100)
-
-            printFooter(output)
-            output.flush()
-            delay(200)
+            writeReceiptBody(output, transaction, storeName, signatureBitmap)
 
             Log.d(TAG, "Receipt printed successfully")
             Result.success(true)
@@ -495,6 +491,49 @@ class ReceiptPrinter(private val context: Context) {
             )
         }
     }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun writeReceiptBody(
+        output: OutputStream,
+        transaction: TransactionResponse,
+        storeName: String,
+        signatureBitmap: Bitmap?
+    ) {
+        output.write(RESET)
+        output.write(SELECT_CHARACTER_TABLE)
+        output.flush()
+        delay(50)
+
+        printHeader(output, storeName)
+        output.flush()
+        delay(100)
+
+        printTransactionDetails(output, transaction)
+        output.flush()
+        delay(100)
+
+        printSeparator(output)
+        output.flush()
+        delay(100)
+
+        if (signatureBitmap != null) {
+            printSignatureSection(output, signatureBitmap)
+            output.flush()
+            delay(500)
+        }
+
+        printStoreOwnerInfo(output, transaction, storeName)
+        output.flush()
+        delay(100)
+
+        printFooter(output)
+        output.flush()
+        delay(200)
+    }
+
+    // ============================================================
+    // SECTION PRINTERS
+    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     private fun printHeader(output: OutputStream, storeName: String) {
@@ -555,100 +594,15 @@ class ReceiptPrinter(private val context: Context) {
                 output.write("Phone: $shortPhone\n".toByteArray())
             }
 
-            val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
-            val displayDateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
-            displayDateFormat.timeZone = phTimeZone
-
-            val receiptDate = try {
-                val dateTimeStr = transaction.date_time
-
-                if (dateTimeStr.isNullOrEmpty() ||
-                    dateTimeStr == "No date available" ||
-                    dateTimeStr.startsWith("No date")) {
-                    null
-                } else {
-                    var cleanedDateTime = dateTimeStr
-                        .replace("TT", "T")
-                        .replace("Z", "")
-                        .replace("+00:00", "")
-                        .replace("+00", "")
-                        .replace("+08:00", "")
-                        .replace("+08", "")
-                        .replace(Regex("\\+\\d{2}:\\d{2}"), "")
-                        .replace(Regex("\\+\\d{2}"), "")
-                        .trim()
-
-                    val timePattern = Regex("T(\\d{1,2}):(\\d{2}):(\\d{2})")
-                    cleanedDateTime = timePattern.replace(cleanedDateTime) { matchResult ->
-                        val hour = matchResult.groupValues[1].padStart(2, '0')
-                        val minute = matchResult.groupValues[2]
-                        val second = matchResult.groupValues[3]
-                        "T$hour:$minute:$second"
-                    }
-
-                    if (cleanedDateTime.length < 10) {
-                        null
-                    } else {
-                        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-                        isoFormat.timeZone = TimeZone.getTimeZone("UTC")
-                        val parsedDate = isoFormat.parse(cleanedDateTime)
-                        if (parsedDate != null) {
-                            displayDateFormat.format(parsedDate)
-                        } else {
-                            null
-                        }
-                    }
-                }
-            } catch (_: Throwable) {
-                null
-            }
-
-            if (receiptDate != null && receiptDate.isNotEmpty()) {
+            val receiptDate = formatReceiptDate(transaction.date_time)
+            if (receiptDate != null) {
                 output.write("Date: $receiptDate\n".toByteArray())
             }
 
             output.write("-".repeat(LINE_WIDTH).toByteArray())
             output.write(LINE_FEED)
 
-            output.write(ALIGN_LEFT)
-            output.write("Amount: ".toByteArray())
-            output.write(ALIGN_RIGHT)
-            output.write(BOLD_ON)
-            output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.amount).toByteArray())
-            output.write(BOLD_OFF)
-
-            val hasDiscount = transaction.discount_percent > 0 && transaction.original_fee > 0
-
-            if (hasDiscount) {
-                output.write(ALIGN_LEFT)
-                output.write("Original Fee: ".toByteArray())
-                output.write(ALIGN_RIGHT)
-                output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.original_fee).toByteArray())
-
-                val discountAmount = (transaction.original_fee - transaction.service_fee).coerceAtLeast(0.0)
-                output.write(ALIGN_LEFT)
-                output.write("Discount: ".toByteArray())
-                output.write(ALIGN_RIGHT)
-                output.write(BOLD_ON)
-                output.write(String.format(Locale.US, "%.0f%% (-PHP %,.2f)\n",
-                    transaction.discount_percent, discountAmount).toByteArray())
-                output.write(BOLD_OFF)
-
-                val isFullDiscount = transaction.discount_percent >= 100.0 ||
-                        transaction.service_fee <= 0.0
-                output.write(ALIGN_LEFT)
-                output.write((if (isFullDiscount) "Fee (100% off): " else "Service Fee: ").toByteArray())
-                output.write(ALIGN_RIGHT)
-                output.write(BOLD_ON)
-                output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
-                output.write(BOLD_OFF)
-
-            } else if (transaction.service_fee > 0) {
-                output.write(ALIGN_LEFT)
-                output.write("Fee: ".toByteArray())
-                output.write(ALIGN_RIGHT)
-                output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
-            }
+            writeAmountSection(output, transaction)
 
             output.write("-".repeat(LINE_WIDTH).toByteArray())
             output.write(LINE_FEED)
@@ -662,6 +616,88 @@ class ReceiptPrinter(private val context: Context) {
             output.write(LINE_FEED)
         } catch (e: Throwable) {
             Log.e(TAG, "Error printing transaction details: ${e.message}")
+        }
+    }
+
+    /** Formats the transaction date_time into "MMM dd, yyyy hh:mm a" (PH time). */
+    private fun formatReceiptDate(dateTimeStr: String?): String? {
+        if (dateTimeStr.isNullOrEmpty() ||
+            dateTimeStr == "No date available" ||
+            dateTimeStr.startsWith("No date")) {
+            return null
+        }
+        return try {
+            var cleaned = dateTimeStr
+                .replace("TT", "T")
+                .replace("Z", "")
+                .replace("+00:00", "")
+                .replace("+00", "")
+                .replace("+08:00", "")
+                .replace("+08", "")
+                .replace(Regex("\\+\\d{2}:\\d{2}"), "")
+                .replace(Regex("\\+\\d{2}"), "")
+                .trim()
+
+            val timePattern = Regex("T(\\d{1,2}):(\\d{2}):(\\d{2})")
+            cleaned = timePattern.replace(cleaned) { matchResult ->
+                val hour = matchResult.groupValues[1].padStart(2, '0')
+                val minute = matchResult.groupValues[2]
+                val second = matchResult.groupValues[3]
+                "T$hour:$minute:$second"
+            }
+
+            if (cleaned.length < 10) return null
+
+            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            isoFormat.timeZone = TimeZone.getTimeZone("UTC")
+            val parsedDate = isoFormat.parse(cleaned) ?: return null
+
+            val displayDateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
+            displayDateFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
+            displayDateFormat.format(parsedDate)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Prints the amount/fee/discount rows. */
+    private fun writeAmountSection(output: OutputStream, transaction: TransactionResponse) {
+        output.write(ALIGN_LEFT)
+        output.write("Amount: ".toByteArray())
+        output.write(ALIGN_RIGHT)
+        output.write(BOLD_ON)
+        output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.amount).toByteArray())
+        output.write(BOLD_OFF)
+
+        val hasDiscount = transaction.discount_percent > 0 && transaction.original_fee > 0
+
+        if (hasDiscount) {
+            output.write(ALIGN_LEFT)
+            output.write("Original Fee: ".toByteArray())
+            output.write(ALIGN_RIGHT)
+            output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.original_fee).toByteArray())
+
+            val discountAmount = (transaction.original_fee - transaction.service_fee).coerceAtLeast(0.0)
+            output.write(ALIGN_LEFT)
+            output.write("Discount: ".toByteArray())
+            output.write(ALIGN_RIGHT)
+            output.write(BOLD_ON)
+            output.write(String.format(Locale.US, "%.0f%% (-PHP %,.2f)\n",
+                transaction.discount_percent, discountAmount).toByteArray())
+            output.write(BOLD_OFF)
+
+            val isFullDiscount = transaction.discount_percent >= 100.0 || transaction.service_fee <= 0.0
+            output.write(ALIGN_LEFT)
+            output.write((if (isFullDiscount) "Fee (100% off): " else "Service Fee: ").toByteArray())
+            output.write(ALIGN_RIGHT)
+            output.write(BOLD_ON)
+            output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
+            output.write(BOLD_OFF)
+        } else if (transaction.service_fee > 0) {
+            output.write(ALIGN_LEFT)
+            output.write("Fee: ".toByteArray())
+            output.write(ALIGN_RIGHT)
+            output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
         }
     }
 
@@ -715,130 +751,6 @@ class ReceiptPrinter(private val context: Context) {
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun printSignatureSection(output: OutputStream, signatureBitmap: Bitmap) {
-        try {
-            output.write("-".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write(ALIGN_CENTER)
-            output.write(BOLD_ON)
-            output.write("CUSTOMER SIGNATURE\n".toByteArray())
-            output.write(BOLD_OFF)
-            output.write(LINE_FEED)
-
-            printSignatureImage(output, signatureBitmap)
-
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-
-            Log.d(TAG, "Signature printed successfully")
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error printing signature section: ${e.message}")
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun printSignatureImage(output: OutputStream, bitmap: Bitmap) {
-        try {
-            Log.d(TAG, "Original signature bitmap: ${bitmap.width}x${bitmap.height}")
-
-            val maxWidth = 320
-            val maxHeight = 150
-
-            var scaledBitmap = bitmap
-            if (bitmap.width > maxWidth || bitmap.height > maxHeight) {
-                val scale = minOf(maxWidth.toFloat() / bitmap.width, maxHeight.toFloat() / bitmap.height)
-                val newWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
-                val newHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
-                scaledBitmap = Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
-            }
-
-            val adjustedWidth = ((scaledBitmap.width + 7) / 8) * 8
-            val finalBitmap = if (adjustedWidth != scaledBitmap.width) {
-                Bitmap.createScaledBitmap(scaledBitmap, adjustedWidth, scaledBitmap.height, true)
-            } else {
-                scaledBitmap
-            }
-
-            Log.d(TAG, "Final bitmap size: ${finalBitmap.width}x${finalBitmap.height}")
-
-            val bwBitmap = Bitmap.createBitmap(finalBitmap.width, finalBitmap.height, Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bwBitmap)
-            canvas.drawColor(Color.WHITE)
-
-            for (x in 0 until finalBitmap.width) {
-                for (y in 0 until finalBitmap.height) {
-                    val pixel = finalBitmap.getPixel(x, y)
-                    val alpha = Color.alpha(pixel)
-                    val red = Color.red(pixel)
-                    val green = Color.green(pixel)
-                    val blue = Color.blue(pixel)
-
-                    val brightness = (red + green + blue) / 3
-
-                    if (alpha > 128 && brightness < 200) {
-                        bwBitmap.setPixel(x, y, Color.BLACK)
-                    } else {
-                        bwBitmap.setPixel(x, y, Color.WHITE)
-                    }
-                }
-            }
-
-            val widthBytes = (bwBitmap.width + 7) / 8
-            val height = bwBitmap.height
-
-            Log.d(TAG, "Raster image: ${widthBytes} bytes wide, ${height} rows")
-
-            output.write(byteArrayOf(
-                0x1D, 0x76, 0x30, 0x00,
-                (widthBytes % 256).toByte(),
-                (widthBytes / 256).toByte(),
-                (height % 256).toByte(),
-                (height / 256).toByte()
-            ))
-            output.flush()
-            Thread.sleep(30)
-
-            for (y in 0 until height) {
-                val row = ByteArray(widthBytes)
-
-                for (x in 0 until bwBitmap.width) {
-                    val pixel = bwBitmap.getPixel(x, y)
-                    val isBlack = Color.red(pixel) < 128
-
-                    if (isBlack) {
-                        val byteIndex = x / 8
-                        val bitIndex = 7 - (x % 8)
-                        row[byteIndex] = (row[byteIndex].toInt() or (1 shl bitIndex)).toByte()
-                    }
-                }
-
-                output.write(row)
-
-                if (y % 10 == 0) {
-                    output.flush()
-                    Thread.sleep(10)
-                }
-            }
-
-            output.flush()
-            Thread.sleep(100)
-
-            Log.d(TAG, "Signature image printed: ${bwBitmap.width}x${bwBitmap.height}, ${widthBytes} bytes/row")
-
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error printing signature image: ${e.message}", e)
-            try {
-                output.write(ALIGN_CENTER)
-                output.write("✓ Customer Signed\n".toByteArray())
-                output.flush()
-            } catch (e2: Throwable) {
-                Log.e(TAG, "Fallback signature text failed: ${e2.message}")
-            }
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
     private fun printFooter(output: OutputStream) {
         try {
             output.write(ALIGN_CENTER)
@@ -867,6 +779,160 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    // ============================================================
+    // SIGNATURE
+    // ============================================================
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun printSignatureSection(output: OutputStream, signatureBitmap: Bitmap) {
+        try {
+            output.write("-".repeat(LINE_WIDTH).toByteArray())
+            output.write(LINE_FEED)
+
+            output.write(ALIGN_CENTER)
+            output.write(BOLD_ON)
+            output.write("CUSTOMER SIGNATURE\n".toByteArray())
+            output.write(BOLD_OFF)
+            output.write(LINE_FEED)
+
+            printSignatureImage(output, signatureBitmap)
+
+            output.write(LINE_FEED)
+            output.write(LINE_FEED)
+
+            Log.d(TAG, "Signature printed successfully")
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error printing signature section: ${e.message}")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun printSignatureImage(output: OutputStream, bitmap: Bitmap) {
+        try {
+            Log.d(TAG, "Original signature bitmap: ${bitmap.width}x${bitmap.height}")
+
+            val finalBitmap = prepareSignatureBitmap(bitmap)
+            Log.d(TAG, "Final bitmap size: ${finalBitmap.width}x${finalBitmap.height}")
+
+            val bwBitmap = convertToBlackAndWhite(finalBitmap)
+            val widthBytes = (bwBitmap.width + 7) / 8
+            val height = bwBitmap.height
+
+            Log.d(TAG, "Raster image: $widthBytes bytes wide, $height rows")
+
+            writeRasterHeader(output, widthBytes, height)
+            writeRasterRows(output, bwBitmap, widthBytes, height)
+
+            output.flush()
+            Thread.sleep(100)
+
+            Log.d(TAG, "Signature image printed: ${bwBitmap.width}x${bwBitmap.height}, ${widthBytes} bytes/row")
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error printing signature image: ${e.message}", e)
+            writeSignatureFallback(output)
+        }
+    }
+
+    /** Scales [bitmap] to fit within 320×150 and pads width to a multiple of 8. */
+    private fun prepareSignatureBitmap(bitmap: Bitmap): Bitmap {
+        val maxWidth = 320
+        val maxHeight = 150
+
+        var scaledBitmap = bitmap
+        if (bitmap.width > maxWidth || bitmap.height > maxHeight) {
+            val scale = minOf(maxWidth.toFloat() / bitmap.width, maxHeight.toFloat() / bitmap.height)
+            val newWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+            val newHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+            scaledBitmap = Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
+        }
+
+        val adjustedWidth = ((scaledBitmap.width + 7) / 8) * 8
+        return if (adjustedWidth != scaledBitmap.width) {
+            Bitmap.createScaledBitmap(scaledBitmap, adjustedWidth, scaledBitmap.height, true)
+        } else {
+            scaledBitmap
+        }
+    }
+
+    /** Thresholds [bitmap] to pure black/white for thermal printing. */
+    private fun convertToBlackAndWhite(bitmap: Bitmap): Bitmap {
+        val bwBitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bwBitmap)
+        canvas.drawColor(Color.WHITE)
+
+        for (x in 0 until bitmap.width) {
+            for (y in 0 until bitmap.height) {
+                val pixel = bitmap.getPixel(x, y)
+                val alpha = Color.alpha(pixel)
+                val red = Color.red(pixel)
+                val green = Color.green(pixel)
+                val blue = Color.blue(pixel)
+                val brightness = (red + green + blue) / 3
+
+                if (alpha > 128 && brightness < 200) {
+                    bwBitmap.setPixel(x, y, Color.BLACK)
+                } else {
+                    bwBitmap.setPixel(x, y, Color.WHITE)
+                }
+            }
+        }
+        return bwBitmap
+    }
+
+    /** Writes the ESC/POS raster header (`GS v 0 0` + width/height bytes). */
+    private fun writeRasterHeader(output: OutputStream, widthBytes: Int, height: Int) {
+        output.write(byteArrayOf(
+            0x1D, 0x76, 0x30, 0x00,
+            (widthBytes % 256).toByte(),
+            (widthBytes / 256).toByte(),
+            (height % 256).toByte(),
+            (height / 256).toByte()
+        ))
+        output.flush()
+        Thread.sleep(30)
+    }
+
+    /** Streams the black/white rows of [bwBitmap] to the printer. */
+    private fun writeRasterRows(output: OutputStream, bwBitmap: Bitmap, widthBytes: Int, height: Int) {
+        for (y in 0 until height) {
+            val row = ByteArray(widthBytes)
+
+            for (x in 0 until bwBitmap.width) {
+                val pixel = bwBitmap.getPixel(x, y)
+                val isBlack = Color.red(pixel) < 128
+
+                if (isBlack) {
+                    val byteIndex = x / 8
+                    val bitIndex = 7 - (x % 8)
+                    row[byteIndex] = (row[byteIndex].toInt() or (1 shl bitIndex)).toByte()
+                }
+            }
+
+            output.write(row)
+
+            if (y % 10 == 0) {
+                output.flush()
+                Thread.sleep(10)
+            }
+        }
+    }
+
+    /** Best-effort text fallback if the raster image can't be printed. */
+    @Suppress("TooGenericExceptionCaught")
+    private fun writeSignatureFallback(output: OutputStream) {
+        try {
+            output.write(ALIGN_CENTER)
+            output.write("✓ Customer Signed\n".toByteArray())
+            output.flush()
+        } catch (e: Throwable) {
+            Log.e(TAG, "Fallback signature text failed: ${e.message}")
+        }
+    }
+
+    // ============================================================
+    // DISCONNECT
+    // ============================================================
+
     @Suppress("TooGenericExceptionCaught")
     fun disconnect() {
         try {
@@ -889,35 +955,14 @@ class ReceiptPrinter(private val context: Context) {
     fun isConnected(): Boolean = isConnected
     fun getConnectedDeviceAddress(): String? = connectedDeviceAddress
 
+    // ============================================================
+    // TEST PRINT
+    // ============================================================
+
     @Suppress("unused", "TooGenericExceptionCaught")
     suspend fun testPrint(): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            if (!isBluetoothSupported()) {
-                return@withContext Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth is not supported on this device",
-                        PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
-                    )
-                )
-            }
-
-            if (!isBluetoothEnabled()) {
-                return@withContext Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth is OFF. Please turn on Bluetooth to print.",
-                        PrinterErrorReason.BLUETOOTH_OFF
-                    )
-                )
-            }
-
-            if (!isConnected || bluetoothSocket == null) {
-                return@withContext Result.failure(
-                    PrinterConnectionException(
-                        "Not connected to printer",
-                        PrinterErrorReason.CONNECTION_FAILED
-                    )
-                )
-            }
+            checkPrinterReady()?.let { return@withContext Result.failure(it) }
 
             val output = outputStream ?: return@withContext Result.failure(
                 PrinterConnectionException(
@@ -926,34 +971,7 @@ class ReceiptPrinter(private val context: Context) {
                 )
             )
 
-            output.write(RESET)
-            output.write(SELECT_CHARACTER_TABLE)
-
-            output.write(ALIGN_CENTER)
-            output.write(FONT_SIZE_DOUBLE)
-            output.write(BOLD_ON)
-            output.write("TEST\n".toByteArray())
-
-            output.write(FONT_SIZE_NORMAL)
-            output.write(BOLD_OFF)
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write("CIOTRACK\n".toByteArray())
-            output.write("${SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date())}\n".toByteArray())
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write("Printer OK!\n".toByteArray())
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-
-            output.write(CUT_PAPER)
-
-            output.flush()
+            writeTestPage(output)
 
             Result.success(true)
         } catch (e: Throwable) {
@@ -961,5 +979,36 @@ class ReceiptPrinter(private val context: Context) {
             isConnected = false
             Result.failure(e)
         }
+    }
+
+    private fun writeTestPage(output: OutputStream) {
+        output.write(RESET)
+        output.write(SELECT_CHARACTER_TABLE)
+
+        output.write(ALIGN_CENTER)
+        output.write(FONT_SIZE_DOUBLE)
+        output.write(BOLD_ON)
+        output.write("TEST\n".toByteArray())
+
+        output.write(FONT_SIZE_NORMAL)
+        output.write(BOLD_OFF)
+        output.write("=".repeat(LINE_WIDTH).toByteArray())
+        output.write(LINE_FEED)
+
+        output.write("CIOTRACK\n".toByteArray())
+        output.write("${SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date())}\n".toByteArray())
+        output.write("=".repeat(LINE_WIDTH).toByteArray())
+        output.write(LINE_FEED)
+
+        output.write("Printer OK!\n".toByteArray())
+        output.write(LINE_FEED)
+        output.write(LINE_FEED)
+
+        output.write(LINE_FEED)
+        output.write(LINE_FEED)
+
+        output.write(CUT_PAPER)
+
+        output.flush()
     }
 }

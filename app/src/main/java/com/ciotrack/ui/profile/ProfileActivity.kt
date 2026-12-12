@@ -51,7 +51,7 @@ import java.util.*
 private val ALLOWED_SPECIAL_CHARS = "!@#$%^&()_+-=[]{};':\",./<>?|\\`~"
 
 // ============================================================
-// BUNDLED CALLBACKS & FORM STATE
+// BUNDLED CALLBACKS / STATE / CONFIG
 // ============================================================
 
 data class ProfileScreenCallbacks(
@@ -63,10 +63,26 @@ data class ProfileScreenCallbacks(
     val onTabSelected: (Int) -> Unit
 )
 
+/** Bundles the four UI state flags rendered by [ProfileScreenContent]. */
+data class ProfileScreenState(
+    val user: User?,
+    val isLoading: Boolean,
+    val isLoggingOut: Boolean,
+    val errorMessage: String?
+)
+
 data class ChangePasswordForm(
     val currentPassword: String = "",
     val newPassword: String = "",
     val confirmPassword: String = ""
+)
+
+/** Bundles the visual configuration of a [PasswordField]. */
+private data class PasswordFieldConfig(
+    val value: String,
+    val label: String,
+    val visible: Boolean,
+    val supportingText: (@Composable () -> Unit)? = null
 )
 
 // ============================================================
@@ -141,10 +157,12 @@ class ProfileActivity : ComponentActivity() {
         )
 
         ProfileScreen(
-            user = user,
-            isLoading = isLoading,
-            isLoggingOut = isLoggingOut,
-            errorMessage = errorMessage,
+            state = ProfileScreenState(
+                user = user,
+                isLoading = isLoading,
+                isLoggingOut = isLoggingOut,
+                errorMessage = errorMessage
+            ),
             selectedTab = selectedTab,
             callbacks = callbacks
         )
@@ -351,20 +369,17 @@ class ProfileActivity : ComponentActivity() {
 }
 
 // ============================================================
-// PROFILE SCREEN — orchestrator only
+// PROFILE SCREEN
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
-    user: User?,
-    isLoading: Boolean,
-    isLoggingOut: Boolean,
-    errorMessage: String?,
+    state: ProfileScreenState,
     selectedTab: Int,
     callbacks: ProfileScreenCallbacks
 ) {
-    val isAdmin = user?.role == "admin"
+    val isAdmin = state.user?.role == "admin"
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -376,10 +391,7 @@ fun ProfileScreen(
         }
     ) { paddingValues ->
         ProfileScreenContent(
-            user = user,
-            isLoading = isLoading,
-            isLoggingOut = isLoggingOut,
-            errorMessage = errorMessage,
+            state = state,
             paddingValues = paddingValues,
             callbacks = callbacks
         )
@@ -439,10 +451,7 @@ private fun ProfileBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit) {
 
 @Composable
 private fun ProfileScreenContent(
-    user: User?,
-    isLoading: Boolean,
-    isLoggingOut: Boolean,
-    errorMessage: String?,
+    state: ProfileScreenState,
     paddingValues: PaddingValues,
     callbacks: ProfileScreenCallbacks
 ) {
@@ -452,10 +461,10 @@ private fun ProfileScreenContent(
         .background(MaterialTheme.colorScheme.background)
 
     when {
-        isLoggingOut -> ProfileCenteredState(modifier, "Logging out...")
-        isLoading -> ProfileCenteredState(modifier, "Loading profile...")
-        errorMessage != null -> ProfileErrorState(modifier, errorMessage, callbacks.onRetry)
-        user != null -> ProfileBody(user, modifier, callbacks)
+        state.isLoggingOut -> ProfileCenteredState(modifier, "Logging out...")
+        state.isLoading -> ProfileCenteredState(modifier, "Loading profile...")
+        state.errorMessage != null -> ProfileErrorState(modifier, state.errorMessage, callbacks.onRetry)
+        state.user != null -> ProfileBody(state.user, modifier, callbacks)
         else -> ProfileCenteredState(modifier, "Loading...")
     }
 }
@@ -796,7 +805,7 @@ private fun Color.luminance(): Float {
 }
 
 // ============================================================
-// CHANGE PASSWORD DIALOG — orchestrator only
+// CHANGE PASSWORD DIALOG
 // ============================================================
 
 @Composable
@@ -867,10 +876,12 @@ private fun CurrentPasswordField(
 ) {
     var visible by remember { mutableStateOf(false) }
     PasswordField(
-        value = form.currentPassword,
+        config = PasswordFieldConfig(
+            value = form.currentPassword,
+            label = "Current Password",
+            visible = visible
+        ),
         onValueChange = { onFormChange(form.copy(currentPassword = it)) },
-        label = "Current Password",
-        visible = visible,
         onToggleVisible = { visible = !visible }
     )
 }
@@ -883,22 +894,24 @@ private fun NewPasswordField(
 ) {
     var visible by remember { mutableStateOf(false) }
     PasswordField(
-        value = form.newPassword,
+        config = PasswordFieldConfig(
+            value = form.newPassword,
+            label = "New Password (8+ chars, letter + number + symbol)",
+            visible = visible,
+            supportingText = if (form.newPassword.isNotEmpty()) {
+                {
+                    Text(
+                        newPasswordHint(form.newPassword),
+                        color = if (isNewPasswordValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            } else null
+        ),
         onValueChange = { input ->
             if (!input.contains('*')) onFormChange(form.copy(newPassword = input))
         },
-        label = "New Password (8+ chars, letter + number + symbol)",
-        visible = visible,
-        onToggleVisible = { visible = !visible },
-        supportingText = if (form.newPassword.isNotEmpty()) {
-            {
-                Text(
-                    newPasswordHint(form.newPassword),
-                    color = if (isNewPasswordValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        } else null
+        onToggleVisible = { visible = !visible }
     )
 }
 
@@ -909,40 +922,39 @@ private fun ConfirmPasswordField(
 ) {
     var visible by remember { mutableStateOf(false) }
     PasswordField(
-        value = form.confirmPassword,
+        config = PasswordFieldConfig(
+            value = form.confirmPassword,
+            label = "Confirm New Password",
+            visible = visible,
+            supportingText = if (form.confirmPassword.isNotEmpty() && form.newPassword.isNotEmpty()) {
+                {
+                    val match = form.newPassword == form.confirmPassword
+                    Text(
+                        if (match) "Passwords match." else "Passwords do not match.",
+                        color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            } else null
+        ),
         onValueChange = { input ->
             if (!input.contains('*')) onFormChange(form.copy(confirmPassword = input))
         },
-        label = "Confirm New Password",
-        visible = visible,
-        onToggleVisible = { visible = !visible },
-        supportingText = if (form.confirmPassword.isNotEmpty() && form.newPassword.isNotEmpty()) {
-            {
-                val match = form.newPassword == form.confirmPassword
-                Text(
-                    if (match) "Passwords match." else "Passwords do not match.",
-                    color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        } else null
+        onToggleVisible = { visible = !visible }
     )
 }
 
 @Composable
 private fun PasswordField(
-    value: String,
+    config: PasswordFieldConfig,
     onValueChange: (String) -> Unit,
-    label: String,
-    visible: Boolean,
-    onToggleVisible: () -> Unit,
-    supportingText: (@Composable () -> Unit)? = null
+    onToggleVisible: () -> Unit
 ) {
     OutlinedTextField(
-        value = value,
+        value = config.value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        label = { Text(config.label) },
+        visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
@@ -953,13 +965,13 @@ private fun PasswordField(
         trailingIcon = {
             IconButton(onClick = onToggleVisible) {
                 Icon(
-                    imageVector = if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    contentDescription = if (visible) "Hide password" else "Show password",
+                    imageVector = if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    contentDescription = if (config.visible) "Hide password" else "Show password",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        supportingText = supportingText
+        supportingText = config.supportingText
     )
 }
 
@@ -1003,7 +1015,7 @@ private fun newPasswordHint(newPassword: String): String {
 }
 
 // ============================================================
-// EDIT NAME DIALOG — orchestrator only
+// EDIT NAME DIALOG
 // ============================================================
 
 @Composable
