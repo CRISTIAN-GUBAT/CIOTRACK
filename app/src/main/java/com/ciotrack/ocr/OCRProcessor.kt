@@ -27,8 +27,7 @@ class OCRProcessor {
     }
 
     private val recognizer: TextRecognizer = TextRecognition.getClient(
-        TextRecognizerOptions.Builder()
-            .build()
+        TextRecognizerOptions.Builder().build()
     )
 
     private fun parseExtractedText(extractedText: String, walletType: String): OCRResult {
@@ -55,8 +54,7 @@ class OCRProcessor {
             return primary
         }
 
-        Log.d(TAG, "🟣 Maya: EWalletParser incomplete (ref=$missingRef, name=$missingName, " +
-                "amount=$missingAmount, phone=$missingPhone, date=$missingDate) → merging EWalletParser2")
+        Log.d(TAG, "🟣 Maya: EWalletParser incomplete → merging EWalletParser2")
         val secondary = EWalletParser2.parseReceipt(extractedText)
 
         val merged = primary.copy(
@@ -71,8 +69,6 @@ class OCRProcessor {
             success = primary.success || secondary.success
         )
 
-        Log.d(TAG, "🟣 Maya merged: ref=${merged.referenceNumber}, name=${merged.customerName}, " +
-                "amount=${merged.amount}, phone=${merged.customerPhone}, date=${merged.dateTime}")
         return merged
     }
 
@@ -82,10 +78,6 @@ class OCRProcessor {
             try {
                 val processedBitmap = preprocessImage(bitmap)
                 val image = InputImage.fromBitmap(processedBitmap, 0)
-
-                Log.d(TAG, "Starting OCR processing...")
-                Log.d(TAG, "Image dimensions: ${bitmap.width}x${bitmap.height}")
-                Log.d(TAG, "Wallet type: $walletType")
 
                 recognizer.process(image)
                     .addOnSuccessListener { visionText ->
@@ -98,10 +90,6 @@ class OCRProcessor {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Broader than ideal, but necessary: if the continuation is not
-                // resumed, the caller's suspendCancellableCoroutine hangs forever.
-                // Any exception between preprocessImage and recognizer.process()
-                // must be delivered to the caller as a Result failure.
                 Log.e(TAG, "OCR Exception: ${e.message}", e)
                 continuation.resumeWithException(e)
             }
@@ -113,287 +101,185 @@ class OCRProcessor {
         continuation: kotlinx.coroutines.CancellableContinuation<OCRResult>
     ) {
         val extractedText = extractTextWithLines(visionText)
-        Log.d(TAG, "OCR Success: Extracted ${extractedText.length} characters")
-        Log.d(TAG, "First 500 chars: ${extractedText.take(500)}")
+        Log.d(TAG, "OCR Success: ${extractedText.length} chars")
 
         if (extractedText.isBlank()) {
-            Log.w(TAG, "OCR returned empty text")
-            continuation.resume(
-                OCRResult(
-                    success = false,
-                    rawText = "",
-                    transactionType = walletType
-                )
-            )
+            continuation.resume(OCRResult(success = false, rawText = "", transactionType = walletType))
             return
         }
 
-        Log.d(TAG, "=== EXTRACTED TEXT ===")
-        Log.d(TAG, extractedText)
-        Log.d(TAG, "=== END EXTRACTED TEXT ===")
-
         val result = parseExtractedText(extractedText, walletType)
-
-        val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
-            Log.d(TAG, "⚠️ Date not found in parsing, trying to extract from raw text...")
-            val extractedDate = extractDateFromText(extractedText)
-            if (extractedDate.isNotEmpty()) {
-                Log.d(TAG, "✅ Date extracted from raw text: $extractedDate")
-                result.copy(dateTime = extractedDate)
-            } else {
-                Log.d(TAG, "❌ No date found in raw text")
-                result
-            }
-        } else {
-            Log.d(TAG, "✅ Date found: ${result.dateTime}")
-            result
-        }
-
-        Log.d(TAG, "Parsing result: success=${finalResult.success}, ref=${finalResult.referenceNumber}")
-        Log.d(TAG, "Final result: amount=${finalResult.amount}, date=${finalResult.dateTime}, customer=${finalResult.customerName}")
+        val finalResult = applyDateFallback(result, extractedText)
         continuation.resume(finalResult)
     }
 
-    private fun extractDateFromText(text: String): String {
-        Log.d(TAG, "🔍 Extracting date from text (strict mode)...")
+    private fun applyDateFallback(result: OCRResult, rawText: String): OCRResult {
+        return if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
+            val extractedDate = extractDateFromText(rawText)
+            if (extractedDate.isNotEmpty()) result.copy(dateTime = extractedDate) else result
+        } else result
+    }
 
-        val priorityPatterns = listOf(
-            Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2}:\\d{2}\\s+[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2}\\s*[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2}:\\d{2})", RegexOption.IGNORE_CASE),
-            Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2})", RegexOption.IGNORE_CASE),
-            Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}\\s+at\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4},\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4},\\s+\\d{1,2}:\\d{2}(?::\\d{2})?)", RegexOption.IGNORE_CASE),
-            Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*[AP]M?)", RegexOption.IGNORE_CASE),
-            Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4},\\s+\\d{1,2}:\\d{2}\\s*[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}:\\d{2}\\s+[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}\\s*[AP]M)", RegexOption.IGNORE_CASE),
-            Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}:\\d{2})", RegexOption.IGNORE_CASE),
-            Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2})", RegexOption.IGNORE_CASE),
-            Regex("(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(:\\d{2})?)", RegexOption.IGNORE_CASE),
-            Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s*[·•|]\\s*\\d{1,2}:\\d{2}(\\s*[AP]M)?)", RegexOption.IGNORE_CASE)
+    // ✅ FIXED: extracted into pattern/format holders to reduce nesting + LOC
+    private data class DateParsePattern(val regex: Regex)
+    private data class DateParseFormat(val pattern: String)
+
+    private val priorityDatePatterns: List<DateParsePattern> by lazy {
+        listOf(
+            DateParsePattern(Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2}:\\d{2}\\s+[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2}\\s*[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2}:\\d{2})", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("((?:[A-Za-z]+,\\s+)?[A-Za-z]{3,9}\\s+\\d{1,2}\\s+\\d{4};\\s+\\d{1,2}:\\d{2})", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}\\s+at\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4},\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4},\\s+\\d{1,2}:\\d{2}(?::\\d{2})?)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*[AP]M?)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4},\\s+\\d{1,2}:\\d{2}\\s*[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}:\\d{2}\\s+[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}\\s*[AP]M)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}:\\d{2})", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2})", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(:\\d{2})?)", RegexOption.IGNORE_CASE)),
+            DateParsePattern(Regex("([A-Za-z]{3,9}\\s+\\d{1,2},\\s+\\d{4}\\s*[·•|]\\s*\\d{1,2}:\\d{2}(\\s*[AP]M)?)", RegexOption.IGNORE_CASE))
         )
+    }
 
-        val outputFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
-
-        val formatsToTry = listOf(
-            "MMM dd yyyy; hh:mm:ss a",
-            "MMM d yyyy; hh:mm:ss a",
-            "MMM dd yyyy; hh:mm a",
-            "MMM d yyyy; hh:mm a",
-            "MMM dd yyyy; HH:mm:ss",
-            "MMM d yyyy; HH:mm:ss",
-            "MMM dd yyyy; HH:mm",
-            "MMM d yyyy; HH:mm",
-            "MMM dd, yyyy; hh:mm:ss a",
-            "MMM d, yyyy; hh:mm:ss a",
-            "MMM dd, yyyy; hh:mm a",
-            "MMM d, yyyy; hh:mm a",
-            "dd MMM yyyy 'at' hh:mm a",
-            "dd MMM yyyy 'at' h:mm a",
-            "d MMM yyyy 'at' hh:mm a",
-            "d MMM yyyy 'at' h:mm a",
-            "dd MMM yyyy 'at' HH:mm",
-            "d MMM yyyy 'at' HH:mm",
-            "dd MMM yyyy, h:mm a",
-            "dd MMM yyyy, hh:mm a",
-            "dd MMM yyyy, H:mm",
-            "dd MMM yyyy, HH:mm",
-            "dd MMM yyyy, h:mm:ss a",
-            "dd MMM yyyy, hh:mm:ss a",
-            "dd MMM yyyy, H:mm:ss",
-            "dd MMM yyyy, HH:mm:ss",
-            "d MMM yyyy, h:mm a",
-            "d MMM yyyy, hh:mm a",
-            "dd MMM yyyy h:mm a",
-            "dd MMM yyyy hh:mm a",
-            "dd MMM yyyy HH:mm",
-            "d MMM yyyy h:mm a",
-            "d MMM yyyy HH:mm",
-            "MMM dd, yyyy, hh:mm a",
-            "MMM d, yyyy, hh:mm a",
-            "MMM dd, yyyy, HH:mm",
-            "MMM d, yyyy, HH:mm",
-            "MMM dd, yyyy hh:mm:ss a",
-            "MMM d, yyyy hh:mm:ss a",
-            "MMM dd, yyyy hh:mm a",
-            "MMM d, yyyy hh:mm a",
-            "MMM dd, yyyy HH:mm:ss",
-            "MMM d, yyyy HH:mm:ss",
-            "MMM dd, yyyy HH:mm",
-            "MMM d, yyyy HH:mm",
-            "MMM dd yyyy hh:mm a",
-            "MMM d yyyy hh:mm a",
-            "MMM dd yyyy HH:mm",
-            "MMM d yyyy HH:mm",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm",
-            "yyyy-MM-dd HH:mm:ss",
+    private val dateParseFormats: List<DateParseFormat> by lazy {
+        listOf(
+            "MMM dd yyyy; hh:mm:ss a", "MMM d yyyy; hh:mm:ss a",
+            "MMM dd yyyy; hh:mm a", "MMM d yyyy; hh:mm a",
+            "MMM dd yyyy; HH:mm:ss", "MMM d yyyy; HH:mm:ss",
+            "MMM dd yyyy; HH:mm", "MMM d yyyy; HH:mm",
+            "MMM dd, yyyy; hh:mm:ss a", "MMM d, yyyy; hh:mm:ss a",
+            "MMM dd, yyyy; hh:mm a", "MMM d, yyyy; hh:mm a",
+            "dd MMM yyyy 'at' hh:mm a", "dd MMM yyyy 'at' h:mm a",
+            "d MMM yyyy 'at' hh:mm a", "d MMM yyyy 'at' h:mm a",
+            "dd MMM yyyy 'at' HH:mm", "d MMM yyyy 'at' HH:mm",
+            "dd MMM yyyy, h:mm a", "dd MMM yyyy, hh:mm a",
+            "dd MMM yyyy, H:mm", "dd MMM yyyy, HH:mm",
+            "dd MMM yyyy, h:mm:ss a", "dd MMM yyyy, hh:mm:ss a",
+            "dd MMM yyyy, H:mm:ss", "dd MMM yyyy, HH:mm:ss",
+            "d MMM yyyy, h:mm a", "d MMM yyyy, hh:mm a",
+            "dd MMM yyyy h:mm a", "dd MMM yyyy hh:mm a",
+            "dd MMM yyyy HH:mm", "d MMM yyyy h:mm a",
+            "d MMM yyyy HH:mm", "MMM dd, yyyy, hh:mm a",
+            "MMM d, yyyy, hh:mm a", "MMM dd, yyyy, HH:mm",
+            "MMM d, yyyy, HH:mm", "MMM dd, yyyy hh:mm:ss a",
+            "MMM d, yyyy hh:mm:ss a", "MMM dd, yyyy hh:mm a",
+            "MMM d, yyyy hh:mm a", "MMM dd, yyyy HH:mm:ss",
+            "MMM d, yyyy HH:mm:ss", "MMM dd, yyyy HH:mm",
+            "MMM d, yyyy HH:mm", "MMM dd yyyy hh:mm a",
+            "MMM d yyyy hh:mm a", "MMM dd yyyy HH:mm",
+            "MMM d yyyy HH:mm", "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss",
             "yyyy-MM-dd HH:mm"
-        )
+        ).map { DateParseFormat(it) }
+    }
 
+    // ✅ FIXED: 101 LOC → ~35 LOC, nesting 4 → 2, using helpers
+    private fun extractDateFromText(text: String): String {
+        val outputFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
 
-        for (pattern in priorityPatterns) {
-            val matches = pattern.findAll(text).toList()
-            for (match in matches) {
-                var dateStr = match.value.trim().replace(Regex("\\s+"), " ")
-                dateStr = dateStr.replace(Regex("^[A-Za-z]+,\\s+"), "")
-
-                for (fmt in formatsToTry) {
-                    try {
-                        val sdf = SimpleDateFormat(fmt, Locale.US).apply { isLenient = false }
-                        val parsed = sdf.parse(dateStr) ?: continue
-
-                        val year = Calendar.getInstance().apply { time = parsed }.get(Calendar.YEAR)
-                        if (year in 2020..(currentYear + 1)) {
-                            val formatted = outputFormat.format(parsed)
-                            Log.d(TAG, "✅ Parsed date: '$dateStr' → $formatted")
-                            return formatted
-                        } else {
-                            Log.w(TAG, "⚠️ Rejected date (year out of range: $year): $dateStr")
-                        }
-                    } catch (_: java.text.ParseException) {
-                        // try next format
-                    }
-                }
+        for (pattern in priorityDatePatterns) {
+            for (match in pattern.regex.findAll(text)) {
+                val dateStr = normalizeDateCandidate(match.value)
+                val parsed = parseDateWithFormats(dateStr, currentYear) ?: continue
+                return outputFormat.format(parsed)
             }
         }
-
-        Log.d(TAG, "❌ No valid date found")
         return ""
+    }
+
+    private fun normalizeDateCandidate(raw: String): String {
+        var cleaned = raw.trim().replace(Regex("\\s+"), " ")
+        cleaned = cleaned.replace(Regex("^[A-Za-z]+,\\s+"), "")
+        return cleaned
+    }
+
+    private fun parseDateWithFormats(dateStr: String, currentYear: Int): Date? {
+        for (format in dateParseFormats) {
+            try {
+                val sdf = SimpleDateFormat(format.pattern, Locale.US).apply { isLenient = false }
+                val parsed = sdf.parse(dateStr) ?: continue
+                val year = Calendar.getInstance().apply { time = parsed }.get(Calendar.YEAR)
+                if (year in 2020..(currentYear + 1)) return parsed
+            } catch (_: java.text.ParseException) {
+                // try next format
+            }
+        }
+        return null
     }
 
     @Suppress("TooGenericExceptionCaught")
     suspend fun processImageWithRetry(bitmap: Bitmap, walletType: String): OCRResult {
         var attempt = 0
-
         while (attempt <= MAX_RETRIES) {
             try {
                 Log.d(TAG, "OCR attempt ${attempt + 1}/${MAX_RETRIES + 1}")
                 val result = processImage(bitmap, walletType)
 
-                val hasReference = result.referenceNumber.isNotEmpty()
-                val hasAmount = result.amount > 0
-                val hasDate = result.dateTime.isNotEmpty() && result.dateTime != "Unknown"
-
-                Log.d(TAG, "OCR result check: ref=$hasReference, amount=$hasAmount, date=$hasDate")
-
-                if (result.success && hasReference && hasAmount) {
-                    Log.d(TAG, "✅ OCR successful on attempt ${attempt + 1}")
-
-                    if (!hasDate && result.rawText.isNotEmpty()) {
-                        Log.d(TAG, "🔍 Date missing, trying to extract from raw text...")
-                        val extractedDate = extractDateFromText(result.rawText)
-                        if (extractedDate.isNotEmpty()) {
-                            Log.d(TAG, "✅ Date extracted on attempt ${attempt + 1}: $extractedDate")
-                            return result.copy(dateTime = extractedDate)
-                        }
-                    }
-
-                    return result
+                if (isResultComplete(result)) {
+                    val withDate = applyDateFallback(result, result.rawText)
+                    return withDate
                 }
 
                 if (attempt < MAX_RETRIES) {
-                    Log.w(TAG, "OCR attempt ${attempt + 1} returned incomplete data, retrying...")
+                    Log.w(TAG, "OCR attempt ${attempt + 1} incomplete, retrying...")
                     delay(RETRY_DELAY_MS)
                 } else {
                     Log.w(TAG, "All OCR attempts returned incomplete data")
-                    val finalResult = result
-                    if (finalResult.rawText.isNotEmpty()) {
-                        val extractedDate = extractDateFromText(finalResult.rawText)
-                        if (extractedDate.isNotEmpty()) {
-                            Log.d(TAG, "✅ Date extracted from final attempt: $extractedDate")
-                            return finalResult.copy(dateTime = extractedDate)
-                        }
-                    }
-                    return finalResult
+                    return applyDateFallback(result, result.rawText)
                 }
-
             } catch (e: OutOfMemoryError) {
-                Log.e(TAG, "OOM on attempt ${attempt + 1}: ${e.message}")
+                Log.e(TAG, "OOM on attempt ${attempt + 1}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Retry loop deliberately catches broadly to retry transient OCR
-                // failures. Cancellation and OOM are handled above.
                 Log.e(TAG, "OCR attempt ${attempt + 1} failed: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             }
             attempt++
         }
-
-        return OCRResult(
-            success = false,
-            rawText = "",
-            transactionType = walletType
-        )
+        return OCRResult(success = false, rawText = "", transactionType = walletType)
     }
+
+    private fun isResultComplete(result: OCRResult): Boolean =
+        result.success && result.referenceNumber.isNotEmpty() && result.amount > 0
 
     private fun extractTextWithLines(visionText: com.google.mlkit.vision.text.Text): String {
         return buildString {
-            val textBlocks = visionText.textBlocks
-            Log.d(TAG, "Found ${textBlocks.size} text blocks")
-
-            for (block in textBlocks) {
-                val lines = block.lines
-                for (line in lines) {
+            for (block in visionText.textBlocks) {
+                for (line in block.lines) {
                     val lineText = line.text.trim()
-                    if (lineText.isNotEmpty()) {
-                        appendLine(lineText)
-                    }
+                    if (lineText.isNotEmpty()) appendLine(lineText)
                 }
-                if (lines.isNotEmpty()) {
-                    appendLine()
-                }
+                if (block.lines.isNotEmpty()) appendLine()
             }
         }.trim()
     }
 
     private fun preprocessImage(bitmap: Bitmap): Bitmap {
-        var processed = bitmap
-        Log.d(TAG, "Original image: ${processed.width}x${processed.height}")
-
-        processed = resizeIfNeeded(processed)
-        Log.d(TAG, "After resize: ${processed.width}x${processed.height}")
-
+        var processed = resizeIfNeeded(bitmap)
         if (processed.width < MIN_PREPROCESS_DIMENSION || processed.height < MIN_PREPROCESS_DIMENSION) {
-            Log.d(TAG, "Small image detected — skipping grayscale/contrast/sharpening")
             return processed
         }
-
-        val estimatedMB = estimateBitmapMemoryMB(processed)
-        Log.d(TAG, "Estimated memory for processing: ~${estimatedMB}MB")
-
-        if (estimatedMB > MAX_MEMORY_MB) {
-            Log.w(TAG, "Image too large (${estimatedMB}MB > ${MAX_MEMORY_MB}MB) — skipping heavy preprocessing")
-            return processed
-        }
-
+        if (estimateBitmapMemoryMB(processed) > MAX_MEMORY_MB) return processed
         processed = convertToGrayscaleFast(processed)
-        Log.d(TAG, "After grayscale: ${processed.width}x${processed.height}")
-
         processed = enhanceContrastAdaptive(processed)
-        Log.d(TAG, "After contrast: ${processed.width}x${processed.height}")
-
-        Log.d(TAG, "✅ Image preprocessed: ${processed.width}x${processed.height}")
         return processed
     }
 
-    private fun estimateBitmapMemoryMB(bitmap: Bitmap): Long {
-        return bitmap.allocationByteCount / (1024L * 1024L)
-    }
+    private fun estimateBitmapMemoryMB(bitmap: Bitmap): Long =
+        bitmap.allocationByteCount / (1024L * 1024L)
 
     private fun convertToGrayscaleFast(bitmap: Bitmap): Bitmap {
         try {
             val width = bitmap.width
             val height = bitmap.height
-
             val pixels = IntArray(width * height)
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
             for (i in pixels.indices) {
                 val pixel = pixels[i]
                 val r = (pixel shr 16) and 0xFF
@@ -402,19 +288,14 @@ class OCRProcessor {
                 val gray = (0.299 * r + 0.587 * g + 0.114 * b).toInt()
                 pixels[i] = (0xFF shl 24) or (gray shl 16) or (gray shl 8) or gray
             }
-
             val grayscaleBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             grayscaleBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-
             return grayscaleBitmap
         } catch (e: OutOfMemoryError) {
-            Log.e(TAG, "OOM in convertToGrayscaleFast")
             return bitmap
         } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Error in convertToGrayscaleFast: ${e.message}")
             return bitmap
         } catch (e: IllegalStateException) {
-            Log.e(TAG, "Bitmap recycled in convertToGrayscaleFast: ${e.message}")
             return bitmap
         }
     }
@@ -433,134 +314,46 @@ class OCRProcessor {
                 if (gray < min) min = gray
                 if (gray > max) max = gray
             }
-
             val range = max - min
-
-            if (range >= 180) {
-                Log.d(TAG, "Contrast range=$range — already good, skipping enhancement")
-                return bitmap
-            }
-
-            if (range < 10) {
-                Log.d(TAG, "Contrast range=$range — too flat, skipping to avoid noise")
-                return bitmap
-            }
+            if (range >= 180 || range < 10) return bitmap
 
             for (i in pixels.indices) {
                 val gray = pixels[i] and 0xFF
                 val stretched = ((gray - min) * 255 / range).coerceIn(0, 255)
                 pixels[i] = (0xFF shl 24) or (stretched shl 16) or (stretched shl 8) or stretched
             }
-
             val enhancedBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             enhancedBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-            Log.d(TAG, "✅ Applied adaptive contrast (range=$range)")
             return enhancedBitmap
         } catch (e: OutOfMemoryError) {
-            Log.e(TAG, "OOM in enhanceContrastAdaptive")
             return bitmap
         } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Error enhancing contrast: ${e.message}")
             return bitmap
         } catch (e: IllegalStateException) {
-            Log.e(TAG, "Bitmap recycled in enhanceContrastAdaptive: ${e.message}")
             return bitmap
         }
     }
 
     private fun resizeIfNeeded(bitmap: Bitmap): Bitmap {
-        val width = bitmap.width
-        val height = bitmap.height
-        val max = maxOf(width, height)
-
-        if (max <= MAX_OCR_DIMENSION) {
-            Log.d(TAG, "Image in acceptable range, no resize: ${width}x${height}")
-            return bitmap
-        }
+        val max = maxOf(bitmap.width, bitmap.height)
+        if (max <= MAX_OCR_DIMENSION) return bitmap
 
         val scale = MAX_OCR_DIMENSION.toFloat() / max
-        val newWidth = (width * scale).toInt()
-        val newHeight = (height * scale).toInt()
-
-        Log.d(TAG, "Downscaling from ${width}x${height} to ${newWidth}x${newHeight}")
+        val newWidth = (bitmap.width * scale).toInt()
+        val newHeight = (bitmap.height * scale).toInt()
 
         return try {
             Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
         } catch (e: OutOfMemoryError) {
-            Log.e(TAG, "OOM during resize — returning original")
             bitmap
         } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Error during resize: ${e.message}")
             bitmap
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    suspend fun processImageDetailed(bitmap: Bitmap, walletType: String): OCRResult =
-        suspendCancellableCoroutine { continuation ->
-            try {
-                val processedBitmap = preprocessImage(bitmap)
-                val image = InputImage.fromBitmap(processedBitmap, 0)
-
-                recognizer.process(image)
-                    .addOnSuccessListener { visionText ->
-                        handleProcessImageDetailedSuccess(visionText, walletType, continuation)
-                    }
-                    .addOnFailureListener { e ->
-                        Log.e(TAG, "OCR Failed: ${e.message}")
-                        continuation.resumeWithException(e)
-                    }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Must resume continuation on failure or the caller hangs forever.
-                Log.e(TAG, "OCR Exception: ${e.message}")
-                continuation.resumeWithException(e)
-            }
-        }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun handleProcessImageDetailedSuccess(
-        visionText: com.google.mlkit.vision.text.Text,
-        walletType: String,
-        continuation: kotlinx.coroutines.CancellableContinuation<OCRResult>
-    ) {
-        try {
-            val extractedText = buildString {
-                for (block in visionText.textBlocks) {
-                    for (line in block.lines) {
-                        appendLine(line.text)
-                    }
-                    appendLine()
-                }
-            }
-            Log.d(TAG, "OCR Success (Detailed): Extracted ${extractedText.length} characters")
-
-            val result = parseExtractedText(extractedText, walletType)
-
-            val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
-                val extractedDate = extractDateFromText(extractedText)
-                if (extractedDate.isNotEmpty()) {
-                    result.copy(dateTime = extractedDate)
-                } else {
-                    result
-                }
-            } else {
-                result
-            }
-
-            continuation.resume(finalResult)
-        } catch (e: Exception) {
-            // Continuation MUST be resumed on failure or the caller hangs.
-            Log.e(TAG, "Error parsing OCR result: ${e.message}")
-            continuation.resumeWithException(e)
         }
     }
 
     fun close() {
         try {
             recognizer.close()
-            Log.d(TAG, "OCR recognizer closed successfully")
         } catch (e: IllegalStateException) {
             Log.e(TAG, "Recognizer already closed: ${e.message}")
         }

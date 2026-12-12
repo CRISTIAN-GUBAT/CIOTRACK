@@ -8,12 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.models.TransactionResponse
@@ -38,6 +39,40 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
 
+// ============================================================
+// BUNDLED STATE
+// ============================================================
+
+data class AccountTransactionState(
+    val transactions: List<TransactionResponse>,
+    val allTransactions: List<TransactionResponse>,
+    val isLoading: Boolean,
+    val searchQuery: String,
+    val selectedTypes: Set<String>,
+    val selectedSort: String,
+    val accountNumber: String,
+    val walletType: String
+)
+
+data class AccountTransactionCallbacks(
+    val onSearchChange: (String) -> Unit,
+    val onTypesChanged: (Set<String>) -> Unit,
+    val onSortSelected: (String) -> Unit,
+    val onRefresh: () -> Unit,
+    val onBackClick: () -> Unit,
+    val onClearFilters: () -> Unit,
+    val onTransactionClick: (TransactionResponse) -> Unit
+)
+
+data class AccountTransactionOptions(
+    val transactionTypes: List<String>,
+    val sortOptions: List<String>
+)
+
+// ============================================================
+// ACTIVITY
+// ============================================================
+
 class AccountTransactionHistoryActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -45,7 +80,6 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
     private var filteredTransactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var isLoading by mutableStateOf(true)
     private var searchQuery by mutableStateOf("")
-
     private var selectedTypes by mutableStateOf<Set<String>>(emptySet())
     private var selectedSort by mutableStateOf("Newest")
 
@@ -65,82 +99,80 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
         accountNumber = intent.getStringExtra("account_number") ?: ""
         walletType = intent.getStringExtra("wallet_type") ?: ""
 
-        lifecycleScope.launch {
-            var user = repository.getCurrentUser()
-            var attempts = 0
-            while (user == null && attempts < 5) {
-                Log.d("AccountTransactionHistory", "Attempt ${attempts + 1}: Getting user...")
-                delay(300)
-                user = repository.getCurrentUser()
-                attempts++
-            }
-
-            if (user != null) {
-                Log.d("AccountTransactionHistory", "User found: ${user.email}")
-                isAuthenticated = true
-                loadTransactions()
-            } else {
-                Log.e("AccountTransactionHistory", "User is null after multiple attempts")
-                isAuthenticated = false
-                Toast.makeText(
-                    this@AccountTransactionHistoryActivity,
-                    "Session expired. Please login again.",
-                    Toast.LENGTH_LONG
-                ).show()
-                startActivity(Intent(this@AccountTransactionHistoryActivity, LoginActivity::class.java))
-                finish()
-            }
-        }
+        loadInitialUser()
 
         setContent {
             CIOTRACKTheme {
-                AccountTransactionHistoryScreen(
-                    transactions = filteredTransactions,
-                    allTransactions = transactions,
-                    isLoading = isLoading,
-                    searchQuery = searchQuery,
-                    onSearchChange = {
-                        searchQuery = it
-                        applyFilters()
-                    },
-                    selectedTypes = selectedTypes,
-                    onTypesChanged = { types ->
-                        selectedTypes = types
-                        applyFilters()
-                    },
-                    selectedSort = selectedSort,
-                    onSortSelected = { sort ->
-                        selectedSort = sort
-                        applyFilters()
-                    },
-                    transactionTypes = transactionTypes,
-                    sortOptions = sortOptions,
-                    accountNumber = accountNumber,
-                    walletType = walletType,
-                    onRefresh = {
-                        lifecycleScope.launch {
-                            if (isAuthenticated) {
-                                loadTransactions()
-                            }
-                        }
-                    },
-                    onBackClick = { finish() },
-                    onClearFilters = {
-                        selectedTypes = emptySet()
-                        searchQuery = ""
-                        selectedSort = "Newest"
-                        applyFilters()
-                    },
-                    onTransactionClick = { transaction ->
-                        navigateToTransactionDetail(transaction)
-                    }
-                )
+                AccountTransactionRootContent()
             }
         }
     }
 
+    private fun loadInitialUser() {
+        lifecycleScope.launch {
+            val user = awaitCurrentUser()
+            if (user != null) {
+                isAuthenticated = true
+                loadTransactions()
+            } else {
+                isAuthenticated = false
+                redirectToLogin()
+            }
+        }
+    }
+
+    private suspend fun awaitCurrentUser(): com.ciotrack.data.models.User? {
+        var user = repository.getCurrentUser()
+        var attempts = 0
+        while (user == null && attempts < 5) {
+            delay(300)
+            user = repository.getCurrentUser()
+            attempts++
+        }
+        return user
+    }
+
+    private fun redirectToLogin() {
+        Toast.makeText(this, "Session expired. Please login again.", Toast.LENGTH_LONG).show()
+        startActivity(Intent(this, LoginActivity::class.java))
+        finish()
+    }
+
+    @Composable
+    private fun AccountTransactionRootContent() {
+        AccountTransactionHistoryScreen(
+            state = AccountTransactionState(
+                transactions = filteredTransactions,
+                allTransactions = transactions,
+                isLoading = isLoading,
+                searchQuery = searchQuery,
+                selectedTypes = selectedTypes,
+                selectedSort = selectedSort,
+                accountNumber = accountNumber,
+                walletType = walletType
+            ),
+            options = AccountTransactionOptions(transactionTypes, sortOptions),
+            callbacks = buildCallbacks()
+        )
+    }
+
+    private fun buildCallbacks() = AccountTransactionCallbacks(
+        onSearchChange = { searchQuery = it; applyFilters() },
+        onTypesChanged = { selectedTypes = it; applyFilters() },
+        onSortSelected = { selectedSort = it; applyFilters() },
+        onRefresh = { lifecycleScope.launch { if (isAuthenticated) loadTransactions() } },
+        onBackClick = { finish() },
+        onClearFilters = {
+            selectedTypes = emptySet()
+            searchQuery = ""
+            selectedSort = "Newest"
+            applyFilters()
+        },
+        onTransactionClick = { transaction -> navigateToTransactionDetail(transaction) }
+    )
+
     private fun navigateToTransactionDetail(transaction: TransactionResponse) {
-        val intent = Intent(this, TransactionDetailActivity::class.java).apply {
+        startActivity(Intent(this, TransactionDetailActivity::class.java).apply {
             putExtra("transaction_id", transaction.id)
             putExtra("reference_number", transaction.reference_number)
             putExtra("customer_name", transaction.customer_name ?: "")
@@ -153,16 +185,13 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
             putExtra("account_number", accountNumber)
             putExtra("status", transaction.status)
             putExtra("saved_date_time", transaction.created_at ?: "")
-        }
-        startActivity(intent)
+        })
     }
 
     override fun onResume() {
         super.onResume()
         if (isAuthenticated) {
-            lifecycleScope.launch {
-                loadTransactions()
-            }
+            lifecycleScope.launch { loadTransactions() }
         }
     }
 
@@ -173,23 +202,18 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
                 selectedTypes.contains("Cash Out") && transaction.transaction_type == "cash-out" -> true
                 else -> false
             }
-
             val searchMatch = searchQuery.isEmpty() ||
                     transaction.reference_number.lowercase().contains(searchQuery.lowercase()) ||
                     (transaction.customer_name?.lowercase()?.contains(searchQuery.lowercase()) ?: false)
-
             typeMatch && searchMatch
         }
 
-        val sorted = when (selectedSort) {
+        filteredTransactions = when (selectedSort) {
             "Oldest" -> filtered.sortedBy { parseSaveDate(it) }
             "Name A–Z" -> filtered.sortedBy { (it.customer_name ?: "").lowercase() }
             "Name Z–A" -> filtered.sortedByDescending { (it.customer_name ?: "").lowercase() }
             else -> filtered.sortedByDescending { parseSaveDate(it) }
         }
-
-        filteredTransactions = sorted
-        Log.d("AccountTransactionHistory", "Applied filters/sort: ${filteredTransactions.size} transactions, types=$selectedTypes, sort=$selectedSort")
     }
 
     private fun parseSaveDate(transaction: TransactionResponse): Long {
@@ -203,6 +227,7 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
 
     private fun parseDateSafe(raw: String?): Long {
         if (raw.isNullOrBlank() || raw == "No date available" || raw.startsWith("No date")) return 0L
+
         val patterns = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
@@ -212,146 +237,70 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
             "MMM dd, yyyy"
         )
         for (p in patterns) {
-            try {
-                val fmt = SimpleDateFormat(p, Locale.US).apply {
-                    if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
-                }
-                return fmt.parse(raw)?.time ?: continue
-            } catch (_: RuntimeException) { /* next */ }
+            val result = tryParseDate(raw, p)
+            if (result != null) return result
         }
         return 0L
+    }
+
+    private fun tryParseDate(raw: String, pattern: String): Long? {
+        return try {
+            val fmt = SimpleDateFormat(pattern, Locale.US).apply {
+                if (pattern.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
+            }
+            fmt.parse(raw)?.time
+        } catch (_: java.text.ParseException) {
+            null
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun loadTransactions() {
         isLoading = true
-
         try {
             val user = repository.getCurrentUser()
             if (user == null) {
-                Log.e("AccountTransactionHistory", "User not authenticated during load")
-                isLoading = false
                 isAuthenticated = false
-                Toast.makeText(
-                    this,
-                    "Session expired. Please login again.",
-                    Toast.LENGTH_LONG
-                ).show()
-                startActivity(Intent(this, LoginActivity::class.java))
-                finish()
+                redirectToLogin()
                 return
             }
 
-            Log.d("AccountTransactionHistory", "Loading transactions for account: $accountId")
-
-            val result = repository.getTransactions(
-                startDate = null,
-                endDate = null,
-                walletType = walletType,
-                searchQuery = null
-            )
-
+            val result = repository.getTransactions(walletType = walletType)
             if (result.isSuccess) {
-                val allTransactions = result.getOrNull() ?: emptyList()
-                transactions = allTransactions.filter { it.account_id == accountId }
+                val all = result.getOrNull() ?: emptyList()
+                transactions = all.filter { it.account_id == accountId }
                 applyFilters()
-                Log.d("AccountTransactionHistory", "Loaded ${transactions.size} transactions for account $accountNumber")
             } else {
-                val error = result.exceptionOrNull()
-                Log.e("AccountTransactionHistory", "Failed to load transactions: ${error?.message}")
-                Toast.makeText(
-                    this,
-                    "Failed to load transactions: ${error?.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Failed to load transactions: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } catch (e: RuntimeException) {
             Log.e("AccountTransactionHistory", "Exception loading transactions: ${e.message}", e)
-            Toast.makeText(
-                this,
-                "Error loading transactions: ${e.message}",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, "Error loading transactions: ${e.message}", Toast.LENGTH_SHORT).show()
         }
-
         isLoading = false
     }
 }
 
+// ============================================================
+// SCREEN
+// ============================================================
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountTransactionHistoryScreen(
-    transactions: List<TransactionResponse>,
-    allTransactions: List<TransactionResponse>,
-    isLoading: Boolean,
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    selectedTypes: Set<String>,
-    onTypesChanged: (Set<String>) -> Unit,
-    selectedSort: String,
-    onSortSelected: (String) -> Unit,
-    transactionTypes: List<String>,
-    sortOptions: List<String>,
-    accountNumber: String,
-    walletType: String,
-    onRefresh: () -> Unit,
-    onBackClick: () -> Unit,
-    onClearFilters: () -> Unit,
-    onTransactionClick: (TransactionResponse) -> Unit
+    state: AccountTransactionState,
+    options: AccountTransactionOptions,
+    callbacks: AccountTransactionCallbacks
 ) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
-
     var showFilterDialog by remember { mutableStateOf(false) }
 
-    val activeFilters = selectedTypes.size
-
-    val backgroundColor = MaterialTheme.colorScheme.background
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
-    val outlineColor = MaterialTheme.colorScheme.outline
-
     Scaffold(
-        containerColor = backgroundColor,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Account Transactions",
-                            fontWeight = FontWeight.Bold,
-                            color = onPrimaryColor
-                        )
-                        Text(
-                            "$walletType - $accountNumber",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = onPrimaryColor.copy(alpha = 0.8f)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = onPrimaryColor
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = "Refresh",
-                            tint = onPrimaryColor
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = primaryColor
-                )
+            AccountTransactionTopBar(
+                state.walletType, state.accountNumber,
+                callbacks.onBackClick, callbacks.onRefresh
             )
         }
     ) { paddingValues ->
@@ -359,237 +308,252 @@ fun AccountTransactionHistoryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(backgroundColor)
+                .background(MaterialTheme.colorScheme.background)
         ) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = surfaceColor),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchChange,
-                        placeholder = {
-                            Text(
-                                "Search by ref or name",
-                                color = onSurfaceVariant
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                tint = primaryColor
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = primaryColor,
-                            unfocusedBorderColor = outlineColor
-                        )
-                    )
-
-                    OutlinedButton(
-                        onClick = { showFilterDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = primaryColor
-                        )
-                    ) {
-                        Icon(
-                            Icons.Default.FilterList,
-                            contentDescription = null,
-                            tint = primaryColor
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            if (activeFilters > 0)
-                                "Filter (${activeFilters} selected)"
-                            else
-                                "Filter by Type",
-                            color = primaryColor,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Icon(
-                            Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = primaryColor
-                        )
-                    }
-
-                    if (selectedTypes.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            selectedTypes.forEach { type ->
-                                InputChip(
-                                    selected = true,
-                                    onClick = {
-                                        onTypesChanged(selectedTypes - type)
-                                    },
-                                    label = { Text(type) },
-                                    trailingIcon = {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Remove",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Sort by",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        sortOptions.forEach { sort ->
-                            val isSelected = selectedSort == sort
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onSortSelected(sort) },
-                                label = { Text(sort, maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.tertiary,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.tertiary
-                                )
-                            )
-                        }
-                    }
-
-                    if (activeFilters > 0 || searchQuery.isNotEmpty()) {
-                        TextButton(
-                            onClick = onClearFilters,
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text(
-                                "Clear All",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!isLoading && transactions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "${transactions.size} Transaction${if (transactions.size > 1) "s" else ""}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onSurfaceVariant
-                    )
-                    Text(
-                        "Sorted: $selectedSort",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onSurfaceVariant
-                    )
-                }
-            }
-
-            if (isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = primaryColor)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Loading transactions...", color = onSurfaceVariant)
-                    }
-                }
-            } else if (transactions.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            "📋",
-                            style = MaterialTheme.typography.displayLarge
-                        )
-                        Text(
-                            "No transactions found",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = onSurfaceColor
-                        )
-                        Text(
-                            if (activeFilters > 0 || searchQuery.isNotEmpty())
-                                "Try adjusting your filters"
-                            else
-                                "Start scanning receipts to see transactions here",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(transactions) { transaction ->
-                        AccountTransactionCard(
-                            transaction = transaction,
-                            currencyFormat = currencyFormat,
-                            onClick = { onTransactionClick(transaction) }
-                        )
-                    }
-
-                    item {
-                        Spacer(modifier = Modifier.height(80.dp))
-                    }
-                }
-            }
+            AccountFilterSection(
+                state = state,
+                options = options,
+                callbacks = callbacks,
+                onShowFilterDialog = { showFilterDialog = true }
+            )
+            AccountResultsSummary(state)
+            AccountTransactionList(state, currencyFormat, callbacks)
         }
 
         if (showFilterDialog) {
             TypeFilterChecklistDialog(
-                selectedTypes = selectedTypes,
-                transactionTypes = transactionTypes,
-                onTypesChanged = onTypesChanged,
+                selectedTypes = state.selectedTypes,
+                transactionTypes = options.transactionTypes,
+                onTypesChanged = callbacks.onTypesChanged,
                 onDismiss = { showFilterDialog = false },
-                onClearAll = { onTypesChanged(emptySet()) }
+                onClearAll = { callbacks.onTypesChanged(emptySet()) }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountTransactionTopBar(
+    walletType: String,
+    accountNumber: String,
+    onBackClick: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    TopAppBar(
+        title = {
+            Column {
+                Text("Account Transactions", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                Text(
+                    "$walletType - $accountNumber",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                )
+            }
+        },
+        navigationIcon = {
+            IconButton(onClick = onBackClick) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        },
+        actions = {
+            IconButton(onClick = onRefresh) {
+                Icon(Icons.Default.Refresh, "Refresh", tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
+    )
+}
+
+@Composable
+private fun AccountFilterSection(
+    state: AccountTransactionState,
+    options: AccountTransactionOptions,
+    callbacks: AccountTransactionCallbacks,
+    onShowFilterDialog: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AccountSearchField(state.searchQuery, callbacks.onSearchChange)
+            AccountFilterButton(state.selectedTypes.size, onShowFilterDialog)
+            AccountSelectedTypesChips(state.selectedTypes, callbacks.onTypesChanged)
+            AccountSortSection(state.selectedSort, options.sortOptions, callbacks.onSortSelected)
+            // ✅ FIXED: now a ColumnScope extension so .align works
+            AccountClearFiltersButton(state, callbacks)
+        }
+    }
+}
+
+@Composable
+private fun AccountSearchField(searchQuery: String, onSearchChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = onSearchChange,
+        placeholder = { Text("Search by ref or name", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        singleLine = true
+    )
+}
+
+@Composable
+private fun AccountFilterButton(activeFilters: Int, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+    ) {
+        Icon(Icons.Default.FilterList, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (activeFilters > 0) "Filter ($activeFilters selected)" else "Filter by Type",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.weight(1f))
+        Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun AccountSelectedTypesChips(selectedTypes: Set<String>, onTypesChanged: (Set<String>) -> Unit) {
+    if (selectedTypes.isEmpty()) return
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        selectedTypes.forEach { type ->
+            InputChip(
+                selected = true,
+                onClick = { onTypesChanged(selectedTypes - type) },
+                label = { Text(type) },
+                trailingIcon = { Icon(Icons.Default.Close, "Remove", modifier = Modifier.size(16.dp)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountSortSection(
+    selectedSort: String,
+    sortOptions: List<String>,
+    onSortSelected: (String) -> Unit
+) {
+    Text(
+        "Sort by",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        sortOptions.forEach { sort ->
+            FilterChip(
+                selected = selectedSort == sort,
+                onClick = { onSortSelected(sort) },
+                label = { Text(sort, maxLines = 1) }
+            )
+        }
+    }
+}
+
+// ✅ FIXED: now ColumnScope extension
+@Composable
+private fun ColumnScope.AccountClearFiltersButton(
+    state: AccountTransactionState,
+    callbacks: AccountTransactionCallbacks
+) {
+    if (state.selectedTypes.isNotEmpty() || state.searchQuery.isNotEmpty()) {
+        TextButton(
+            onClick = callbacks.onClearFilters,
+            modifier = Modifier.align(Alignment.End)
+        ) {
+            Text(
+                "Clear All",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountResultsSummary(state: AccountTransactionState) {
+    if (state.isLoading || state.transactions.isEmpty()) return
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            "${state.transactions.size} Transaction${if (state.transactions.size > 1) "s" else ""}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "Sorted: ${state.selectedSort}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun AccountTransactionList(
+    state: AccountTransactionState,
+    currencyFormat: NumberFormat,
+    callbacks: AccountTransactionCallbacks
+) {
+    when {
+        state.isLoading -> AccountTransactionsLoading()
+        state.transactions.isEmpty() -> AccountTransactionsEmpty(state)
+        else -> LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(state.transactions) { transaction ->
+                AccountTransactionCard(
+                    transaction = transaction,
+                    currencyFormat = currencyFormat,
+                    onClick = { callbacks.onTransactionClick(transaction) }
+                )
+            }
+            item { Spacer(Modifier.height(80.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun AccountTransactionsLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text("Loading transactions...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AccountTransactionsEmpty(state: AccountTransactionState) {
+    val hasFilters = state.selectedTypes.isNotEmpty() || state.searchQuery.isNotEmpty()
+    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("📋", style = MaterialTheme.typography.displayLarge)
+            Text("No transactions found", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                if (hasFilters) "Try adjusting your filters" else "Start scanning receipts to see transactions here",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -603,123 +567,78 @@ private fun TypeFilterChecklistDialog(
     onDismiss: () -> Unit,
     onClearAll: () -> Unit
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val surfaceColor = MaterialTheme.colorScheme.surface
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = surfaceColor,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Filter by Type",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = onSurfaceColor
-                )
-                TextButton(onClick = onClearAll) {
-                    Text(
-                        "Clear",
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Medium
+        title = { FilterDialogTitle(onClearAll) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                transactionTypes.forEach { type ->
+                    FilterChecklistRow(
+                        type = type,
+                        isChecked = selectedTypes.contains(type),
+                        onToggle = {
+                            onTypesChanged(
+                                if (selectedTypes.contains(type)) selectedTypes - type
+                                else selectedTypes + type
+                            )
+                        }
                     )
                 }
             }
         },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                transactionTypes.forEach { type ->
-                    val isChecked = selectedTypes.contains(type)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onTypesChanged(
-                                    if (isChecked) selectedTypes - type
-                                    else selectedTypes + type
-                                )
-                            }
-                            .padding(vertical = 6.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = isChecked,
-                            onCheckedChange = { checked ->
-                                onTypesChanged(
-                                    if (checked) selectedTypes + type
-                                    else selectedTypes - type
-                                )
-                            },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = primaryColor,
-                                checkmarkColor = Color.White
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = type,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = onSurfaceColor
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = primaryColor,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.width(120.dp)
-            ) {
-                Text("Apply", fontWeight = FontWeight.Medium)
-            }
-        },
+        confirmButton = { FilterDialogApplyButton(onDismiss) },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(
-                    "Cancel",
-                    color = onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
             }
         }
     )
 }
 
 @Composable
-private fun DropdownSectionHeader(text: String) {
+private fun FilterDialogTitle(onClearAll: () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Text("Filter by Type", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onClearAll) {
+            Text("Clear", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun FilterChecklistRow(type: String, isChecked: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onToggle() }.padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = isChecked,
+            onCheckedChange = { onToggle() },
+            colors = CheckboxDefaults.colors(
+                checkedColor = MaterialTheme.colorScheme.primary,
+                checkmarkColor = Color.White
+            )
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant,
-            thickness = 1.dp
-        )
+        Spacer(Modifier.width(8.dp))
+        Text(type, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun FilterDialogApplyButton(onDismiss: () -> Unit) {
+    Button(
+        onClick = onDismiss,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        modifier = Modifier.width(120.dp)
+    ) {
+        Text("Apply", fontWeight = FontWeight.Medium)
     }
 }
 
@@ -730,182 +649,136 @@ fun AccountTransactionCard(
     onClick: () -> Unit
 ) {
     val isCashIn = transaction.transaction_type == "cash-in"
-
-    val hasValidDate = transaction.date_time.isNotEmpty() &&
-            transaction.date_time != "No date available" &&
-            !transaction.date_time.startsWith("No date")
-
-    val displayDate = remember(transaction.date_time, hasValidDate) {
-        if (hasValidDate) {
-            formatDateTime(transaction.date_time)
-        } else {
-            ""
-        }
-    }
-
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = surfaceColor
-        )
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = transaction.customer_name ?: "Unknown Customer",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = onSurfaceColor,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)
-                ) {
-                    Text(
-                        if (isCashIn) "Cash In" else "Cash Out",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            AccountTransactionHeader(transaction, isCashIn)
+            Spacer(Modifier.height(4.dp))
             Text(
                 transaction.reference_number,
                 style = MaterialTheme.typography.bodyMedium,
-                color = onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis
             )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            if (hasValidDate && displayDate.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        transaction.wallet_type,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = primaryColor,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                    Text(
-                        "•",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onSurfaceVariant
-                    )
-                    Text(
-                        displayDate,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        transaction.wallet_type,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = primaryColor,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            HorizontalDivider(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.outlineVariant,
-                thickness = 1.dp
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "${if (isCashIn) "+" else "-"}${currencyFormat.format(transaction.amount)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (transaction.service_fee > 0) {
-                        Text(
-                            "Fee: ${currencyFormat.format(transaction.service_fee)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = onSurfaceVariant
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = when (transaction.status.lowercase()) {
-                            "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f)
-                            "pending" -> Color(0xFFE65100).copy(alpha = 0.15f)
-                            "failed" -> Color(0xFFC62828).copy(alpha = 0.15f)
-                            else -> MaterialTheme.colorScheme.surfaceVariant
-                        }
-                    ) {
-                        Text(
-                            transaction.status.replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = when (transaction.status.lowercase()) {
-                                "completed" -> Color(0xFF2E7D32)
-                                "pending" -> Color(0xFFE65100)
-                                "failed" -> Color(0xFFC62828)
-                                else -> onSurfaceVariant
-                            }
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(4.dp))
+            AccountTransactionMeta(transaction)
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+            Spacer(Modifier.height(8.dp))
+            AccountTransactionFooter(transaction, isCashIn, currencyFormat)
         }
+    }
+}
+
+@Composable
+private fun AccountTransactionHeader(transaction: TransactionResponse, isCashIn: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            transaction.customer_name ?: "Unknown Customer",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Spacer(Modifier.width(8.dp))
+        TransactionTypeChip(isCashIn)
+    }
+}
+
+@Composable
+private fun TransactionTypeChip(isCashIn: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)
+    ) {
+        Text(
+            if (isCashIn) "Cash In" else "Cash Out",
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
+        )
+    }
+}
+
+@Composable
+private fun AccountTransactionMeta(transaction: TransactionResponse) {
+    val hasValidDate = transaction.date_time.isNotEmpty() &&
+            transaction.date_time != "No date available" &&
+            !transaction.date_time.startsWith("No date")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            transaction.wallet_type,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium
+        )
+        if (hasValidDate) {
+            Text("•", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                formatDateTime(transaction.date_time),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountTransactionFooter(
+    transaction: TransactionResponse,
+    isCashIn: Boolean,
+    currencyFormat: NumberFormat
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "${if (isCashIn) "+" else "-"}${currencyFormat.format(transaction.amount)}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (transaction.service_fee > 0) {
+                Text(
+                    "Fee: ${currencyFormat.format(transaction.service_fee)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TransactionStatusChip(transaction.status)
+        }
+    }
+}
+
+@Composable
+private fun TransactionStatusChip(status: String) {
+    val (bg, fg) = when (status.lowercase()) {
+        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
+        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
+        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
+        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
+        Text(
+            status.replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = fg
+        )
     }
 }
