@@ -262,7 +262,7 @@ class ReceiptPrinter(private val context: Context) {
     private suspend fun connectToDeviceInternal(deviceAddress: String): Result<Boolean> {
         disconnect()
 
-        validateConnectionPrerequisites(deviceAddress)?.let { return Result.failure(it) }
+        getConnectionPrerequisiteError(deviceAddress)?.let { return Result.failure(it) }
 
         val bluetoothAdapter = getBluetoothAdapter()
             ?: return Result.failure(
@@ -272,7 +272,7 @@ class ReceiptPrinter(private val context: Context) {
                 )
             )
 
-        val device = resolveRemoteDevice(bluetoothAdapter, deviceAddress)
+        val device = findPairedBluetoothDeviceByAddress(bluetoothAdapter, deviceAddress)
             ?: return Result.failure(
                 PrinterConnectionException(
                     "Invalid device address",
@@ -281,7 +281,7 @@ class ReceiptPrinter(private val context: Context) {
             )
 
         return try {
-            openSocketAndFinalize(bluetoothAdapter, device, deviceAddress)
+            connectSocketAndInitializePrinter(bluetoothAdapter, device, deviceAddress)
         } catch (e: IOException) {
             Log.e(TAG, "Connection error: ${e.message}")
             isConnected = false
@@ -312,12 +312,8 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    /**
-     * Runs the pre-connection checks (permissions, Bluetooth enabled, device paired).
-     * Returns a [PrinterConnectionException] if any check fails, or null if all pass.
-     */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun validateConnectionPrerequisites(deviceAddress: String): PrinterConnectionException? {
+    private suspend fun getConnectionPrerequisiteError(deviceAddress: String): PrinterConnectionException? {
         if (!hasBluetoothPermission()) {
             return PrinterConnectionException(
                 "Bluetooth permission not granted",
@@ -355,11 +351,8 @@ class ReceiptPrinter(private val context: Context) {
         return null
     }
 
-    /**
-     * Resolves a [BluetoothDevice] from its address, returning null on any failure.
-     */
     @Suppress("TooGenericExceptionCaught")
-    private fun resolveRemoteDevice(
+    private fun findPairedBluetoothDeviceByAddress(
         bluetoothAdapter: BluetoothAdapter,
         deviceAddress: String
     ): BluetoothDevice? {
@@ -371,12 +364,8 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    /**
-     * Creates the RFCOMM socket, connects, sets up the output stream and initializes the printer.
-     * Throws on connection failure so the caller can map the exception to a typed result.
-     */
     @Suppress("TooGenericExceptionCaught")
-    private fun openSocketAndFinalize(
+    private fun connectSocketAndInitializePrinter(
         bluetoothAdapter: BluetoothAdapter,
         device: BluetoothDevice,
         deviceAddress: String

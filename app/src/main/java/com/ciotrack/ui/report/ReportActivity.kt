@@ -388,8 +388,6 @@ class ReportActivity : ComponentActivity() {
             else receiptPrinter.getPairedDevices()
         } catch (e: SecurityException) {
             emptyList()
-        } catch (e: RuntimeException) {
-            emptyList()
         }
     }
 
