@@ -3,6 +3,7 @@ package com.ciotrack.ui.details
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -49,6 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
@@ -206,12 +208,19 @@ class TransactionDetailActivity : ComponentActivity() {
                 Toast.LENGTH_LONG
             ).show()
             pendingPrintAction = false
+        } catch (e: ActivityNotFoundException) {
+            // Some minimal ROMs don't ship the ACTION_REQUEST_ENABLE handler.
+            Log.e("TransactionDetail", "No handler for BT enable: ${e.message}")
+            Toast.makeText(
+                this,
+                "This device cannot open Bluetooth settings",
+                Toast.LENGTH_LONG
+            ).show()
+            pendingPrintAction = false
         } catch (e: Exception) {
-            // Beyond SecurityException (already handled above), the only realistic
-            // exception here is ActivityNotFoundException if the device's ROM is
-            // missing the ACTION_REQUEST_ENABLE handler. Any other exception would
-            // be a programming bug — but we still log+toast rather than crash so the
-            // user can continue using the app even if BT enable fails.
+            // Last-resort safety net: any other exception from launching the BT
+            // enable intent shouldn't crash the whole app. Log and reset the
+            // pending action so the user can retry from a clean state.
             Log.e("TransactionDetail", "Error requesting BT enable: ${e.message}")
             Toast.makeText(
                 this,
@@ -251,9 +260,6 @@ class TransactionDetailActivity : ComponentActivity() {
         } catch (e: SecurityException) {
             Log.e("TransactionDetail", "Security exception getting paired devices: ${e.message}")
             emptyList()
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Error getting paired devices: ${e.message}")
-            emptyList()
         }
     }
 
@@ -262,7 +268,6 @@ class TransactionDetailActivity : ComponentActivity() {
             if (!hasBluetoothPermission()) "Unknown Device"
             else device.name ?: "Unknown Device"
         } catch (_: SecurityException) { "Unknown Device" }
-        catch (_: Exception) { "Unknown Device" }
     }
 
     private fun getDeviceAddressSafe(device: BluetoothDevice): String {
@@ -270,7 +275,6 @@ class TransactionDetailActivity : ComponentActivity() {
             if (!hasBluetoothPermission()) "N/A"
             else device.address
         } catch (_: SecurityException) { "N/A" }
-        catch (_: Exception) { "N/A" }
     }
 
     private fun getSignatureFile(): File {
@@ -283,8 +287,10 @@ class TransactionDetailActivity : ComponentActivity() {
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             Log.e("TransactionDetail", "Error saving signature: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Permission error saving signature: ${e.message}")
         }
     }
 
@@ -298,8 +304,10 @@ class TransactionDetailActivity : ComponentActivity() {
                     hasSignature = true
                 }
             }
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Error loading signature: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Permission error loading signature: ${e.message}")
+        } catch (e: OutOfMemoryError) {
+            Log.e("TransactionDetail", "OOM loading signature")
         }
     }
 
@@ -309,8 +317,8 @@ class TransactionDetailActivity : ComponentActivity() {
             if (file.exists()) {
                 file.delete()
             }
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Error deleting signature: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Permission error deleting signature: ${e.message}")
         }
     }
 
@@ -324,8 +332,10 @@ class TransactionDetailActivity : ComponentActivity() {
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             Log.e("TransactionDetail", "Error saving ID picture: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Permission error saving ID picture: ${e.message}")
         }
     }
 
@@ -339,8 +349,10 @@ class TransactionDetailActivity : ComponentActivity() {
                     hasIdPicture = true
                 }
             }
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Error loading ID picture: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Permission error loading ID picture: ${e.message}")
+        } catch (e: OutOfMemoryError) {
+            Log.e("TransactionDetail", "OOM loading ID picture")
         }
     }
 
@@ -348,9 +360,12 @@ class TransactionDetailActivity : ComponentActivity() {
         try {
             val intent = Intent(this, IdCameraActivity::class.java)
             idCameraLauncher.launch(intent)
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Error opening camera: ${e.message}")
-            Toast.makeText(this, "Cannot open camera: ${e.message}", Toast.LENGTH_SHORT).show()
+        } catch (e: ActivityNotFoundException) {
+            Log.e("TransactionDetail", "IdCameraActivity not declared: ${e.message}")
+            Toast.makeText(this, "Camera activity not available", Toast.LENGTH_SHORT).show()
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Security error opening camera: ${e.message}")
+            Toast.makeText(this, "Camera permission required", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -728,8 +743,8 @@ class TransactionDetailActivity : ComponentActivity() {
             printResult
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Connect and print error: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Security error during connect/print: ${e.message}")
             Result.failure(e)
         } finally {
             receiptPrinter.disconnect()
@@ -815,8 +830,6 @@ class TransactionDetailActivity : ComponentActivity() {
             Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Toast.makeText(this, "Print error: ${e.message}", Toast.LENGTH_SHORT).show()
         } finally {
             receiptPrinter.disconnect()
             isPrinting = false

@@ -76,6 +76,7 @@ class OCRProcessor {
         return merged
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun processImage(bitmap: Bitmap, walletType: String): OCRResult =
         suspendCancellableCoroutine { continuation ->
             try {
@@ -97,6 +98,10 @@ class OCRProcessor {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // Broader than ideal, but necessary: if the continuation is not
+                // resumed, the caller's suspendCancellableCoroutine hangs forever.
+                // Any exception between preprocessImage and recognizer.process()
+                // must be delivered to the caller as a Result failure.
                 Log.e(TAG, "OCR Exception: ${e.message}", e)
                 continuation.resumeWithException(e)
             }
@@ -260,6 +265,7 @@ class OCRProcessor {
         return ""
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun processImageWithRetry(bitmap: Bitmap, walletType: String): OCRResult {
         var attempt = 0
 
@@ -309,15 +315,10 @@ class OCRProcessor {
                 Log.e(TAG, "OOM on attempt ${attempt + 1}: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             } catch (e: CancellationException) {
-                // Cancellation must propagate — otherwise the retry loop keeps
-                // calling processImage/delay after the caller's scope is gone.
                 throw e
             } catch (e: Exception) {
-                // Retry loop deliberately catches everything transient so it can
-                // retry with the same input. Cancellation and OOM are handled
-                // above; any other exception here is a transient OCR failure that
-                // warrants a retry, so we log and continue.
-                @Suppress("TooGenericExceptionCaught")
+                // Retry loop deliberately catches broadly to retry transient OCR
+                // failures. Cancellation and OOM are handled above.
                 Log.e(TAG, "OCR attempt ${attempt + 1} failed: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             }
@@ -371,9 +372,6 @@ class OCRProcessor {
             return processed
         }
 
-        // Both helpers handle their own failures (OOM, IAE, ISE) and return the
-        // input bitmap as a fallback. Nothing here can throw — the previous
-        // try/catch was dead code.
         processed = convertToGrayscaleFast(processed)
         Log.d(TAG, "After grayscale: ${processed.width}x${processed.height}")
 
@@ -413,12 +411,9 @@ class OCRProcessor {
             Log.e(TAG, "OOM in convertToGrayscaleFast")
             return bitmap
         } catch (e: IllegalArgumentException) {
-            // Bitmap.getPixels/setPixels throw IAE for bad coordinates/dimensions.
-            // Bitmap.createBitmap throws IAE for width or height <= 0.
             Log.e(TAG, "Error in convertToGrayscaleFast: ${e.message}")
             return bitmap
         } catch (e: IllegalStateException) {
-            // Bitmap APIs throw ISE when the bitmap has been recycled.
             Log.e(TAG, "Bitmap recycled in convertToGrayscaleFast: ${e.message}")
             return bitmap
         }
@@ -495,13 +490,12 @@ class OCRProcessor {
             Log.e(TAG, "OOM during resize — returning original")
             bitmap
         } catch (e: IllegalArgumentException) {
-            // createScaledBitmap throws IAE for non-positive dimensions or
-            // when the source bitmap has been recycled.
             Log.e(TAG, "Error during resize: ${e.message}")
             bitmap
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun processImageDetailed(bitmap: Bitmap, walletType: String): OCRResult =
         suspendCancellableCoroutine { continuation ->
             try {
@@ -519,6 +513,7 @@ class OCRProcessor {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // Must resume continuation on failure or the caller hangs forever.
                 Log.e(TAG, "OCR Exception: ${e.message}")
                 continuation.resumeWithException(e)
             }
@@ -556,9 +551,7 @@ class OCRProcessor {
 
             continuation.resume(finalResult)
         } catch (e: Exception) {
-            // The continuation MUST be resumed on failure, otherwise the caller's
-            // coroutine hangs forever. Any exception has to reach the caller as a
-            // Result.failure, not as a silent hang.
+            // Continuation MUST be resumed on failure or the caller hangs.
             Log.e(TAG, "Error parsing OCR result: ${e.message}")
             continuation.resumeWithException(e)
         }
@@ -569,7 +562,6 @@ class OCRProcessor {
             recognizer.close()
             Log.d(TAG, "OCR recognizer closed successfully")
         } catch (e: IllegalStateException) {
-            // TextRecognizer.close() throws ISE only if called twice; nothing to do.
             Log.e(TAG, "Recognizer already closed: ${e.message}")
         }
     }
