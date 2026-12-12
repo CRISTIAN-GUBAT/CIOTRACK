@@ -167,7 +167,7 @@ fun SignaturePad(
             } else {
                 bitmap
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
             Log.e("SignaturePad", "Error creating bitmap: ${e.message}")
             null
         }

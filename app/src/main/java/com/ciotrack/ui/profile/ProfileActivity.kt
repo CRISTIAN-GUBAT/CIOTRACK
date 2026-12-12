@@ -221,7 +221,7 @@ class ProfileActivity : ComponentActivity() {
                     lastLogin = currentUser.lastLogin
                 )
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
             Log.e("ProfileActivity", "Error loading profile: ${e.message}", e)
             errorMessage = "Error loading profile: ${e.message}"
             Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
@@ -309,7 +309,7 @@ class ProfileActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
                 Log.e("ProfileActivity", "Exception: ${e.message}", e)
                 Toast.makeText(
                     this@ProfileActivity,
@@ -381,7 +381,7 @@ class ProfileActivity : ComponentActivity() {
                         ).show()
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
                 Log.e("ProfileActivity", "Update name error: ${e.message}", e)
                 Toast.makeText(
                     this@ProfileActivity,
@@ -401,7 +401,7 @@ class ProfileActivity : ComponentActivity() {
                 repository.signOut()
                 user = null
                 navigateToLogin()
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
                 Toast.makeText(
                     this@ProfileActivity,
                     "Error during logout: ${e.message}",
@@ -751,7 +751,7 @@ fun ProfileScreen(
                                         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                                             .parse(currentUser.createdAt) ?: Date()
                                     )
-                                } catch (_: Exception) {
+                                } catch (_: Throwable) { // ✅ Changed from Exception to Throwable
                                     currentUser.createdAt.take(10)
                                 },
                                 iconColor = Color(0xFFFF8F00)

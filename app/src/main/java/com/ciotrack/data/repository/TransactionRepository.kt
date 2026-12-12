@@ -60,14 +60,6 @@ class TransactionRepository(private val context: Context) {
     // ============ AUTHENTICATION (EMAIL + OTP FLOW) =============
     // ============================================================
 
-    /**
-     * Sign up a new user.
-     *
-     * Username uniqueness is enforced by the `check_username_taken` RPC
-     * (SECURITY DEFINER, case-insensitive). The check is FAIL-CLOSED:
-     * if the RPC throws, we abort registration rather than assume the
-     * username is free. This stops duplicate usernames like "chan".
-     */
     suspend fun signUp(
         email: String,
         username: String,
@@ -77,10 +69,9 @@ class TransactionRepository(private val context: Context) {
         return try {
             Log.d(TAG, "signUp: email=$email, username=$username, store=$storeName")
 
-            // Fail-closed username check via RPC
             val usernameTaken = try {
                 isUsernameTaken(username)
-            } catch (checkErr: Exception) {
+            } catch (checkErr: Throwable) {
                 Log.e(TAG, "signUp: username check failed: ${checkErr.message}", checkErr)
                 return Result.failure(
                     Exception("Could not verify username availability. Please try again.")
@@ -103,10 +94,9 @@ class TransactionRepository(private val context: Context) {
                 this.data = userMetadata
             }
 
-            // Clear session immediately — user must verify via OTP first
             try {
                 supabaseClient.auth.signOut()
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
             if (user != null) {
                 Log.d(TAG, "signUp: OTP sent. identities=${user.identities?.size ?: 0}")
@@ -115,7 +105,7 @@ class TransactionRepository(private val context: Context) {
                 Log.e(TAG, "signUp: signUpWith returned null")
                 Result.failure(Exception("Registration failed. Please try again."))
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "signUp error: ${e.message}", e)
             val msg = when {
                 e.message?.contains("USERNAME_TAKEN") == true ->
@@ -144,12 +134,12 @@ class TransactionRepository(private val context: Context) {
             try {
                 supabaseClient.auth.signOut()
                 Log.d(TAG, "verifySignupOtp: Signed out after verification.")
-            } catch (signOutErr: Exception) {
+            } catch (signOutErr: Throwable) {
                 Log.w(TAG, "verifySignupOtp: signOut error: ${signOutErr.message}")
             }
 
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "verifySignupOtp error: ${e.message}", e)
             val msg = when {
                 e.message?.contains("expired", true) == true ->
@@ -169,17 +159,12 @@ class TransactionRepository(private val context: Context) {
                 email = email
             )
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "resendSignupOtp error: ${e.message}", e)
             Result.failure(Exception("Failed to resend OTP: ${e.message}"))
         }
     }
 
-    /**
-     * SIGN IN — username + password.
-     * Uses RPC (get_email_by_username) to bypass RLS and resolve the
-     * real email before calling Supabase Auth.
-     */
     suspend fun signIn(username: String, password: String): Result<User> {
         return try {
             Log.d(TAG, "signIn: Attempting login for username='$username'")
@@ -230,7 +215,7 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "signIn: SUCCESS — user=${user.username}")
             Result.success(user)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "signIn ERROR: ${e.message}", e)
             val msg = when {
                 e.message?.contains("Invalid login", true) == true -> "Invalid username or password."
@@ -246,7 +231,7 @@ class TransactionRepository(private val context: Context) {
             Log.d(TAG, "signOut: Signing out")
             supabaseClient.auth.signOut()
             Log.d(TAG, "signOut: Signed out successfully")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Sign out error: ${e.message}", e)
         }
     }
@@ -258,7 +243,7 @@ class TransactionRepository(private val context: Context) {
             Log.d(TAG, "sendPasswordResetOtp: email=$email")
             supabaseClient.auth.resetPasswordForEmail(email)
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "sendPasswordResetOtp error: ${e.message}", e)
             Result.failure(Exception("Failed to send reset OTP: ${e.message}"))
         }
@@ -273,7 +258,7 @@ class TransactionRepository(private val context: Context) {
                 token = otp
             )
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "verifyPasswordResetOtp error: ${e.message}", e)
             val msg = when {
                 e.message?.contains("expired", true) == true -> "OTP expired."
@@ -289,7 +274,7 @@ class TransactionRepository(private val context: Context) {
             supabaseClient.auth.updateUser { password = newPassword }
             Log.d(TAG, "updatePassword: Success")
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "updatePassword error: ${e.message}", e)
             Result.failure(Exception("Failed to update password: ${e.message}"))
         }
@@ -330,7 +315,7 @@ class TransactionRepository(private val context: Context) {
                 Log.d(TAG, "getCurrentUser: userData is null")
                 null
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get current user error: ${e.message}", e)
             null
         }
@@ -341,7 +326,7 @@ class TransactionRepository(private val context: Context) {
             val user = getCurrentUser()
             Log.d(TAG, "getCurrentUserRole: user=$user")
             user?.role
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get current user role error: ${e.message}", e)
             null
         }
@@ -354,7 +339,7 @@ class TransactionRepository(private val context: Context) {
             val userId = session?.user?.id
             Log.d(TAG, "getAuthenticatedUserId: userId=$userId")
             userId
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get authenticated user ID error: ${e.message}", e)
             null
         }
@@ -364,7 +349,7 @@ class TransactionRepository(private val context: Context) {
         return try {
             val session = supabaseClient.auth.currentSessionOrNull()
             session?.accessToken
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get access token error: ${e.message}", e)
             null
         }
@@ -392,7 +377,7 @@ class TransactionRepository(private val context: Context) {
                 Log.w(TAG, "getUserRoleFromDatabase: No profile found for user $userId")
                 return null
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get user role error: ${e.message}", e)
             return null
         }
@@ -426,7 +411,7 @@ class TransactionRepository(private val context: Context) {
                 Log.w(TAG, "getUserProfileFromDatabase: No profile found for userId=$userId")
                 null
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get user profile error: ${e.message}", e)
             null
         }
@@ -436,13 +421,6 @@ class TransactionRepository(private val context: Context) {
         return getUserProfileFromDatabase(userId)
     }
 
-    /**
-     * Returns true if the given email is already present in `profiles`.
-     *
-     * Uses the `check_email_taken` RPC (SECURITY DEFINER, case-insensitive)
-     * so it works pre-login without RLS blocking the SELECT.
-     * FAIL-CLOSED: throws if the RPC fails.
-     */
     suspend fun isEmailTaken(email: String): Boolean {
         Log.d(TAG, "isEmailTaken: Checking email=$email")
         val taken = supabaseClient.postgrest.rpc(
@@ -454,13 +432,6 @@ class TransactionRepository(private val context: Context) {
         return taken
     }
 
-    /**
-     * Returns true if the given username is already taken.
-     *
-     * Uses the `check_username_taken` RPC (SECURITY DEFINER, case-insensitive).
-     * FAIL-CLOSED: throws on error so the caller aborts registration
-     * instead of assuming the username is free.
-     */
     suspend fun isUsernameTaken(username: String): Boolean {
         Log.d(TAG, "isUsernameTaken: Checking username=$username")
         val taken = supabaseClient.postgrest.rpc(
@@ -489,9 +460,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "updateProfileName: Name updated successfully")
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Update profile name error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to update profile name: ${e.message}"))
         }
     }
 
@@ -515,9 +486,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "changePassword: Password changed successfully")
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Change password error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to change password: ${e.message}"))
         }
     }
 
@@ -594,7 +565,7 @@ class TransactionRepository(private val context: Context) {
                 createdAt = data["created_at"] ?: ""
             )
             Result.success(newAccount)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Add e-wallet account error: ${e.message}", e)
 
             val errorMessage = when {
@@ -643,9 +614,9 @@ class TransactionRepository(private val context: Context) {
             }
             Log.d(TAG, "Loaded ${accounts.size} accounts")
             Result.success(accounts)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get e-wallet accounts error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to load accounts: ${e.message}"))
         }
     }
 
@@ -682,9 +653,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "updateEWalletAccount: Account updated successfully")
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "updateEWalletAccount: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to update account: ${e.message}"))
         }
     }
 
@@ -717,9 +688,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "updateEWalletAccountName: Account name updated successfully")
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "updateEWalletAccountName: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to update account name: ${e.message}"))
         }
     }
 
@@ -751,9 +722,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "deleteEWalletAccount: Account deleted successfully")
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "deleteEWalletAccount: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to delete account: ${e.message}"))
         }
     }
 
@@ -828,9 +799,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "getTransactionsByEWalletAccount: Found ${transactions.size} transactions")
             Result.success(transactions)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "getTransactionsByEWalletAccount: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to load transactions: ${e.message}"))
         }
     }
 
@@ -844,7 +815,7 @@ class TransactionRepository(private val context: Context) {
                 Log.e(TAG, "checkIfAccountHasTransactions: Error, assuming has transactions")
                 true
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "checkIfAccountHasTransactions: Exception: ${e.message}", e)
             true
         }
@@ -936,9 +907,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "saveFeeTier: Fee tier saved successfully")
             Result.success(newFeeSetup)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "saveFeeTier: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to save fee tier: ${e.message}"))
         }
     }
 
@@ -985,9 +956,9 @@ class TransactionRepository(private val context: Context) {
 
             Log.d(TAG, "getFeeTiers: Found ${feeTiers.size} tiers")
             Result.success(feeTiers)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "getFeeTiers: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to load fee tiers: ${e.message}"))
         }
     }
 
@@ -1039,9 +1010,9 @@ class TransactionRepository(private val context: Context) {
                 Log.e(TAG, "updateFeeTier: Update failed: $errorBody")
                 Result.failure(Exception("Failed to update: $errorBody"))
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "updateFeeTier: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to update fee tier: ${e.message}"))
         }
     }
 
@@ -1076,9 +1047,9 @@ class TransactionRepository(private val context: Context) {
                 Log.e(TAG, "deleteFeeTier: Delete failed: $errorBody")
                 Result.failure(Exception("Failed to delete: $errorBody"))
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "deleteFeeTier: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to delete fee tier: ${e.message}"))
         }
     }
 
@@ -1129,7 +1100,7 @@ class TransactionRepository(private val context: Context) {
                     originalFee = 0.0, discountAmount = 0.0, discountPercent = 0.0
                 )
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "calculateFee: Error: ${e.message}", e)
             FeeCalculationResult(
                 fee = 0.0, tier = null, message = "Error: ${e.message}",
@@ -1142,7 +1113,7 @@ class TransactionRepository(private val context: Context) {
         return try {
             val tiers = getFeeTiers().getOrNull() ?: emptyList()
             tiers.isNotEmpty()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "hasFeeTiers: Error: ${e.message}", e)
             false
         }
@@ -1159,7 +1130,7 @@ class TransactionRepository(private val context: Context) {
                 .decodeList<Map<String, String>>()
 
             response.isNotEmpty()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Check duplicate reference error: ${e.message}", e)
             false
         }
@@ -1257,14 +1228,14 @@ class TransactionRepository(private val context: Context) {
                             parser.timeZone = phTimeZone
                             parsedDate = parser.parse(ocrResult.dateTime)
                             if (parsedDate != null) break
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
 
                     if (parsedDate != null) {
                         transactionDateTime = isoDateFormat.format(parsedDate)
                         Log.d(TAG, "✅ OCR Date parsed: $transactionDateTime")
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Log.w(TAG, "Date parsing error: ${e.message}")
                 }
             }
@@ -1317,8 +1288,8 @@ class TransactionRepository(private val context: Context) {
             val transactionData = try {
                 val jsonArray = JSONArray(responseBody)
                 if (jsonArray.length() > 0) jsonArray.getJSONObject(0) else null
-            } catch (e: Exception) {
-                try { JSONObject(responseBody) } catch (e2: Exception) { null }
+            } catch (e: Throwable) {
+                try { JSONObject(responseBody) } catch (e2: Throwable) { null }
             }
 
             if (transactionData == null) {
@@ -1371,12 +1342,12 @@ class TransactionRepository(private val context: Context) {
             )
 
             Result.success(newTransaction)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Save transaction error: ${e.message}", e)
             if (e.message?.contains("DUPLICATE_REFERENCE") == true) {
-                return Result.failure(e)
+                return Result.failure(Exception(e.message))
             }
-            Result.failure(e)
+            Result.failure(Exception("Failed to save transaction: ${e.message}"))
         }
     }
 
@@ -1475,9 +1446,9 @@ class TransactionRepository(private val context: Context) {
             }
 
             Result.success(transactions)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get transactions error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to load transactions: ${e.message}"))
         }
     }
 
@@ -1505,7 +1476,7 @@ class TransactionRepository(private val context: Context) {
             }
 
             match?.customer_name
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "getCustomerNameByPhoneAndWallet error: ${e.message}", e)
             null
         }
@@ -1557,9 +1528,9 @@ class TransactionRepository(private val context: Context) {
                 }
 
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Update printed_at error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to update printed status: ${e.message}"))
         }
     }
 
@@ -1601,9 +1572,9 @@ class TransactionRepository(private val context: Context) {
                 }
 
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Update status error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to update transaction status: ${e.message}"))
         }
     }
 
@@ -1721,7 +1692,7 @@ class TransactionRepository(private val context: Context) {
                     try {
                         utcDate = format.parse(createdAt)
                         if (utcDate != null) break
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
 
                 if (utcDate == null) continue
@@ -1761,7 +1732,7 @@ class TransactionRepository(private val context: Context) {
             )
 
             Result.success(summary)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Get income summary error: ${e.message}", e)
             Result.success(IncomeSummary())
         }
@@ -1845,9 +1816,9 @@ class TransactionRepository(private val context: Context) {
                 )
 
             Result.success(frequentCustomers)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "getFrequentCustomers: Error: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception("Failed to load frequent customers: ${e.message}"))
         }
     }
 }

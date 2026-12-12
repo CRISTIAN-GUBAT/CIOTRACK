@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     Log.d("MainActivity", "No user, navigating to Login")
                     navigateToLogin()
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
                 Log.e("MainActivity", "Error: ${e.message}", e)
                 isLoading = false
                 navigateToLogin()

@@ -53,9 +53,6 @@ class ReceiptPrinter(private val context: Context) {
     private var isConnected = false
     private var connectedDeviceAddress: String? = null
 
-    // ============================================================
-    // CUSTOM EXCEPTION FOR PRINTER STATE
-    // ============================================================
     class PrinterConnectionException(
         message: String,
         val reason: PrinterErrorReason
@@ -71,9 +68,6 @@ class ReceiptPrinter(private val context: Context) {
         UNKNOWN
     }
 
-    // ============================================================
-    // SAVE/LOAD LAST USED PRINTER
-    // ============================================================
     fun saveLastDevice(address: String, name: String) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -82,7 +76,7 @@ class ReceiptPrinter(private val context: Context) {
                 .putString(KEY_LAST_DEVICE_NAME, name)
                 .apply()
             Log.d(TAG, "Saved last device: $name ($address)")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error saving last device: ${e.message}")
         }
     }
@@ -91,7 +85,7 @@ class ReceiptPrinter(private val context: Context) {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.getString(KEY_LAST_DEVICE_ADDRESS, null)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error getting last device address: ${e.message}")
             null
         }
@@ -101,7 +95,7 @@ class ReceiptPrinter(private val context: Context) {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.getString(KEY_LAST_DEVICE_NAME, null)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error getting last device name: ${e.message}")
             null
         }
@@ -111,9 +105,6 @@ class ReceiptPrinter(private val context: Context) {
         return !getLastDeviceAddress().isNullOrEmpty()
     }
 
-    // ============================================================
-    // BLUETOOTH STATE CHECKS
-    // ============================================================
     fun isBluetoothSupported(): Boolean {
         return getBluetoothAdapter() != null
     }
@@ -125,16 +116,12 @@ class ReceiptPrinter(private val context: Context) {
         } catch (e: SecurityException) {
             Log.e(TAG, "Security exception checking Bluetooth state: ${e.message}")
             false
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error checking Bluetooth state: ${e.message}")
             false
         }
     }
 
-    /**
-     * Check kung naka-pair pa rin ang printer
-     * Kung nawala sa paired list = naka-OFF, unpair, o out of range
-     */
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun isDeviceStillPaired(deviceAddress: String): Boolean {
         if (!hasBluetoothPermission()) return false
@@ -144,7 +131,7 @@ class ReceiptPrinter(private val context: Context) {
             if (!adapter.isEnabled) return false
 
             adapter.bondedDevices?.any { it.address == deviceAddress } == true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error checking paired status: ${e.message}")
             false
         }
@@ -163,9 +150,6 @@ class ReceiptPrinter(private val context: Context) {
         return isBluetoothSupported() && isBluetoothEnabled() && hasBluetoothPermission()
     }
 
-    // ============================================================
-    // PERMISSION CHECKS
-    // ============================================================
     private fun hasBluetoothConnectPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -199,7 +183,7 @@ class ReceiptPrinter(private val context: Context) {
         } catch (e: SecurityException) {
             Log.e(TAG, "Security exception getting Bluetooth adapter: ${e.message}")
             null
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error getting Bluetooth adapter: ${e.message}")
             null
         }
@@ -224,14 +208,10 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    // ============================================================
-    // CONNECT WITH DETAILED ERROR REASONS
-    // ============================================================
     suspend fun connectToDevice(deviceAddress: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             disconnect()
 
-            // 1. Check permission
             if (!hasBluetoothPermission()) {
                 return@withContext Result.failure(
                     PrinterConnectionException(
@@ -241,7 +221,6 @@ class ReceiptPrinter(private val context: Context) {
                 )
             }
 
-            // 2. Check Bluetooth support
             val bluetoothAdapter = getBluetoothAdapter()
             if (bluetoothAdapter == null) {
                 return@withContext Result.failure(
@@ -252,7 +231,6 @@ class ReceiptPrinter(private val context: Context) {
                 )
             }
 
-            // 3. Check Bluetooth ON
             if (!bluetoothAdapter.isEnabled) {
                 return@withContext Result.failure(
                     PrinterConnectionException(
@@ -262,7 +240,6 @@ class ReceiptPrinter(private val context: Context) {
                 )
             }
 
-            // 4. Check kung naka-pair pa rin
             val isPaired = try {
                 bluetoothAdapter.bondedDevices?.any { it.address == deviceAddress } == true
             } catch (e: SecurityException) {
@@ -281,7 +258,7 @@ class ReceiptPrinter(private val context: Context) {
 
             val device = try {
                 bluetoothAdapter.getRemoteDevice(deviceAddress)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 return@withContext Result.failure(
                     PrinterConnectionException(
                         "Invalid device address: ${e.message}",
@@ -297,7 +274,7 @@ class ReceiptPrinter(private val context: Context) {
                 device.createRfcommSocketToServiceRecord(
                     UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
                 )
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 return@withContext Result.failure(
                     PrinterConnectionException(
                         "Failed to create socket: ${e.message}",
@@ -308,11 +285,10 @@ class ReceiptPrinter(private val context: Context) {
 
             try {
                 cancelDiscoveryIfAllowed(bluetoothAdapter)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "Could not cancel discovery (non-fatal): ${e.message}")
             }
 
-            // 5. TRY TO CONNECT - dito malalaman kung naka-OFF ang printer
             try {
                 bluetoothSocket?.connect()
             } catch (e: IOException) {
@@ -358,7 +334,7 @@ class ReceiptPrinter(private val context: Context) {
                     PrinterErrorReason.PERMISSION_DENIED
                 )
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Connection error: ${e.message}")
             isConnected = false
             Result.failure(
@@ -400,7 +376,7 @@ class ReceiptPrinter(private val context: Context) {
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "Security exception during cancelDiscovery: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(TAG, "Error during cancelDiscovery: ${e.message}")
         }
     }
@@ -412,14 +388,11 @@ class ReceiptPrinter(private val context: Context) {
             outputStream?.write(LINE_FEED)
             outputStream?.flush()
             Log.d(TAG, "Printer initialized with character encoding and reset")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error initializing printer: ${e.message}")
         }
     }
 
-    // ============================================================
-    // MAIN PRINT FUNCTION
-    // ============================================================
     suspend fun printReceipt(
         transaction: TransactionResponse,
         storeName: String,
@@ -504,7 +477,7 @@ class ReceiptPrinter(private val context: Context) {
                     PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE
                 )
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Print error: ${e.message}")
             Result.failure(
                 PrinterConnectionException(
@@ -537,7 +510,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write("=".repeat(LINE_WIDTH).toByteArray())
             output.write(LINE_FEED)
             output.write(LINE_FEED)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing header: ${e.message}")
         }
     }
@@ -616,7 +589,7 @@ class ReceiptPrinter(private val context: Context) {
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 null
             }
 
@@ -637,7 +610,6 @@ class ReceiptPrinter(private val context: Context) {
             val hasDiscount = transaction.discount_percent > 0 && transaction.original_fee > 0
 
             if (hasDiscount) {
-                // ✅ Discount may be 100% → service_fee = 0, but we still print all rows
                 output.write(ALIGN_LEFT)
                 output.write("Original Fee: ".toByteArray())
                 output.write(ALIGN_RIGHT)
@@ -678,7 +650,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write(BOLD_OFF)
 
             output.write(LINE_FEED)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing transaction details: ${e.message}")
         }
     }
@@ -689,7 +661,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write("=".repeat(LINE_WIDTH).toByteArray())
             output.write(LINE_FEED)
             output.write(LINE_FEED)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing separator: ${e.message}")
         }
     }
@@ -725,7 +697,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write(BOLD_OFF)
 
             output.write(LINE_FEED)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing store owner info: ${e.message}")
         }
     }
@@ -747,7 +719,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write(LINE_FEED)
 
             Log.d(TAG, "Signature printed successfully")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing signature section: ${e.message}")
         }
     }
@@ -840,13 +812,13 @@ class ReceiptPrinter(private val context: Context) {
 
             Log.d(TAG, "Signature image printed: ${bwBitmap.width}x${bwBitmap.height}, ${widthBytes} bytes/row")
 
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing signature image: ${e.message}", e)
             try {
                 output.write(ALIGN_CENTER)
                 output.write("✓ Customer Signed\n".toByteArray())
                 output.flush()
-            } catch (e2: Exception) {
+            } catch (e2: Throwable) {
                 Log.e(TAG, "Fallback signature text failed: ${e2.message}")
             }
         }
@@ -875,7 +847,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write(CUT_PAPER)
 
             Log.d(TAG, "Footer printed with cut")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Error printing footer: ${e.message}")
         }
     }
@@ -888,7 +860,7 @@ class ReceiptPrinter(private val context: Context) {
             Log.d(TAG, "Disconnected from printer")
         } catch (e: IOException) {
             Log.e(TAG, "Disconnect error: ${e.message}")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Disconnect error: ${e.message}")
         } finally {
             outputStream = null
@@ -968,7 +940,7 @@ class ReceiptPrinter(private val context: Context) {
             output.flush()
 
             Result.success(true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(TAG, "Test print error: ${e.message}")
             isConnected = false
             Result.failure(e)

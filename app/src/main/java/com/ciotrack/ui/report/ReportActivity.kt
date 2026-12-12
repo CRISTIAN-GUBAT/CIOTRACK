@@ -256,7 +256,7 @@ class ReportActivity : ComponentActivity() {
                 format.isLenient = false
                 val parsed = format.parse(dateString)
                 if (parsed != null) return parsed
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
@@ -338,7 +338,7 @@ class ReportActivity : ComponentActivity() {
         } catch (e: SecurityException) {
             Log.e("ReportActivity", "Security exception getting paired devices: ${e.message}")
             emptyList()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ReportActivity", "Error getting paired devices: ${e.message}")
             emptyList()
         }
@@ -349,7 +349,7 @@ class ReportActivity : ComponentActivity() {
             if (!hasBluetoothPermission()) "Unknown Device"
             else device.name ?: "Unknown Device"
         } catch (_: SecurityException) { "Unknown Device" }
-        catch (_: Exception) { "Unknown Device" }
+        catch (_: Throwable) { "Unknown Device" }
     }
 
     private fun getDeviceAddressSafe(device: BluetoothDevice): String {
@@ -357,7 +357,7 @@ class ReportActivity : ComponentActivity() {
             if (!hasBluetoothPermission()) "N/A"
             else device.address
         } catch (_: SecurityException) { "N/A" }
-        catch (_: Exception) { "N/A" }
+        catch (_: Throwable) { "N/A" }
     }
 
     private fun checkBluetoothPermission(): Boolean {
@@ -422,7 +422,7 @@ class ReportActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this, "Failed to generate PDF", Toast.LENGTH_SHORT).show()
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ReportActivity", "PDF Export error: ${e.message}", e)
             Toast.makeText(this, "Error generating PDF: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -437,15 +437,13 @@ class ReportActivity : ComponentActivity() {
             val pageHeight = 842f
             var pageNumber = 1
 
-            // ✅ PDF uses light-mode logo (dark text) — visible on white header
             val logoBitmap: Bitmap? = try {
                 BitmapFactory.decodeResource(resources, R.drawable.lightlogo)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.e("ReportActivity", "Failed to load light logo: ${e.message}")
-                // Fallback to dark-mode logo if lightlogo missing
                 try {
                     BitmapFactory.decodeResource(resources, R.drawable.logo)
-                } catch (e2: Exception) {
+                } catch (e2: Throwable) {
                     Log.e("ReportActivity", "Fallback logo also failed: ${e2.message}")
                     null
                 }
@@ -825,7 +823,7 @@ class ReportActivity : ComponentActivity() {
             pdfDocument.close()
 
             return file
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ReportActivity", "Error generating PDF: ${e.message}", e)
             return null
         }
@@ -910,7 +908,7 @@ class ReportActivity : ComponentActivity() {
 
             val chooserIntent = Intent.createChooser(shareIntent, "Save or Share PDF Report")
             startActivity(chooserIntent)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ReportActivity", "Error sharing PDF: ${e.message}", e)
             Toast.makeText(this, "Error sharing PDF: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -947,7 +945,7 @@ class ReportActivity : ComponentActivity() {
             }
         } catch (_: SecurityException) {
             Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Toast.makeText(this, "Print error: ${e.message}", Toast.LENGTH_SHORT).show()
         } finally {
             receiptPrinter.disconnect()
@@ -959,7 +957,7 @@ class ReportActivity : ComponentActivity() {
     private suspend fun updatePrintedAt(transactionId: String) {
         try {
             repository.updatePrintedAt(transactionId)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ReportActivity", "Failed to update printed_at: ${e.message}")
         }
     }
