@@ -555,7 +555,7 @@ class ReportActivity : ComponentActivity() {
 }
 
 // ============================================================
-// PDF HELPERS (top-level)
+// PDF HELPERS
 // ============================================================
 
 private data class PdfTotals(
@@ -629,7 +629,7 @@ private object ReportPdfGenerator {
     private const val X_END = PAGE_WIDTH - 40f
     private const val CENTER_X = PAGE_WIDTH / 2
 
-    // ✅ FIXED: `generate` 79 LOC → ~40 LOC by extracting page layout helpers
+    // ✅ FIXED: drawFirstPageHeader removed — call drawHeader directly with the bundled spec
     fun generate(
         context: android.content.Context,
         transactions: List<TransactionResponse>,
@@ -649,7 +649,17 @@ private object ReportPdfGenerator {
             var page = document.startPage(pageInfo)
             var canvas = page.canvas
 
-            var y = drawFirstPageHeader(canvas, logoBitmap, storeName, startDate, endDate, paints, totals.totalTransactions)
+            var y = drawHeader(
+                HeaderDrawSpec(
+                    canvas = canvas,
+                    logoBitmap = logoBitmap,
+                    storeName = storeName,
+                    startDate = startDate,
+                    endDate = endDate,
+                    paints = paints,
+                    totalTransactions = totals.totalTransactions
+                )
+            )
             y = drawTableHeader(canvas, y, paints, columns)
 
             var rowIndex = 0
@@ -699,18 +709,6 @@ private object ReportPdfGenerator {
 
     private fun createPageInfo(pageIndex: Int) =
         PdfDocument.PageInfo.Builder(PAGE_WIDTH.toInt(), PAGE_HEIGHT.toInt(), pageIndex).create()
-
-    private fun drawFirstPageHeader(
-        canvas: android.graphics.Canvas,
-        logoBitmap: Bitmap?,
-        storeName: String,
-        startDate: Date?,
-        endDate: Date?,
-        paints: PdfPaints,
-        totalTransactions: Int
-    ): Float = drawHeader(
-        HeaderDrawSpec(canvas, logoBitmap, storeName, startDate, endDate, paints, totalTransactions)
-    )
 
     private fun drawHeader(spec: HeaderDrawSpec): Float {
         var y = 40f
@@ -981,7 +979,7 @@ private class PdfPaints {
 }
 
 // ============================================================
-// MAIN SCREEN — ✅ FIXED: 61 LOC → ~35 LOC
+// MAIN SCREEN
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1126,7 +1124,6 @@ private fun ReportHeaderCard(storeName: String, currentDate: String) {
     }
 }
 
-// ✅ FIXED: ReportFilterCard 97 LOC → ~40 LOC by extracting sections
 @Composable
 private fun ReportFilterCard(
     state: ReportState,
