@@ -52,6 +52,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -202,8 +203,23 @@ fun IdCameraScreen(
                         )
 
                         imageCapture = capture
-                    } catch (e: Exception) {
-                        Log.e("IdCamera", "Camera bind failed: ${e.message}", e)
+                    } catch (e: IllegalArgumentException) {
+                        // CameraX throws IAE for invalid use case combinations or
+                        // an unsupported resolution strategy. Screen renders blank;
+                        // the user can back out.
+                        Log.e("IdCamera", "Camera bind arg error: ${e.message}", e)
+                    } catch (e: IllegalStateException) {
+                        // bindToLifecycle throws ISE when the provider's lifecycle
+                        // is already bound or the camera was closed mid-bind.
+                        Log.e("IdCamera", "Camera bind state error: ${e.message}", e)
+                    } catch (e: SecurityException) {
+                        // Camera permission revoked between the permission check
+                        // and the actual bind.
+                        Log.e("IdCamera", "Camera bind permission error: ${e.message}", e)
+                    } catch (e: ExecutionException) {
+                        // cameraProviderFuture.get() wraps the real init failure
+                        // (e.g. camera hardware unavailable).
+                        Log.e("IdCamera", "Camera bind init error: ${e.cause?.message}", e)
                     }
                 }, ContextCompat.getMainExecutor(ctx))
 
@@ -598,8 +614,11 @@ private fun cropUsingPreviewView(
 
     return try {
         Bitmap.createBitmap(fullBitmap, cropLeft, cropTop, cropWidth, cropHeight)
-    } catch (e: Exception) {
-        Log.e("IdCamera", "Crop failed: ${e.message}", e)
+    } catch (e: IllegalArgumentException) {
+        // Bitmap.createBitmap throws IllegalArgumentException for zero/negative
+        // dimensions or out-of-bounds coordinates. Fall back to the centered
+        // ID-card-ratio crop, which always produces a valid bitmap.
+        Log.e("IdCamera", "Crop arg error: ${e.message}", e)
         cropToIdCardRatio(fullBitmap)
     }
 }

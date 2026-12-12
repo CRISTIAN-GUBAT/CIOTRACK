@@ -6,6 +6,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.SimpleDateFormat
@@ -75,7 +76,6 @@ class OCRProcessor {
         return merged
     }
 
-    @Suppress("TooGenericExceptionCaught")
     suspend fun processImage(bitmap: Bitmap, walletType: String): OCRResult =
         suspendCancellableCoroutine { continuation ->
             try {
@@ -94,6 +94,8 @@ class OCRProcessor {
                         Log.e(TAG, "OCR Failed: ${e.message}", e)
                         continuation.resumeWithException(e)
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "OCR Exception: ${e.message}", e)
                 continuation.resumeWithException(e)
@@ -306,6 +308,12 @@ class OCRProcessor {
             } catch (e: OutOfMemoryError) {
                 Log.e(TAG, "OOM on attempt ${attempt + 1}: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
+            } catch (e: CancellationException) {
+                // Cancellation must propagate — otherwise the retry loop
+                // keeps calling processImage/delay after the caller's scope
+                // is already gone, which leaks work and can crash on the
+                // next UI interaction.
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "OCR attempt ${attempt + 1} failed: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
@@ -372,18 +380,20 @@ class OCRProcessor {
         } catch (e: OutOfMemoryError) {
             Log.e(TAG, "OOM during preprocessing — returning resized image")
             return processed
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) {
+            // Bitmap preprocessing uses Bitmap.getPixels / createBitmap /
+            // setPixels, which throw IllegalArgumentException or
+            // IllegalStateException for bad inputs. Any other RuntimeException
+            // would be a bug — but we still return the unprocessed bitmap
+            // rather than crashing the whole OCR flow on a single bad frame.
             Log.e(TAG, "Error during preprocessing: ${e.message}")
             return processed
         }
     }
 
     private fun estimateBitmapMemoryMB(bitmap: Bitmap): Long {
-        return try {
-            bitmap.allocationByteCount / (1024L * 1024L)
-        } catch (e: Exception) {
-            0L
-        }
+        // allocationByteCount does not throw; the previous try/catch was dead code.
+        return bitmap.allocationByteCount / (1024L * 1024L)
     }
 
     private fun convertToGrayscaleFast(bitmap: Bitmap): Bitmap {
@@ -407,7 +417,12 @@ class OCRProcessor {
             grayscaleBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
 
             return grayscaleBitmap
-        } catch (e: Exception) {
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM in convertToGrayscaleFast")
+            return bitmap
+        } catch (e: RuntimeException) {
+            // getPixels/setPixels throw IllegalArgumentException for bad
+            // coordinates/sizes and IllegalStateException for recycled bitmaps.
             Log.e(TAG, "Error in convertToGrayscaleFast: ${e.message}")
             return bitmap
         }
@@ -450,7 +465,11 @@ class OCRProcessor {
             enhancedBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
             Log.d(TAG, "✅ Applied adaptive contrast (range=$range)")
             return enhancedBitmap
-        } catch (e: Exception) {
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM in enhanceContrastAdaptive")
+            return bitmap
+        } catch (e: RuntimeException) {
+            // Same reasoning as convertToGrayscaleFast.
             Log.e(TAG, "Error enhancing contrast: ${e.message}")
             return bitmap
         }
@@ -477,7 +496,9 @@ class OCRProcessor {
         } catch (e: OutOfMemoryError) {
             Log.e(TAG, "OOM during resize — returning original")
             bitmap
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) {
+            // createScaledBitmap throws IllegalArgumentException for
+            // non-positive dimensions or recycled bitmaps.
             Log.e(TAG, "Error during resize: ${e.message}")
             bitmap
         }
@@ -497,6 +518,8 @@ class OCRProcessor {
                         Log.e(TAG, "OCR Failed: ${e.message}")
                         continuation.resumeWithException(e)
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "OCR Exception: ${e.message}")
                 continuation.resumeWithException(e)
@@ -548,7 +571,9 @@ class OCRProcessor {
         try {
             recognizer.close()
             Log.d(TAG, "OCR recognizer closed successfully")
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) {
+            // TextRecognizer.close() throws IllegalStateException if called
+            // twice; nothing to do about it here.
             Log.e(TAG, "Error closing recognizer: ${e.message}")
         }
     }
