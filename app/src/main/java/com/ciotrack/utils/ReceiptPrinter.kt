@@ -68,16 +68,8 @@ class ReceiptPrinter(private val context: Context) {
         UNKNOWN
     }
 
-    // ============================================================
-    // SHARED PRECONDITIONS
-    // ============================================================
-
-    /**
-     * Returns a [PrinterConnectionException] if the printer is not ready to
-     * receive a print job, or `null` if all preconditions are met. Consolidates
-     * the identical guard clauses in [printReceipt] and [testPrint].
-     */
-    private fun checkPrinterReady(): PrinterConnectionException? {
+    // Returns a PrinterConnectionException if the printer is not ready, else null.
+    private fun getPrinterNotReadyError(): PrinterConnectionException? {
         if (!isBluetoothSupported()) {
             return PrinterConnectionException(
                 "Bluetooth is not supported on this device",
@@ -98,10 +90,6 @@ class ReceiptPrinter(private val context: Context) {
         }
         return null
     }
-
-    // ============================================================
-    // DEVICE PREFERENCES
-    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     fun saveLastDevice(address: String, name: String) {
@@ -142,10 +130,6 @@ class ReceiptPrinter(private val context: Context) {
     fun hasSavedPrinter(): Boolean {
         return !getLastDeviceAddress().isNullOrEmpty()
     }
-
-    // ============================================================
-    // BLUETOOTH STATE
-    // ============================================================
 
     fun isBluetoothSupported(): Boolean {
         return getBluetoothAdapter() != null
@@ -193,10 +177,6 @@ class ReceiptPrinter(private val context: Context) {
     fun canPrint(): Boolean {
         return isBluetoothSupported() && isBluetoothEnabled() && hasBluetoothPermission()
     }
-
-    // ============================================================
-    // PERMISSIONS
-    // ============================================================
 
     private fun hasBluetoothConnectPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -255,10 +235,6 @@ class ReceiptPrinter(private val context: Context) {
             emptyList()
         }
     }
-
-    // ============================================================
-    // CONNECTION
-    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     suspend fun connectToDevice(deviceAddress: String): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -447,10 +423,6 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    // ============================================================
-    // PRINT RECEIPT
-    // ============================================================
-
     @Suppress("TooGenericExceptionCaught")
     suspend fun printReceipt(
         transaction: TransactionResponse,
@@ -458,7 +430,7 @@ class ReceiptPrinter(private val context: Context) {
         signatureBitmap: Bitmap? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            checkPrinterReady()?.let { return@withContext Result.failure(it) }
+            getPrinterNotReadyError()?.let { return@withContext Result.failure(it) }
 
             val output = outputStream ?: return@withContext Result.failure(
                 PrinterConnectionException(
@@ -531,10 +503,6 @@ class ReceiptPrinter(private val context: Context) {
         delay(200)
     }
 
-    // ============================================================
-    // SECTION PRINTERS
-    // ============================================================
-
     @Suppress("TooGenericExceptionCaught")
     private fun printHeader(output: OutputStream, storeName: String) {
         try {
@@ -594,7 +562,7 @@ class ReceiptPrinter(private val context: Context) {
                 output.write("Phone: $shortPhone\n".toByteArray())
             }
 
-            val receiptDate = formatReceiptDate(transaction.date_time)
+            val receiptDate = parseTransactionDateForPrinting(transaction.date_time)
             if (receiptDate != null) {
                 output.write("Date: $receiptDate\n".toByteArray())
             }
@@ -602,7 +570,7 @@ class ReceiptPrinter(private val context: Context) {
             output.write("-".repeat(LINE_WIDTH).toByteArray())
             output.write(LINE_FEED)
 
-            writeAmountSection(output, transaction)
+            printAmountFeeDiscountRows(output, transaction)
 
             output.write("-".repeat(LINE_WIDTH).toByteArray())
             output.write(LINE_FEED)
@@ -619,8 +587,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    /** Formats the transaction date_time into "MMM dd, yyyy hh:mm a" (PH time). */
-    private fun formatReceiptDate(dateTimeStr: String?): String? {
+    private fun parseTransactionDateForPrinting(dateTimeStr: String?): String? {
         if (dateTimeStr.isNullOrEmpty() ||
             dateTimeStr == "No date available" ||
             dateTimeStr.startsWith("No date")) {
@@ -660,8 +627,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    /** Prints the amount/fee/discount rows. */
-    private fun writeAmountSection(output: OutputStream, transaction: TransactionResponse) {
+    private fun printAmountFeeDiscountRows(output: OutputStream, transaction: TransactionResponse) {
         output.write(ALIGN_LEFT)
         output.write("Amount: ".toByteArray())
         output.write(ALIGN_RIGHT)
@@ -779,10 +745,6 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    // ============================================================
-    // SIGNATURE
-    // ============================================================
-
     @Suppress("TooGenericExceptionCaught")
     private fun printSignatureSection(output: OutputStream, signatureBitmap: Bitmap) {
         try {
@@ -811,17 +773,17 @@ class ReceiptPrinter(private val context: Context) {
         try {
             Log.d(TAG, "Original signature bitmap: ${bitmap.width}x${bitmap.height}")
 
-            val finalBitmap = prepareSignatureBitmap(bitmap)
+            val finalBitmap = fitSignatureToPrinterWidth(bitmap)
             Log.d(TAG, "Final bitmap size: ${finalBitmap.width}x${finalBitmap.height}")
 
-            val bwBitmap = convertToBlackAndWhite(finalBitmap)
+            val bwBitmap = thresholdToMonochrome(finalBitmap)
             val widthBytes = (bwBitmap.width + 7) / 8
             val height = bwBitmap.height
 
             Log.d(TAG, "Raster image: $widthBytes bytes wide, $height rows")
 
-            writeRasterHeader(output, widthBytes, height)
-            writeRasterRows(output, bwBitmap, widthBytes, height)
+            sendRasterImageHeader(output, widthBytes, height)
+            sendRasterImageRows(output, bwBitmap, widthBytes, height)
 
             output.flush()
             Thread.sleep(100)
@@ -829,12 +791,11 @@ class ReceiptPrinter(private val context: Context) {
             Log.d(TAG, "Signature image printed: ${bwBitmap.width}x${bwBitmap.height}, ${widthBytes} bytes/row")
         } catch (e: Throwable) {
             Log.e(TAG, "Error printing signature image: ${e.message}", e)
-            writeSignatureFallback(output)
+            writeSignatureFailedText(output)
         }
     }
 
-    /** Scales [bitmap] to fit within 320×150 and pads width to a multiple of 8. */
-    private fun prepareSignatureBitmap(bitmap: Bitmap): Bitmap {
+    private fun fitSignatureToPrinterWidth(bitmap: Bitmap): Bitmap {
         val maxWidth = 320
         val maxHeight = 150
 
@@ -854,8 +815,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    /** Thresholds [bitmap] to pure black/white for thermal printing. */
-    private fun convertToBlackAndWhite(bitmap: Bitmap): Bitmap {
+    private fun thresholdToMonochrome(bitmap: Bitmap): Bitmap {
         val bwBitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bwBitmap)
         canvas.drawColor(Color.WHITE)
@@ -879,8 +839,7 @@ class ReceiptPrinter(private val context: Context) {
         return bwBitmap
     }
 
-    /** Writes the ESC/POS raster header (`GS v 0 0` + width/height bytes). */
-    private fun writeRasterHeader(output: OutputStream, widthBytes: Int, height: Int) {
+    private fun sendRasterImageHeader(output: OutputStream, widthBytes: Int, height: Int) {
         output.write(byteArrayOf(
             0x1D, 0x76, 0x30, 0x00,
             (widthBytes % 256).toByte(),
@@ -892,8 +851,7 @@ class ReceiptPrinter(private val context: Context) {
         Thread.sleep(30)
     }
 
-    /** Streams the black/white rows of [bwBitmap] to the printer. */
-    private fun writeRasterRows(output: OutputStream, bwBitmap: Bitmap, widthBytes: Int, height: Int) {
+    private fun sendRasterImageRows(output: OutputStream, bwBitmap: Bitmap, widthBytes: Int, height: Int) {
         for (y in 0 until height) {
             val row = ByteArray(widthBytes)
 
@@ -917,9 +875,8 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    /** Best-effort text fallback if the raster image can't be printed. */
     @Suppress("TooGenericExceptionCaught")
-    private fun writeSignatureFallback(output: OutputStream) {
+    private fun writeSignatureFailedText(output: OutputStream) {
         try {
             output.write(ALIGN_CENTER)
             output.write("✓ Customer Signed\n".toByteArray())
@@ -928,10 +885,6 @@ class ReceiptPrinter(private val context: Context) {
             Log.e(TAG, "Fallback signature text failed: ${e.message}")
         }
     }
-
-    // ============================================================
-    // DISCONNECT
-    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     fun disconnect() {
@@ -955,14 +908,10 @@ class ReceiptPrinter(private val context: Context) {
     fun isConnected(): Boolean = isConnected
     fun getConnectedDeviceAddress(): String? = connectedDeviceAddress
 
-    // ============================================================
-    // TEST PRINT
-    // ============================================================
-
     @Suppress("unused", "TooGenericExceptionCaught")
     suspend fun testPrint(): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            checkPrinterReady()?.let { return@withContext Result.failure(it) }
+            getPrinterNotReadyError()?.let { return@withContext Result.failure(it) }
 
             val output = outputStream ?: return@withContext Result.failure(
                 PrinterConnectionException(

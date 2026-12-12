@@ -47,7 +47,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 // ============================================================
-// BUNDLED STATE FOR SCREEN
+// BUNDLED STATE / CALLBACKS / CONFIG
 // ============================================================
 
 data class TransactionHistoryState(
@@ -80,6 +80,34 @@ data class TransactionHistoryOptions(
     val typeOptions: List<String>,
     val walletOptions: List<String>,
     val sortOptions: List<String>
+)
+
+/** Bundles the two pieces of filter state used by [TransactionFilterCard]. */
+private data class TransactionFilterValues(
+    val searchQuery: String,
+    val selectedTypes: Set<String>,
+    val selectedWallets: Set<String>,
+    val selectedSort: String,
+    val sortOptions: List<String>,
+    val activeFilters: Int
+)
+
+/** Bundles the six filter callbacks used by [TransactionFilterCard]. */
+private data class TransactionFilterActions(
+    val onSearchChange: (String) -> Unit,
+    val onTypesChanged: (Set<String>) -> Unit,
+    val onWalletsChanged: (Set<String>) -> Unit,
+    val onSortSelected: (String) -> Unit,
+    val onFilterClick: () -> Unit,
+    val onClearFilters: () -> Unit
+)
+
+/** Bundles the state + callbacks for [FilterDialogBody]. */
+private data class FilterDialogConfig(
+    val selectedTypes: Set<String>,
+    val selectedWallets: Set<String>,
+    val typeOptions: List<String>,
+    val walletOptions: List<String>
 )
 
 // ============================================================
@@ -149,76 +177,74 @@ class TransactionHistoryActivity : ComponentActivity() {
 
     @Composable
     private fun TransactionHistoryRootContent() {
-        val state = TransactionHistoryState(
-            transactions = filteredTransactions,
-            allTransactions = transactions,
-            isLoading = isLoading,
-            searchQuery = searchQuery,
-            selectedTypes = selectedTypes,
-            selectedWallets = selectedWallets,
-            selectedSort = selectedSort,
-            hasAccounts = hasAccounts,
-            selectedTab = selectedTab
-        )
-
-        val callbacks = TransactionHistoryCallbacks(
-            onSearchChange = {
-                searchQuery = it
-                applyFilters()
-            },
-            onTypesChanged = { types ->
-                selectedTypes = types
-                applyFilters()
-            },
-            onWalletsChanged = { wallets ->
-                selectedWallets = wallets
-                applyFilters()
-            },
-            onSortSelected = { sort ->
-                selectedSort = sort
-                applyFilters()
-            },
-            onRefresh = {
-                lifecycleScope.launch {
-                    if (isAuthenticated) loadTransactions()
-                }
-            },
-            onBackClick = { finish() },
-            onClearFilters = {
-                selectedTypes = emptySet()
-                selectedWallets = emptySet()
-                searchQuery = ""
-                selectedSort = "Newest"
-                applyFilters()
-            },
-            onManageAccounts = {
-                navigateTo(AccountManagementActivity::class.java)
-            },
-            onTransactionClick = { transaction ->
-                lifecycleScope.launch {
-                    navigateToTransactionDetail(transaction)
-                }
-            },
-            onFrequentCustomersClick = {
-                startActivity(
-                    Intent(this@TransactionHistoryActivity, FrequentCustomersActivity::class.java)
-                )
-            },
-            onTabSelected = { tab -> handleTabSelection(tab) }
-        )
-
-        val options = TransactionHistoryOptions(
-            typeOptions = typeOptions,
-            walletOptions = walletOptions,
-            sortOptions = sortOptions
-        )
-
         TransactionHistoryScreen(
-            state = state,
-            callbacks = callbacks,
-            options = options
+            state = buildState(),
+            callbacks = buildCallbacks(),
+            options = TransactionHistoryOptions(
+                typeOptions = typeOptions,
+                walletOptions = walletOptions,
+                sortOptions = sortOptions
+            )
         )
     }
+
+    private fun buildState() = TransactionHistoryState(
+        transactions = filteredTransactions,
+        allTransactions = transactions,
+        isLoading = isLoading,
+        searchQuery = searchQuery,
+        selectedTypes = selectedTypes,
+        selectedWallets = selectedWallets,
+        selectedSort = selectedSort,
+        hasAccounts = hasAccounts,
+        selectedTab = selectedTab
+    )
+
+    private fun buildCallbacks() = TransactionHistoryCallbacks(
+        onSearchChange = {
+            searchQuery = it
+            applyFilters()
+        },
+        onTypesChanged = { types ->
+            selectedTypes = types
+            applyFilters()
+        },
+        onWalletsChanged = { wallets ->
+            selectedWallets = wallets
+            applyFilters()
+        },
+        onSortSelected = { sort ->
+            selectedSort = sort
+            applyFilters()
+        },
+        onRefresh = {
+            lifecycleScope.launch {
+                if (isAuthenticated) loadTransactions()
+            }
+        },
+        onBackClick = { finish() },
+        onClearFilters = {
+            selectedTypes = emptySet()
+            selectedWallets = emptySet()
+            searchQuery = ""
+            selectedSort = "Newest"
+            applyFilters()
+        },
+        onManageAccounts = {
+            navigateTo(AccountManagementActivity::class.java)
+        },
+        onTransactionClick = { transaction ->
+            lifecycleScope.launch {
+                navigateToTransactionDetail(transaction)
+            }
+        },
+        onFrequentCustomersClick = {
+            startActivity(
+                Intent(this@TransactionHistoryActivity, FrequentCustomersActivity::class.java)
+            )
+        },
+        onTabSelected = { tab -> handleTabSelection(tab) }
+    )
 
     private fun handleTabSelection(tab: Int) {
         if (tab == selectedTab) return
@@ -408,7 +434,7 @@ class TransactionHistoryActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN — orchestrator only
+// MAIN SCREEN
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -442,18 +468,22 @@ fun TransactionHistoryScreen(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             TransactionFilterCard(
-                searchQuery = state.searchQuery,
-                onSearchChange = callbacks.onSearchChange,
-                selectedTypes = state.selectedTypes,
-                selectedWallets = state.selectedWallets,
-                onTypesChanged = callbacks.onTypesChanged,
-                onWalletsChanged = callbacks.onWalletsChanged,
-                selectedSort = state.selectedSort,
-                onSortSelected = callbacks.onSortSelected,
-                sortOptions = options.sortOptions,
-                activeFilters = activeFilters,
-                onFilterClick = { showFilterDialog = true },
-                onClearFilters = callbacks.onClearFilters
+                values = TransactionFilterValues(
+                    searchQuery = state.searchQuery,
+                    selectedTypes = state.selectedTypes,
+                    selectedWallets = state.selectedWallets,
+                    selectedSort = state.selectedSort,
+                    sortOptions = options.sortOptions,
+                    activeFilters = activeFilters
+                ),
+                actions = TransactionFilterActions(
+                    onSearchChange = callbacks.onSearchChange,
+                    onTypesChanged = callbacks.onTypesChanged,
+                    onWalletsChanged = callbacks.onWalletsChanged,
+                    onSortSelected = callbacks.onSortSelected,
+                    onFilterClick = { showFilterDialog = true },
+                    onClearFilters = callbacks.onClearFilters
+                )
             )
 
             if (!state.hasAccounts) {
@@ -476,10 +506,12 @@ fun TransactionHistoryScreen(
 
         if (showFilterDialog) {
             FilterChecklistDialog(
-                selectedTypes = state.selectedTypes,
-                selectedWallets = state.selectedWallets,
-                typeOptions = options.typeOptions,
-                walletOptions = options.walletOptions,
+                config = FilterDialogConfig(
+                    selectedTypes = state.selectedTypes,
+                    selectedWallets = state.selectedWallets,
+                    typeOptions = options.typeOptions,
+                    walletOptions = options.walletOptions
+                ),
                 onTypesChanged = callbacks.onTypesChanged,
                 onWalletsChanged = callbacks.onWalletsChanged,
                 onDismiss = { showFilterDialog = false },
@@ -579,18 +611,8 @@ private fun TransactionHistoryBottomNav(selectedTab: Int, onTabSelected: (Int) -
 
 @Composable
 private fun TransactionFilterCard(
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    selectedTypes: Set<String>,
-    selectedWallets: Set<String>,
-    onTypesChanged: (Set<String>) -> Unit,
-    onWalletsChanged: (Set<String>) -> Unit,
-    selectedSort: String,
-    onSortSelected: (String) -> Unit,
-    sortOptions: List<String>,
-    activeFilters: Int,
-    onFilterClick: () -> Unit,
-    onClearFilters: () -> Unit
+    values: TransactionFilterValues,
+    actions: TransactionFilterActions
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -608,8 +630,8 @@ private fun TransactionFilterCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
+                value = values.searchQuery,
+                onValueChange = actions.onSearchChange,
                 placeholder = { Text("Search by ref, name ", color = onSurfaceVariant) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = primaryColor) },
                 modifier = Modifier.fillMaxWidth(),
@@ -621,26 +643,26 @@ private fun TransactionFilterCard(
                 )
             )
 
-            FilterButton(activeFilters = activeFilters, onClick = onFilterClick)
+            FilterButton(activeFilters = values.activeFilters, onClick = actions.onFilterClick)
 
-            if (selectedTypes.isNotEmpty() || selectedWallets.isNotEmpty()) {
+            if (values.selectedTypes.isNotEmpty() || values.selectedWallets.isNotEmpty()) {
                 SelectedFilterChips(
-                    selectedTypes = selectedTypes,
-                    selectedWallets = selectedWallets,
-                    onTypesChanged = onTypesChanged,
-                    onWalletsChanged = onWalletsChanged
+                    selectedTypes = values.selectedTypes,
+                    selectedWallets = values.selectedWallets,
+                    onTypesChanged = actions.onTypesChanged,
+                    onWalletsChanged = actions.onWalletsChanged
                 )
             }
 
             SortChips(
-                selectedSort = selectedSort,
-                sortOptions = sortOptions,
-                onSortSelected = onSortSelected
+                selectedSort = values.selectedSort,
+                sortOptions = values.sortOptions,
+                onSortSelected = actions.onSortSelected
             )
 
-            if (activeFilters > 0 || searchQuery.isNotEmpty()) {
+            if (values.activeFilters > 0 || values.searchQuery.isNotEmpty()) {
                 TextButton(
-                    onClick = onClearFilters,
+                    onClick = actions.onClearFilters,
                     modifier = Modifier.align(Alignment.End)
                 ) {
                     Text(
@@ -904,10 +926,7 @@ private fun TransactionList(
 
 @Composable
 private fun FilterChecklistDialog(
-    selectedTypes: Set<String>,
-    selectedWallets: Set<String>,
-    typeOptions: List<String>,
-    walletOptions: List<String>,
+    config: FilterDialogConfig,
     onTypesChanged: (Set<String>) -> Unit,
     onWalletsChanged: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
@@ -918,7 +937,13 @@ private fun FilterChecklistDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
         title = { FilterDialogHeader(onClearAll) },
-        text = { FilterDialogBody(selectedTypes, selectedWallets, typeOptions, walletOptions, onTypesChanged, onWalletsChanged) },
+        text = {
+            FilterDialogBody(
+                config = config,
+                onTypesChanged = onTypesChanged,
+                onWalletsChanged = onWalletsChanged
+            )
+        },
         confirmButton = {
             Button(
                 onClick = onDismiss,
@@ -969,10 +994,7 @@ private fun FilterDialogHeader(onClearAll: () -> Unit) {
 
 @Composable
 private fun FilterDialogBody(
-    selectedTypes: Set<String>,
-    selectedWallets: Set<String>,
-    typeOptions: List<String>,
-    walletOptions: List<String>,
+    config: FilterDialogConfig,
     onTypesChanged: (Set<String>) -> Unit,
     onWalletsChanged: (Set<String>) -> Unit
 ) {
@@ -985,13 +1007,13 @@ private fun FilterDialogBody(
     ) {
         FilterSectionHeader("Transaction Type")
 
-        typeOptions.forEach { type ->
+        config.typeOptions.forEach { type ->
             FilterCheckboxRow(
                 label = type,
-                isChecked = selectedTypes.contains(type),
+                isChecked = config.selectedTypes.contains(type),
                 onCheckedChange = { checked ->
                     onTypesChanged(
-                        if (checked) selectedTypes + type else selectedTypes - type
+                        if (checked) config.selectedTypes + type else config.selectedTypes - type
                     )
                 }
             )
@@ -1003,13 +1025,13 @@ private fun FilterDialogBody(
 
         FilterSectionHeader("Wallet Provider")
 
-        walletOptions.forEach { wallet ->
+        config.walletOptions.forEach { wallet ->
             FilterCheckboxRow(
                 label = wallet,
-                isChecked = selectedWallets.contains(wallet),
+                isChecked = config.selectedWallets.contains(wallet),
                 onCheckedChange = { checked ->
                     onWalletsChanged(
-                        if (checked) selectedWallets + wallet else selectedWallets - wallet
+                        if (checked) config.selectedWallets + wallet else config.selectedWallets - wallet
                     )
                 }
             )
@@ -1057,7 +1079,7 @@ private fun FilterCheckboxRow(label: String, isChecked: Boolean, onCheckedChange
 }
 
 // ============================================================
-// TRANSACTION CARD — split into header/date/footer
+// TRANSACTION CARD
 // ============================================================
 
 @Composable
