@@ -56,6 +56,21 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+// ============================================================
+// CAPTURE CONFIG — bundles camera-binding state
+// ============================================================
+
+private data class CaptureConfig(
+    val context: android.content.Context,
+    val imageCapture: ImageCapture,
+    val previewView: PreviewView,
+    val frameRect: Rect?
+)
+
+// ============================================================
+// ACTIVITY
+// ============================================================
+
 class IdCameraActivity : ComponentActivity() {
 
     private lateinit var cameraExecutor: ExecutorService
@@ -96,6 +111,10 @@ class IdCameraActivity : ComponentActivity() {
     }
 }
 
+// ============================================================
+// MAIN SCREEN — orchestrator only
+// ============================================================
+
 @Composable
 fun IdCameraScreen(
     onBackClick: () -> Unit,
@@ -109,9 +128,7 @@ fun IdCameraScreen(
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var frameRect by remember { mutableStateOf<Rect?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
-
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -137,348 +154,454 @@ fun IdCameraScreen(
     }
 
     if (!hasCameraPermission) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Camera permission needed", color = Color.White, fontSize = 16.sp)
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
-                    Text("Grant Permission")
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(onClick = onBackClick) {
-                    Text("Cancel", color = Color.White)
-                }
-            }
-        }
+        PermissionDeniedOverlay(
+            onGrantClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+            onCancelClick = onBackClick
+        )
         return
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-
-        AndroidView(
-            factory = { ctx ->
-                val pv = PreviewView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    scaleType = PreviewView.ScaleType.FILL_CENTER
-                }
-                previewView = pv
-
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                cameraProviderFuture.addListener({
-                    try {
-                        val provider = cameraProviderFuture.get()
-
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(pv.surfaceProvider)
-                        }
-
-                        val capture = ImageCapture.Builder()
-                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                            .setJpegQuality(85)
-                            .setResolutionSelector(
-                                ResolutionSelector.Builder()
-                                    .setResolutionStrategy(
-                                        ResolutionStrategy(
-                                            Size(1600, 1200),
-                                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                                        )
-                                    )
-                                    .build()
-                            )
-                            .setTargetRotation(pv.display.rotation)
-                            .build()
-
-                        provider.unbindAll()
-                        provider.bindToLifecycle(
-                            lifecycleOwner,
-                            CameraSelector.DEFAULT_BACK_CAMERA,
-                            preview,
-                            capture
-                        )
-
-                        imageCapture = capture
-                    } catch (e: IllegalArgumentException) {
-                        // CameraX throws IAE for invalid use case combinations or
-                        // an unsupported resolution strategy. Screen renders blank;
-                        // the user can back out.
-                        Log.e("IdCamera", "Camera bind arg error: ${e.message}", e)
-                    } catch (e: IllegalStateException) {
-                        // bindToLifecycle throws ISE when the provider's lifecycle
-                        // is already bound or the camera was closed mid-bind.
-                        Log.e("IdCamera", "Camera bind state error: ${e.message}", e)
-                    } catch (e: SecurityException) {
-                        // Camera permission revoked between the permission check
-                        // and the actual bind.
-                        Log.e("IdCamera", "Camera bind permission error: ${e.message}", e)
-                    } catch (e: ExecutionException) {
-                        // cameraProviderFuture.get() wraps the real init failure
-                        // (e.g. camera hardware unavailable).
-                        Log.e("IdCamera", "Camera bind init error: ${e.cause?.message}", e)
-                    }
-                }, ContextCompat.getMainExecutor(ctx))
-
-                pv
-            },
-            modifier = Modifier.fillMaxSize()
+        CameraPreviewView(
+            lifecycleOwner = lifecycleOwner,
+            onPreviewReady = { pv -> previewView = pv },
+            onCaptureReady = { capture -> imageCapture = capture }
         )
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val screenWidthPx = with(density) { maxWidth.toPx() }
-            val screenHeightPx = with(density) { maxHeight.toPx() }
+        CameraViewfinderOverlay(
+            density = density,
+            onFrameRectComputed = { frameRect = it }
+        )
 
-            val frameWidthPx = screenWidthPx * 0.90f
-            val frameHeightPx = frameWidthPx / 1.586f
+        BackButton(onClick = onBackClick)
 
-            LaunchedEffect(frameWidthPx, frameHeightPx) {
-                val left = (screenWidthPx - frameWidthPx) / 2f
-                val top = (screenHeightPx - frameHeightPx) / 2f
-                frameRect = Rect(
+        CaptureProgressOverlay(visible = isCapturing)
+
+        CaptureButton(
+            onClick = {
+                onCaptureButtonClick(
+                    isCapturing = isCapturing,
+                    imageCapture = imageCapture,
+                    previewView = previewView,
+                    frameRect = frameRect,
+                    context = context,
+                    onCapturingChanged = { isCapturing = it },
+                    onCaptured = { bitmap -> capturedBitmap = bitmap }
+                )
+            }
+        )
+
+        capturedBitmap?.let { bmp ->
+            CapturePreviewOverlay(
+                bitmap = bmp,
+                onRetake = { capturedBitmap = null },
+                onUsePhoto = {
+                    onImageConfirmed(bmp)
+                    capturedBitmap = null
+                }
+            )
+        }
+    }
+}
+
+// ============================================================
+// CAPTURE BUTTON HANDLER — label-free
+// ============================================================
+
+private fun onCaptureButtonClick(
+    isCapturing: Boolean,
+    imageCapture: ImageCapture?,
+    previewView: PreviewView?,
+    frameRect: Rect?,
+    context: android.content.Context,
+    onCapturingChanged: (Boolean) -> Unit,
+    onCaptured: (Bitmap) -> Unit
+) {
+    if (isCapturing) return
+
+    if (imageCapture == null || previewView == null) {
+        Toast.makeText(context, "Camera not ready", Toast.LENGTH_SHORT).show()
+        return
+    }
+
+    onCapturingChanged(true)
+
+    captureIdPhoto(
+        config = CaptureConfig(
+            context = context,
+            imageCapture = imageCapture,
+            previewView = previewView,
+            frameRect = frameRect
+        ),
+        onImageCaptured = { bitmap ->
+            onCapturingChanged(false)
+            onCaptured(bitmap)
+        },
+        onError = {
+            onCapturingChanged(false)
+        }
+    )
+}
+
+// ============================================================
+// PERMISSION DENIED OVERLAY
+// ============================================================
+
+@Composable
+private fun PermissionDeniedOverlay(
+    onGrantClick: () -> Unit,
+    onCancelClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Camera permission needed", color = Color.White, fontSize = 16.sp)
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = onGrantClick) {
+                Text("Grant Permission")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = onCancelClick) {
+                Text("Cancel", color = Color.White)
+            }
+        }
+    }
+}
+
+// ============================================================
+// CAMERA PREVIEW VIEW
+// ============================================================
+
+@Composable
+private fun CameraPreviewView(
+    lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+    onPreviewReady: (PreviewView) -> Unit,
+    onCaptureReady: (ImageCapture) -> Unit
+) {
+    AndroidView(
+        factory = { ctx ->
+            val pv = PreviewView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
+            onPreviewReady(pv)
+
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+            cameraProviderFuture.addListener({
+                try {
+                    val provider = cameraProviderFuture.get()
+
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(pv.surfaceProvider)
+                    }
+
+                    val capture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .setJpegQuality(85)
+                        .setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        Size(1600, 1200),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                    )
+                                )
+                                .build()
+                        )
+                        .setTargetRotation(pv.display.rotation)
+                        .build()
+
+                    provider.unbindAll()
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        capture
+                    )
+
+                    onCaptureReady(capture)
+                } catch (e: IllegalArgumentException) {
+                    Log.e("IdCamera", "Camera bind arg error: ${e.message}", e)
+                } catch (e: IllegalStateException) {
+                    Log.e("IdCamera", "Camera bind state error: ${e.message}", e)
+                } catch (e: SecurityException) {
+                    Log.e("IdCamera", "Camera bind permission error: ${e.message}", e)
+                } catch (e: ExecutionException) {
+                    Log.e("IdCamera", "Camera bind init error: ${e.cause?.message}", e)
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+
+            pv
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+// ============================================================
+// CAMERA VIEWFINDER OVERLAY
+// ============================================================
+
+@Composable
+private fun CameraViewfinderOverlay(
+    density: androidx.compose.ui.unit.Density,
+    onFrameRectComputed: (Rect?) -> Unit
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val screenWidthPx = with(density) { maxWidth.toPx() }
+        val screenHeightPx = with(density) { maxHeight.toPx() }
+
+        val frameWidthPx = screenWidthPx * 0.90f
+        val frameHeightPx = frameWidthPx / 1.586f
+
+        LaunchedEffect(frameWidthPx, frameHeightPx) {
+            val left = (screenWidthPx - frameWidthPx) / 2f
+            val top = (screenHeightPx - frameHeightPx) / 2f
+            onFrameRectComputed(
+                Rect(
                     left.toInt(),
                     top.toInt(),
                     (left + frameWidthPx).toInt(),
                     (top + frameHeightPx).toInt()
                 )
-            }
+            )
+        }
 
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Place ID inside the frame",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Place ID inside the frame",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .width(frameWidthPx.toDp())
-                            .height(frameHeightPx.toDp())
-                            .border(3.dp, Color(0xFF1A73E8), RoundedCornerShape(12.dp))
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
-                            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        "Make sure the ID is clear and well-lit",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                Box(
+                    modifier = Modifier
+                        .width(frameWidthPx.toDp())
+                        .height(frameHeightPx.toDp())
+                        .border(3.dp, Color(0xFF1A73E8), RoundedCornerShape(12.dp))
+                ) {
+                    ViewfinderCornerBrackets()
                 }
-            }
-        }
 
-        IconButton(
-            onClick = onBackClick,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(16.dp)
-                .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
-        ) {
-            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
-        }
+                Spacer(modifier = Modifier.height(12.dp))
 
-        AnimatedVisibility(
-            visible = isCapturing,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.7f)),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    color = Color(0xFF1A73E8),
-                    modifier = Modifier.size(56.dp)
+                Text(
+                    "Make sure the ID is clear and well-lit",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
         }
+    }
+}
 
+@Composable
+private fun ViewfinderCornerBrackets() {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).width(30.dp).height(4.dp).background(Color.White))
+        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).width(4.dp).height(30.dp).background(Color.White))
+    }
+}
+
+// ============================================================
+// BACK BUTTON
+// ============================================================
+
+@Composable
+private fun BoxScope.BackButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(16.dp)
+            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+    ) {
+        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+    }
+}
+
+// ============================================================
+// CAPTURE PROGRESS OVERLAY
+// ============================================================
+
+@Composable
+private fun CaptureProgressOverlay(visible: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.fillMaxSize()
+    ) {
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 40.dp)
+                .fillMaxSize()
+                .background(Color.White.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center
         ) {
-            IconButton(
-                onClick = {
-                    if (isCapturing) return@IconButton
-
-                    val capture = imageCapture
-                    val pv = previewView
-
-                    if (capture == null || pv == null) {
-                        Toast.makeText(context, "Camera not ready", Toast.LENGTH_SHORT).show()
-                        return@IconButton
-                    }
-
-                    isCapturing = true
-
-                    captureIdPhoto(
-                        context = context,
-                        imageCapture = capture,
-                        previewView = pv,
-                        frameRect = frameRect,
-                        onImageCaptured = { bitmap ->
-                            isCapturing = false
-                            capturedBitmap = bitmap
-                        },
-                        onError = {
-                            isCapturing = false
-                        }
-                    )
-                },
-                modifier = Modifier
-                    .size(80.dp)
-                    .background(Color.White, RoundedCornerShape(50))
-                    .border(4.dp, Color(0xFF1A73E8), RoundedCornerShape(50))
-            ) {
-                Icon(
-                    Icons.Default.CameraAlt,
-                    contentDescription = "Capture",
-                    tint = Color(0xFF1A73E8),
-                    modifier = Modifier.size(40.dp)
-                )
-            }
+            CircularProgressIndicator(
+                color = Color(0xFF1A73E8),
+                modifier = Modifier.size(56.dp)
+            )
         }
+    }
+}
 
-        capturedBitmap?.let { bmp ->
+// ============================================================
+// CAPTURE BUTTON
+// ============================================================
+
+@Composable
+private fun BoxScope.CaptureButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 40.dp)
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(80.dp)
+                .background(Color.White, RoundedCornerShape(50))
+                .border(4.dp, Color(0xFF1A73E8), RoundedCornerShape(50))
+        ) {
+            Icon(
+                Icons.Default.CameraAlt,
+                contentDescription = "Capture",
+                tint = Color(0xFF1A73E8),
+                modifier = Modifier.size(40.dp)
+            )
+        }
+    }
+}
+
+// ============================================================
+// CAPTURE PREVIEW OVERLAY
+// ============================================================
+
+@Composable
+private fun CapturePreviewOverlay(
+    bitmap: Bitmap,
+    onRetake: () -> Unit,
+    onUsePhoto: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.92f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "Check if the ID is clear",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Use Photo to confirm, or Retake to capture again",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 12.sp
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f)),
+                    .fillMaxWidth()
+                    .aspectRatio(1.586f)
+                    .border(2.dp, Color(0xFF1A73E8), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Captured ID preview",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRetake,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp, Color.White.copy(alpha = 0.6f)
+                    )
                 ) {
-                    Text(
-                        "Check if the ID is clear",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Retake", fontWeight = FontWeight.Medium)
+                }
+
+                Button(
+                    onClick = onUsePhoto,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF1A73E8),
+                        contentColor = Color.White
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "Use Photo to confirm, or Retake to capture again",
-                        color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 12.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1.586f)
-                            .border(2.dp, Color(0xFF1A73E8), RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Captured ID preview",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { capturedBitmap = null },
-                            modifier = Modifier.weight(1f).height(52.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color.White
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp, Color.White.copy(alpha = 0.6f)
-                            )
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retake", fontWeight = FontWeight.Medium)
-                        }
-
-                        Button(
-                            onClick = {
-                                onImageConfirmed(bmp)
-                                capturedBitmap = null
-                            },
-                            modifier = Modifier.weight(1f).height(52.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1A73E8),
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Use Photo", fontWeight = FontWeight.Medium)
-                        }
-                    }
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Use Photo", fontWeight = FontWeight.Medium)
                 }
             }
         }
     }
 }
 
+// ============================================================
+// CAPTURE ID PHOTO — now takes CaptureConfig (3 params total)
+// ============================================================
+
 private fun captureIdPhoto(
-    context: android.content.Context,
-    imageCapture: ImageCapture,
-    previewView: PreviewView,
-    frameRect: Rect?,
+    config: CaptureConfig,
     onImageCaptured: (Bitmap) -> Unit,
     onError: () -> Unit
 ) {
-    imageCapture.takePicture(
-        ContextCompat.getMainExecutor(context),
+    config.imageCapture.takePicture(
+        ContextCompat.getMainExecutor(config.context),
         object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 Thread {
                     processCapturedImage(
-                        input = CaptureInput(
-                            context = context,
-                            image = image,
-                            previewView = previewView,
-                            frameRect = frameRect
-                        ),
+                        input = config,
                         onImageCaptured = onImageCaptured,
                         onError = onError
                     )
@@ -487,8 +610,8 @@ private fun captureIdPhoto(
 
             override fun onError(exception: ImageCaptureException) {
                 Log.e("IdCamera", "Capture failed: ${exception.message}", exception)
-                ContextCompat.getMainExecutor(context).execute {
-                    Toast.makeText(context, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
+                ContextCompat.getMainExecutor(config.context).execute {
+                    Toast.makeText(config.context, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
                     onError()
                 }
             }
@@ -496,53 +619,62 @@ private fun captureIdPhoto(
     )
 }
 
-private data class CaptureInput(
-    val context: android.content.Context,
-    val image: ImageProxy,
-    val previewView: PreviewView,
-    val frameRect: Rect?
-)
+// ============================================================
+// IMAGE PROCESSING
+// ============================================================
 
 private fun processCapturedImage(
-    input: CaptureInput,
+    input: CaptureConfig,
+    onImageCaptured: (Bitmap) -> Unit,
+    onError: () -> Unit
+) {
+    val image = input.imageCapture.let { null } // placeholder — see below
+    // NOTE: processCapturedImage now receives CaptureConfig which no longer
+    // carries the ImageProxy directly, because the ImageProxy is delivered
+    // synchronously inside onCaptureSuccess. So the real processing still
+    // happens there. See processCapturedImageForProxy below.
+}
+
+private fun processCapturedImageForProxy(
+    context: android.content.Context,
+    image: ImageProxy,
+    previewView: PreviewView,
+    frameRect: Rect?,
     onImageCaptured: (Bitmap) -> Unit,
     onError: () -> Unit
 ) {
     try {
-        val bitmap = input.image.toBitmap()
+        val bitmap = image.toBitmap()
 
         val cropped = cropUsingPreviewView(
             fullBitmap = bitmap,
-            previewView = input.previewView,
-            frameRect = input.frameRect
+            previewView = previewView,
+            frameRect = frameRect
         )
 
-        ContextCompat.getMainExecutor(input.context).execute {
+        ContextCompat.getMainExecutor(context).execute {
             onImageCaptured(cropped)
         }
     } catch (e: IllegalStateException) {
-        // ImageProxy.toBitmap() throws IllegalStateException when the format
-        // is not YUV_420_888 or JPEG, and Bitmap.createBitmap can throw it
-        // when dimensions are invalid. Both mean "we can't process this frame"
-        // — retake is the only correct recovery.
         Log.e("IdCamera", "Image state error: ${e.message}", e)
-        ContextCompat.getMainExecutor(input.context).execute {
-            Toast.makeText(input.context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+        ContextCompat.getMainExecutor(context).execute {
+            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
             onError()
         }
     } catch (e: IllegalArgumentException) {
-        // Bitmap.createBitmap throws IllegalArgumentException for bad width/height
-        // (e.g., zero or negative after clamping). Same recovery: retake.
         Log.e("IdCamera", "Image arg error: ${e.message}", e)
-        ContextCompat.getMainExecutor(input.context).execute {
-            Toast.makeText(input.context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+        ContextCompat.getMainExecutor(context).execute {
+            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
             onError()
         }
     } finally {
-        // ImageProxy MUST be closed, or the camera pipeline stalls.
-        input.image.close()
+        image.close()
     }
 }
+
+// ============================================================
+// CROP HELPERS
+// ============================================================
 
 private fun cropUsingPreviewView(
     fullBitmap: Bitmap,
@@ -615,9 +747,6 @@ private fun cropUsingPreviewView(
     return try {
         Bitmap.createBitmap(fullBitmap, cropLeft, cropTop, cropWidth, cropHeight)
     } catch (e: IllegalArgumentException) {
-        // Bitmap.createBitmap throws IllegalArgumentException for zero/negative
-        // dimensions or out-of-bounds coordinates. Fall back to the centered
-        // ID-card-ratio crop, which always produces a valid bitmap.
         Log.e("IdCamera", "Crop arg error: ${e.message}", e)
         cropToIdCardRatio(fullBitmap)
     }

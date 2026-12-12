@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.models.IncomeSummary
+import com.ciotrack.data.models.TransactionResponse
 import com.ciotrack.data.models.User
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.account.AccountManagementActivity
@@ -43,6 +44,170 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
 
+// ============================================================
+// BUNDLED STATE / CALLBACKS
+// ============================================================
+
+data class DashboardState(
+    val storeName: String,
+    val userName: String,
+    val userRole: String,
+    val currentDate: String,
+    val currentTime: String,
+    val incomeSummary: IncomeSummary,
+    val isLoading: Boolean,
+    val errorMessage: String?,
+    val hasAccounts: Boolean,
+    val isNewUser: Boolean,
+    val selectedTab: Int
+)
+
+data class DashboardCallbacks(
+    val onTabSelected: (Int) -> Unit,
+    val onCaptureClick: () -> Unit,
+    val onHistoryClick: () -> Unit,
+    val onReportsClick: () -> Unit,
+    val onAccountsClick: () -> Unit,
+    val onProfileClick: () -> Unit,
+    val onFeeSetupClick: () -> Unit,
+    val onRetry: () -> Unit
+)
+
+// ============================================================
+// INCOME SUMMARY CALCULATOR
+// ============================================================
+
+private object IncomeSummaryCalculator {
+
+    fun calculate(transactions: List<TransactionResponse>): IncomeSummary {
+        if (transactions.isEmpty()) return IncomeSummary()
+
+        val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
+        val utcTimeZone = TimeZone.getTimeZone("UTC")
+        val nowPH = Calendar.getInstance(phTimeZone).time
+
+        val todayStart = startOfToday(phTimeZone, nowPH)
+        val weekStart = startOfThisWeek(phTimeZone, nowPH)
+        val monthStart = startOfThisMonth(phTimeZone, nowPH)
+        val yearStart = startOfThisYear(phTimeZone, nowPH)
+
+        var totalCashInAmount = 0.0
+        var totalCashOutAmount = 0.0
+        var totalServiceFeesAll = 0.0
+        var totalTransactionsCount = 0
+        var totalCashInCount = 0
+        var totalCashOutCount = 0
+
+        var dailyServiceFees = 0.0
+        var weeklyServiceFees = 0.0
+        var monthlyServiceFees = 0.0
+        var yearlyServiceFees = 0.0
+
+        val utcDateFormats = buildUtcDateFormats(utcTimeZone)
+
+        for (tx in transactions) {
+            val utcDate = parseFirstMatchingDate(tx.created_at, utcDateFormats) ?: continue
+            val txMillis = utcDate.time
+
+            when (tx.transaction_type) {
+                "cash-in" -> {
+                    totalCashInAmount += tx.amount
+                    totalCashInCount++
+                }
+                "cash-out" -> {
+                    totalCashOutAmount += tx.amount
+                    totalCashOutCount++
+                }
+            }
+            totalTransactionsCount++
+            totalServiceFeesAll += tx.service_fee
+
+            if (txMillis >= todayStart.time) dailyServiceFees += tx.service_fee
+            if (txMillis >= weekStart.time) weeklyServiceFees += tx.service_fee
+            if (txMillis >= monthStart.time) monthlyServiceFees += tx.service_fee
+            if (txMillis >= yearStart.time) yearlyServiceFees += tx.service_fee
+        }
+
+        return IncomeSummary(
+            dailyIncome = dailyServiceFees,
+            weeklyIncome = weeklyServiceFees,
+            monthlyIncome = monthlyServiceFees,
+            yearlyIncome = yearlyServiceFees,
+            totalTransactions = totalTransactionsCount,
+            cashInCount = totalCashInCount,
+            cashOutCount = totalCashOutCount,
+            totalAmount = totalCashInAmount + totalCashOutAmount,
+            cashInAmount = totalCashInAmount,
+            cashOutAmount = totalCashOutAmount,
+            serviceFeesTotal = totalServiceFeesAll
+        )
+    }
+
+    private fun startOfToday(zone: TimeZone, now: Date): Date =
+        Calendar.getInstance(zone).apply {
+            time = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.time
+
+    private fun startOfThisWeek(zone: TimeZone, now: Date): Date =
+        Calendar.getInstance(zone).apply {
+            time = now
+            firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.time
+
+    private fun startOfThisMonth(zone: TimeZone, now: Date): Date =
+        Calendar.getInstance(zone).apply {
+            time = now
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.time
+
+    private fun startOfThisYear(zone: TimeZone, now: Date): Date =
+        Calendar.getInstance(zone).apply {
+            time = now
+            set(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.time
+
+    private fun buildUtcDateFormats(utcTimeZone: TimeZone): List<SimpleDateFormat> = listOf(
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = utcTimeZone },
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = utcTimeZone },
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = utcTimeZone },
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = utcTimeZone },
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
+    )
+
+    private fun parseFirstMatchingDate(raw: String?, formats: List<SimpleDateFormat>): Date? {
+        if (raw.isNullOrBlank()) return null
+        for (format in formats) {
+            try {
+                return format.parse(raw)
+            } catch (_: java.text.ParseException) {
+                // try next format
+            }
+        }
+        return null
+    }
+}
+
+// ============================================================
+// ACTIVITY
+// ============================================================
+
 class DashboardActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -55,9 +220,7 @@ class DashboardActivity : ComponentActivity() {
     private var currentTime by mutableStateOf("")
     private var errorMessage by mutableStateOf<String?>(null)
     private var hasAccounts by mutableStateOf(false)
-
     private var isNewUser by mutableStateOf(true)
-
     private var selectedTab by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +236,11 @@ class DashboardActivity : ComponentActivity() {
             }
         })
 
+        startInitialAuthAndLoad()
+        setContent { CIOTRACKTheme { DashboardRootContent() } }
+    }
+
+    private fun startInitialAuthAndLoad() {
         lifecycleScope.launch {
             var user = repository.getCurrentUser()
             var attempts = 0
@@ -87,73 +255,52 @@ class DashboardActivity : ComponentActivity() {
                 loadDashboardData()
             } else {
                 errorMessage = "Session expired. Please login again."
-                Toast.makeText(
-                    this@DashboardActivity,
-                    errorMessage,
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this@DashboardActivity, errorMessage, Toast.LENGTH_LONG).show()
                 startActivity(Intent(this@DashboardActivity, LoginActivity::class.java))
                 finish()
             }
         }
+    }
 
-        setContent {
-            CIOTRACKTheme {
-                DashboardScreen(
-                    storeName = storeName,
-                    userName = userName,
-                    userRole = userRole,
-                    currentDate = currentDate,
-                    currentTime = currentTime,
-                    incomeSummary = incomeSummary,
-                    isLoading = isLoading,
-                    errorMessage = errorMessage,
-                    hasAccounts = hasAccounts,
-                    isNewUser = isNewUser,
-                    selectedTab = selectedTab,
-                    onTabSelected = { selectedTab = it },
-                    onCaptureClick = {
-                        val i = Intent(this, CaptureActivity::class.java)
-                        i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        startActivity(i)
-                        @Suppress("DEPRECATION")
-                        overridePendingTransition(0, 0)
-                    },
-                    onHistoryClick = {
-                        val i = Intent(this, TransactionHistoryActivity::class.java)
-                        i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        startActivity(i)
-                        @Suppress("DEPRECATION")
-                        overridePendingTransition(0, 0)
-                    },
-                    onReportsClick = {
-                        startActivity(Intent(this, ReportActivity::class.java))
-                    },
-                    onAccountsClick = {
-                        val i = Intent(this, AccountManagementActivity::class.java)
-                        i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        startActivity(i)
-                        @Suppress("DEPRECATION")
-                        overridePendingTransition(0, 0)
-                    },
-                    onProfileClick = {
-                        val i = Intent(this, ProfileActivity::class.java)
-                        i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        startActivity(i)
-                        @Suppress("DEPRECATION")
-                        overridePendingTransition(0, 0)
-                    },
-                    onFeeSetupClick = {
-                        startActivity(Intent(this, FeeSetupActivity::class.java))
-                    },
-                    onRetry = {
-                        lifecycleScope.launch {
-                            loadDashboardData()
-                        }
-                    }
-                )
-            }
-        }
+    @Composable
+    private fun DashboardRootContent() {
+        DashboardScreen(
+            state = buildState(),
+            callbacks = buildCallbacks()
+        )
+    }
+
+    private fun buildState() = DashboardState(
+        storeName = storeName,
+        userName = userName,
+        userRole = userRole,
+        currentDate = currentDate,
+        currentTime = currentTime,
+        incomeSummary = incomeSummary,
+        isLoading = isLoading,
+        errorMessage = errorMessage,
+        hasAccounts = hasAccounts,
+        isNewUser = isNewUser,
+        selectedTab = selectedTab
+    )
+
+    private fun buildCallbacks() = DashboardCallbacks(
+        onTabSelected = { selectedTab = it },
+        onCaptureClick = { navigateToReorderToFront(CaptureActivity::class.java) },
+        onHistoryClick = { navigateToReorderToFront(TransactionHistoryActivity::class.java) },
+        onReportsClick = { startActivity(Intent(this, ReportActivity::class.java)) },
+        onAccountsClick = { navigateToReorderToFront(AccountManagementActivity::class.java) },
+        onProfileClick = { navigateToReorderToFront(ProfileActivity::class.java) },
+        onFeeSetupClick = { startActivity(Intent(this, FeeSetupActivity::class.java)) },
+        onRetry = { lifecycleScope.launch { loadDashboardData() } }
+    )
+
+    private fun navigateToReorderToFront(activityClass: Class<*>) {
+        val intent = Intent(this, activityClass)
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        startActivity(intent)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     private suspend fun loadUserData(user: User) {
@@ -181,41 +328,35 @@ class DashboardActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         selectedTab = 0
-
-        lifecycleScope.launch {
-            val user = repository.getCurrentUser()
-            if (user != null) {
-                val role = repository.getUserRoleFromDatabase(user.id)
-
-                if (role == "admin") {
-                    startActivity(Intent(this@DashboardActivity, AdminDashboardActivity::class.java))
-                    finish()
-                    return@launch
-                }
-
-                loadUserDataOnly(user)
-                loadAccountsOnly()
-                loadDashboardData()
-            }
-        }
+        lifecycleScope.launch { handleOnResume() }
         updateCurrentDateTime()
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun loadAccountsOnly() {
-        try {
-            val accountsResult = repository.getEWalletAccounts()
-            if (accountsResult.isSuccess) {
-                val accounts = accountsResult.getOrNull()
-                hasAccounts = !accounts.isNullOrEmpty()
+    private suspend fun handleOnResume() {
+        val user = repository.getCurrentUser() ?: return
 
-                if (hasAccounts && errorMessage != null) {
-                    errorMessage = null
-                }
-            } else {
-                hasAccounts = false
+        val role = repository.getUserRoleFromDatabase(user.id)
+        if (role == "admin") {
+            startActivity(Intent(this@DashboardActivity, AdminDashboardActivity::class.java))
+            finish()
+            return
+        }
+
+        loadUserDataOnly(user)
+        loadAccountsOnly()
+        loadDashboardData()
+    }
+
+    private suspend fun loadAccountsOnly() {
+        val accountsResult = repository.getEWalletAccounts()
+        if (accountsResult.isSuccess) {
+            val accounts = accountsResult.getOrNull()
+            hasAccounts = !accounts.isNullOrEmpty()
+
+            if (hasAccounts && errorMessage != null) {
+                errorMessage = null
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+        } else {
             hasAccounts = false
         }
     }
@@ -229,7 +370,6 @@ class DashboardActivity : ComponentActivity() {
         currentTime = timeFormat.format(now)
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadDashboardData() {
         isLoading = true
         errorMessage = null
@@ -237,173 +377,41 @@ class DashboardActivity : ComponentActivity() {
         try {
             val accountsResult = repository.getEWalletAccounts()
 
-            if (accountsResult.isSuccess) {
-                val accounts = accountsResult.getOrNull()
-
-                if (accounts.isNullOrEmpty()) {
-                    hasAccounts = false
-                    incomeSummary = IncomeSummary()
-                    isLoading = false
-                    return
-                }
-
-                hasAccounts = true
-            } else {
+            if (!accountsResult.isSuccess) {
                 hasAccounts = false
                 incomeSummary = IncomeSummary()
-                isLoading = false
                 return
             }
 
+            val accounts = accountsResult.getOrNull()
+            if (accounts.isNullOrEmpty()) {
+                hasAccounts = false
+                incomeSummary = IncomeSummary()
+                return
+            }
+
+            hasAccounts = true
+
             val rawTransactions = repository.getTransactions()
-
-            if (rawTransactions.isSuccess) {
-                val transactions = rawTransactions.getOrNull() ?: emptyList()
-
-                if (transactions.isEmpty()) {
-                    incomeSummary = IncomeSummary()
-                    isLoading = false
-                    return
-                }
-
-                val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
-                val utcTimeZone = TimeZone.getTimeZone("UTC")
-
-                val nowPH = Calendar.getInstance(phTimeZone).time
-
-                val todayStart = Calendar.getInstance(phTimeZone).apply {
-                    time = nowPH
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.time
-
-                val weekStart = Calendar.getInstance(phTimeZone).apply {
-                    time = nowPH
-                    firstDayOfWeek = Calendar.MONDAY
-                    set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.time
-
-                val monthStart = Calendar.getInstance(phTimeZone).apply {
-                    time = nowPH
-                    set(Calendar.DAY_OF_MONTH, 1)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.time
-
-                val yearStart = Calendar.getInstance(phTimeZone).apply {
-                    time = nowPH
-                    set(Calendar.DAY_OF_YEAR, 1)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.time
-
-                var totalCashInAmount = 0.0
-                var totalCashOutAmount = 0.0
-                var totalServiceFeesAll = 0.0
-                var totalTransactionsCount = 0
-                var totalCashInCount = 0
-                var totalCashOutCount = 0
-
-                var dailyServiceFees = 0.0
-                var weeklyServiceFees = 0.0
-                var monthlyServiceFees = 0.0
-                var yearlyServiceFees = 0.0
-
-                val utcDateFormats = listOf(
-                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                        timeZone = utcTimeZone
-                    },
-                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                        timeZone = utcTimeZone
-                    },
-                    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
-                        timeZone = utcTimeZone
-                    },
-                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                        timeZone = utcTimeZone
-                    },
-                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
-                )
-
-                for (tx in transactions) {
-                    val amount = tx.amount
-                    val serviceFee = tx.service_fee
-                    val transactionType = tx.transaction_type
-                    val createdAt = tx.created_at
-
-                    var utcDate: Date? = null
-                    for (format in utcDateFormats) {
-                        try {
-                            utcDate = format.parse(createdAt)
-                            if (utcDate != null) break
-                        } catch (_: RuntimeException) {} // ✅ Changed to RuntimeException
-                    }
-
-                    if (utcDate == null) continue
-
-                    val txMillis = utcDate.time
-
-                    if (transactionType == "cash-in") {
-                        totalCashInAmount += amount
-                        totalCashInCount++
-                    } else if (transactionType == "cash-out") {
-                        totalCashOutAmount += amount
-                        totalCashOutCount++
-                    }
-                    totalTransactionsCount++
-                    totalServiceFeesAll += serviceFee
-
-                    if (txMillis >= todayStart.time) dailyServiceFees += serviceFee
-                    if (txMillis >= weekStart.time) weeklyServiceFees += serviceFee
-                    if (txMillis >= monthStart.time) monthlyServiceFees += serviceFee
-                    if (txMillis >= yearStart.time) yearlyServiceFees += serviceFee
-                }
-
-                val totalAmount = totalCashInAmount + totalCashOutAmount
-
-                incomeSummary = IncomeSummary(
-                    dailyIncome = dailyServiceFees,
-                    weeklyIncome = weeklyServiceFees,
-                    monthlyIncome = monthlyServiceFees,
-                    yearlyIncome = yearlyServiceFees,
-                    totalTransactions = totalTransactionsCount,
-                    cashInCount = totalCashInCount,
-                    cashOutCount = totalCashOutCount,
-                    totalAmount = totalAmount,
-                    cashInAmount = totalCashInAmount,
-                    cashOutAmount = totalCashOutAmount,
-                    serviceFeesTotal = totalServiceFeesAll
-                )
-
-                errorMessage = null
-            } else {
+            if (!rawTransactions.isSuccess) {
                 val error = rawTransactions.exceptionOrNull()
                 errorMessage = error?.message ?: "Failed to load data"
                 incomeSummary = IncomeSummary()
+                return
             }
 
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-            errorMessage = e.message ?: "Unknown error"
-            incomeSummary = IncomeSummary()
-            Toast.makeText(
-                this,
-                "Error loading dashboard: ${e.message}",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
+            val transactions = rawTransactions.getOrNull() ?: emptyList()
+            incomeSummary = if (transactions.isEmpty()) {
+                IncomeSummary()
+            } else {
+                IncomeSummaryCalculator.calculate(transactions)
+            }
 
-        isLoading = false
-        updateCurrentDateTime()
+            errorMessage = null
+        } finally {
+            isLoading = false
+            updateCurrentDateTime()
+        }
     }
 
     override fun finish() {
@@ -413,40 +421,60 @@ class DashboardActivity : ComponentActivity() {
     }
 }
 
+// ============================================================
+// MAIN SCREEN — orchestrator only
+// ============================================================
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
-    storeName: String,
-    userName: String,
-    userRole: String,
-    currentDate: String,
-    currentTime: String,
-    incomeSummary: IncomeSummary,
-    isLoading: Boolean,
-    errorMessage: String?,
-    hasAccounts: Boolean,
-    isNewUser: Boolean,
-    selectedTab: Int,
-    onTabSelected: (Int) -> Unit,
-    onCaptureClick: () -> Unit,
-    onHistoryClick: () -> Unit,
-    onReportsClick: () -> Unit,
-    onAccountsClick: () -> Unit,
-    onProfileClick: () -> Unit,
-    onFeeSetupClick: () -> Unit,
-    onRetry: () -> Unit
+    state: DashboardState,
+    callbacks: DashboardCallbacks
 ) {
-    val currencyFormat = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH"))
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            DashboardTopBar(
+                storeName = state.storeName,
+                currentTime = state.currentTime
+            )
+        },
+        bottomBar = {
+            DashboardBottomNav(
+                selectedTab = state.selectedTab,
+                callbacks = callbacks
+            )
+        }
+    ) { paddingValues ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            when {
+                state.isLoading -> DashboardLoadingState()
+                state.errorMessage != null && state.hasAccounts ->
+                    DashboardErrorState(state.errorMessage, callbacks.onRetry)
+                else -> DashboardContent(state = state, callbacks = callbacks)
+            }
+        }
+    }
+}
 
-    var currentTimeState by remember { mutableStateOf(currentTime) }
+// ============================================================
+// TOP BAR
+// ============================================================
 
-    val backgroundColor = MaterialTheme.colorScheme.background
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DashboardTopBar(storeName: String, currentTime: String) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
-    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+
+    var currentTimeState by remember { mutableStateOf(currentTime) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -457,507 +485,526 @@ fun DashboardScreen(
         }
     }
 
-    Scaffold(
-        containerColor = backgroundColor,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 8.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        AdaptiveLogo(
-                            contentDescription = "CIOTRACK",
-                            modifier = Modifier
-                                .height(28.dp)
-                                .widthIn(max = 140.dp)
-                        )
-
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            Text(
-                                storeName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = onSurfaceVariant
-                            )
-                            Text(
-                                currentTimeState,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = primaryColor,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 0.dp),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = surfaceColor,
-                    scrolledContainerColor = surfaceColor,
-                    titleContentColor = onSurfaceColor
-                )
-            )
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = surfaceColor
+    TopAppBar(
+        title = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                NavigationBarItem(
-                    icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
-                    label = { Text("Dashboard") },
-                    selected = selectedTab == 0,
-                    onClick = { onTabSelected(0) }
-                )
-
-                NavigationBarItem(
-                    icon = { Icon(Icons.Default.Add, contentDescription = "Capture") },
-                    label = { Text("Capture") },
-                    selected = false,
-                    onClick = { onCaptureClick() }
-                )
-
-                NavigationBarItem(
-                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "History") },
-                    label = { Text("History") },
-                    selected = false,
-                    onClick = { onHistoryClick() }
-                )
-
-                NavigationBarItem(
-                    icon = { Icon(Icons.Default.AccountBox, contentDescription = "Accounts") },
-                    label = { Text("Accounts") },
-                    selected = false,
-                    onClick = { onAccountsClick() }
-                )
-
-                NavigationBarItem(
-                    icon = {
-                        Icon(
-                            Icons.Default.Person,
-                            contentDescription = "Profile"
-                        )
-                    },
-                    label = { Text("Profile") },
-                    selected = false,
-                    onClick = { onProfileClick() }
-                )
-            }
-        }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .background(backgroundColor)
-        ) {
-            if (isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = primaryColor)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Loading dashboard...", color = onSurfaceVariant)
-                    }
-                }
-            } else if (errorMessage != null && hasAccounts) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(32.dp)
-                    ) {
-                        Text(
-                            "Error Loading Data",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = onSurfaceColor
-                        )
-                        Text(
-                            errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = onRetry,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = primaryColor,
-                                contentColor = onPrimaryColor
-                            )
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Retry")
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
+                AdaptiveLogo(
+                    contentDescription = "CIOTRACK",
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .height(28.dp)
+                        .widthIn(max = 140.dp)
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.padding(end = 4.dp)
                 ) {
-                    item {
-                        Column {
-                            Text(
-                                if (isNewUser) "Welcome, $userName!" else "Welcome back, $userName!",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = onSurfaceColor
-                            )
-                            Text(
-                                currentDate,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = onSurfaceVariant
-                            )
-
-                            if (!hasAccounts) {
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                                    ),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    "💳",
-                                                    style = MaterialTheme.typography.titleLarge
-                                                )
-                                            }
-                                        }
-                                        Column(
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                "No E-Wallet Accounts",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                            Text(
-                                                "Add an account to start tracking transactions",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                        }
-                                        Button(
-                                            onClick = onAccountsClick,
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = primaryColor,
-                                                contentColor = onPrimaryColor
-                                            ),
-                                            modifier = Modifier
-                                                .height(40.dp)
-                                                .width(120.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Add,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                "Add Account",
-                                                fontWeight = FontWeight.Bold,
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            StatCard(
-                                title = "Today",
-                                amount = currencyFormat.format(incomeSummary.dailyIncome),
-                                color = Color(0xFF42A5F5),
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatCard(
-                                title = "This Week",
-                                amount = currencyFormat.format(incomeSummary.weeklyIncome),
-                                color = Color(0xFF1E88E5),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            StatCard(
-                                title = "This Month",
-                                amount = currencyFormat.format(incomeSummary.monthlyIncome),
-                                color = Color(0xFF1976D2),
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatCard(
-                                title = "This Year",
-                                amount = currencyFormat.format(incomeSummary.yearlyIncome),
-                                color = Color(0xFF0D47A1),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = surfaceColor),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp)
-                            ) {
-                                Text(
-                                    "TRANSACTION SUMMARY",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onSurfaceColor
-                                )
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = primaryColor.copy(alpha = 0.15f)
-                                    )
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = currencyFormat.format(incomeSummary.totalAmount),
-                                            fontSize = 24.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = primaryColor
-                                        )
-                                        Text(
-                                            text = "Total Amount",
-                                            fontSize = 14.sp,
-                                            color = onSurfaceVariant,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Card(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = Color(0xFF28A745).copy(alpha = 0.15f)
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Text(
-                                                text = currencyFormat.format(incomeSummary.cashInAmount),
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF28A745)
-                                            )
-                                            Text(
-                                                text = "Cash In",
-                                                fontSize = 12.sp,
-                                                color = onSurfaceVariant,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-
-                                    Card(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = Color(0xFFDC3545).copy(alpha = 0.15f)
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Text(
-                                                text = currencyFormat.format(incomeSummary.cashOutAmount),
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFDC3545)
-                                            )
-                                            Text(
-                                                text = "Cash Out",
-                                                fontSize = 12.sp,
-                                                color = onSurfaceVariant,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Card(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = Color(0xFFFFC107).copy(alpha = 0.15f)
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Text(
-                                                text = currencyFormat.format(incomeSummary.serviceFeesTotal),
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFFF8F00)
-                                            )
-                                            Text(
-                                                text = "Service Fees",
-                                                fontSize = 12.sp,
-                                                color = onSurfaceVariant,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-
-                                    Card(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = surfaceVariantColor
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Text(
-                                                text = incomeSummary.totalTransactions.toString(),
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = onSurfaceColor
-                                            )
-                                            Text(
-                                                text = "Transactions",
-                                                fontSize = 12.sp,
-                                                color = onSurfaceVariant,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = surfaceColor),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp)
-                            ) {
-                                Text(
-                                    "Quick Actions",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onSurfaceColor
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    QuickActionButton(
-                                        label = "Reports",
-                                        onClick = onReportsClick,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    QuickActionButton(
-                                        label = "Fees",
-                                        onClick = onFeeSetupClick,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
+                    Text(
+                        storeName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onSurfaceVariant
+                    )
+                    Text(
+                        currentTimeState,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = primaryColor,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
+            }
+        },
+        modifier = Modifier.padding(horizontal = 0.dp),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = surfaceColor,
+            scrolledContainerColor = surfaceColor,
+            titleContentColor = onSurfaceColor
+        )
+    )
+}
+
+// ============================================================
+// BOTTOM NAV
+// ============================================================
+
+@Composable
+private fun DashboardBottomNav(selectedTab: Int, callbacks: DashboardCallbacks) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
+            label = { Text("Dashboard") },
+            selected = selectedTab == 0,
+            onClick = { callbacks.onTabSelected(0) }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Add, contentDescription = "Capture") },
+            label = { Text("Capture") },
+            selected = false,
+            onClick = callbacks.onCaptureClick
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "History") },
+            label = { Text("History") },
+            selected = false,
+            onClick = callbacks.onHistoryClick
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.AccountBox, contentDescription = "Accounts") },
+            label = { Text("Accounts") },
+            selected = false,
+            onClick = callbacks.onAccountsClick
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
+            label = { Text("Profile") },
+            selected = false,
+            onClick = callbacks.onProfileClick
+        )
+    }
+}
+
+// ============================================================
+// LOADING / ERROR STATES
+// ============================================================
+
+@Composable
+private fun DashboardLoadingState() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("Loading dashboard...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DashboardErrorState(errorMessage: String, onRetry: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Text(
+                "Error Loading Data",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                errorMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Button(
+                onClick = onRetry,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Retry")
             }
         }
     }
 }
+
+// ============================================================
+// MAIN CONTENT
+// ============================================================
+
+@Composable
+private fun DashboardContent(state: DashboardState, callbacks: DashboardCallbacks) {
+    val currencyFormat = remember {
+        NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH"))
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            DashboardHeader(
+                userName = state.userName,
+                currentDate = state.currentDate,
+                isNewUser = state.isNewUser,
+                hasAccounts = state.hasAccounts,
+                onAccountsClick = callbacks.onAccountsClick
+            )
+        }
+
+        item { DashboardWeeklyStats(incomeSummary = state.incomeSummary, currencyFormat = currencyFormat) }
+
+        item { DashboardMonthlyStats(incomeSummary = state.incomeSummary, currencyFormat = currencyFormat) }
+
+        item { DashboardTransactionSummary(incomeSummary = state.incomeSummary, currencyFormat = currencyFormat) }
+
+        item {
+            DashboardQuickActions(
+                onReportsClick = callbacks.onReportsClick,
+                onFeeSetupClick = callbacks.onFeeSetupClick
+            )
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+// ============================================================
+// HEADER + NO-ACCOUNTS BANNER
+// ============================================================
+
+@Composable
+private fun DashboardHeader(
+    userName: String,
+    currentDate: String,
+    isNewUser: Boolean,
+    hasAccounts: Boolean,
+    onAccountsClick: () -> Unit
+) {
+    Column {
+        Text(
+            if (isNewUser) "Welcome, $userName!" else "Welcome back, $userName!",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            currentDate,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (!hasAccounts) {
+            Spacer(modifier = Modifier.height(16.dp))
+            NoAccountsPromptCard(onAccountsClick = onAccountsClick)
+        }
+    }
+}
+
+@Composable
+private fun NoAccountsPromptCard(onAccountsClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("💳", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "No E-Wallet Accounts",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                Text(
+                    "Add an account to start tracking transactions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+            Button(
+                onClick = onAccountsClick,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.height(40.dp).width(120.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    "Add Account",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+
+// ============================================================
+// STAT ROWS
+// ============================================================
+
+@Composable
+private fun DashboardWeeklyStats(incomeSummary: IncomeSummary, currencyFormat: NumberFormat) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        StatCard(
+            title = "Today",
+            amount = currencyFormat.format(incomeSummary.dailyIncome),
+            color = Color(0xFF42A5F5),
+            modifier = Modifier.weight(1f)
+        )
+        StatCard(
+            title = "This Week",
+            amount = currencyFormat.format(incomeSummary.weeklyIncome),
+            color = Color(0xFF1E88E5),
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun DashboardMonthlyStats(incomeSummary: IncomeSummary, currencyFormat: NumberFormat) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        StatCard(
+            title = "This Month",
+            amount = currencyFormat.format(incomeSummary.monthlyIncome),
+            color = Color(0xFF1976D2),
+            modifier = Modifier.weight(1f)
+        )
+        StatCard(
+            title = "This Year",
+            amount = currencyFormat.format(incomeSummary.yearlyIncome),
+            color = Color(0xFF0D47A1),
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+// ============================================================
+// TRANSACTION SUMMARY CARD
+// ============================================================
+
+@Composable
+private fun DashboardTransactionSummary(
+    incomeSummary: IncomeSummary,
+    currencyFormat: NumberFormat
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                "TRANSACTION SUMMARY",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            TotalAmountTile(
+                totalAmount = incomeSummary.totalAmount,
+                currencyFormat = currencyFormat
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CashInTile(incomeSummary.cashInAmount, currencyFormat)
+                CashOutTile(incomeSummary.cashOutAmount, currencyFormat)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ServiceFeesTile(incomeSummary.serviceFeesTotal, currencyFormat)
+                TotalTransactionsTile(incomeSummary.totalTransactions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TotalAmountTile(totalAmount: Double, currencyFormat: NumberFormat) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        colors = CardDefaults.cardColors(containerColor = primaryColor.copy(alpha = 0.15f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = currencyFormat.format(totalAmount),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = primaryColor
+            )
+            Text(
+                text = "Total Amount",
+                fontSize = 14.sp,
+                color = onSurfaceVariant,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun CashInTile(amount: Double, currencyFormat: NumberFormat) {
+    SummaryTile(
+        amount = currencyFormat.format(amount),
+        label = "Cash In",
+        containerColor = Color(0xFF28A745).copy(alpha = 0.15f),
+        textColor = Color(0xFF28A745),
+        amountFontSize = 20
+    )
+}
+
+@Composable
+private fun CashOutTile(amount: Double, currencyFormat: NumberFormat) {
+    SummaryTile(
+        amount = currencyFormat.format(amount),
+        label = "Cash Out",
+        containerColor = Color(0xFFDC3545).copy(alpha = 0.15f),
+        textColor = Color(0xFFDC3545),
+        amountFontSize = 20
+    )
+}
+
+@Composable
+private fun ServiceFeesTile(amount: Double, currencyFormat: NumberFormat) {
+    SummaryTile(
+        amount = currencyFormat.format(amount),
+        label = "Service Fees",
+        containerColor = Color(0xFFFFC107).copy(alpha = 0.15f),
+        textColor = Color(0xFFFF8F00),
+        amountFontSize = 20
+    )
+}
+
+@Composable
+private fun TotalTransactionsTile(count: Int) {
+    SummaryTile(
+        amount = count.toString(),
+        label = "Transactions",
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        textColor = MaterialTheme.colorScheme.onSurface,
+        amountFontSize = 20
+    )
+}
+
+@Composable
+private fun SummaryTile(
+    amount: String,
+    label: String,
+    containerColor: Color,
+    textColor: Color,
+    amountFontSize: Int
+) {
+    Card(
+        modifier = Modifier.weight(1f),
+        shape = RoundedCornerShape(8.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = amount,
+                fontSize = amountFontSize.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+// ============================================================
+// QUICK ACTIONS
+// ============================================================
+
+@Composable
+private fun DashboardQuickActions(
+    onReportsClick: () -> Unit,
+    onFeeSetupClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                "Quick Actions",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                QuickActionButton(
+                    label = "Reports",
+                    onClick = onReportsClick,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickActionButton(
+                    label = "Fees",
+                    onClick = onFeeSetupClick,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+// ============================================================
+// SHARED COMPOSABLES
+// ============================================================
 
 @Composable
 fun StatCard(
@@ -972,11 +1019,7 @@ fun StatCard(
         colors = CardDefaults.cardColors(containerColor = color),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.bodySmall,

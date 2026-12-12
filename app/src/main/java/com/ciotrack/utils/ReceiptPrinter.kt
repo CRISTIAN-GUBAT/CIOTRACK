@@ -68,7 +68,10 @@ class ReceiptPrinter(private val context: Context) {
         UNKNOWN
     }
 
-    // Returns a PrinterConnectionException if the printer is not ready, else null.
+    // ============================================================
+    // SHARED PRECONDITIONS
+    // ============================================================
+
     private fun getPrinterNotReadyError(): PrinterConnectionException? {
         if (!isBluetoothSupported()) {
             return PrinterConnectionException(
@@ -90,6 +93,10 @@ class ReceiptPrinter(private val context: Context) {
         }
         return null
     }
+
+    // ============================================================
+    // DEVICE PREFERENCES
+    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     fun saveLastDevice(address: String, name: String) {
@@ -130,6 +137,10 @@ class ReceiptPrinter(private val context: Context) {
     fun hasSavedPrinter(): Boolean {
         return !getLastDeviceAddress().isNullOrEmpty()
     }
+
+    // ============================================================
+    // BLUETOOTH STATE
+    // ============================================================
 
     fun isBluetoothSupported(): Boolean {
         return getBluetoothAdapter() != null
@@ -177,6 +188,10 @@ class ReceiptPrinter(private val context: Context) {
     fun canPrint(): Boolean {
         return isBluetoothSupported() && isBluetoothEnabled() && hasBluetoothPermission()
     }
+
+    // ============================================================
+    // PERMISSIONS
+    // ============================================================
 
     private fun hasBluetoothConnectPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -236,13 +251,20 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    // ============================================================
+    // CONNECTION
+    // ============================================================
+
+    suspend fun connectToDevice(deviceAddress: String): Result<Boolean> =
+        withContext(Dispatchers.IO) { connectToDeviceInternal(deviceAddress) }
+
     @Suppress("TooGenericExceptionCaught")
-    suspend fun connectToDevice(deviceAddress: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
+    private suspend fun connectToDeviceInternal(deviceAddress: String): Result<Boolean> {
+        return try {
             disconnect()
 
             if (!hasBluetoothPermission()) {
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Bluetooth permission not granted",
                         PrinterErrorReason.PERMISSION_DENIED
@@ -252,7 +274,7 @@ class ReceiptPrinter(private val context: Context) {
 
             val bluetoothAdapter = getBluetoothAdapter()
             if (bluetoothAdapter == null) {
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Bluetooth is not supported on this device",
                         PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
@@ -261,7 +283,7 @@ class ReceiptPrinter(private val context: Context) {
             }
 
             if (!bluetoothAdapter.isEnabled) {
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Bluetooth is OFF. Please turn on Bluetooth.",
                         PrinterErrorReason.BLUETOOTH_OFF
@@ -277,7 +299,7 @@ class ReceiptPrinter(private val context: Context) {
 
             if (!isPaired) {
                 Log.w(TAG, "Device $deviceAddress is no longer in paired list")
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Printer not found. Please make sure the printer is turned ON and paired.",
                         PrinterErrorReason.DEVICE_NOT_PAIRED
@@ -288,7 +310,7 @@ class ReceiptPrinter(private val context: Context) {
             val device = try {
                 bluetoothAdapter.getRemoteDevice(deviceAddress)
             } catch (e: Throwable) {
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Invalid device address: ${e.message}",
                         PrinterErrorReason.UNKNOWN
@@ -304,7 +326,7 @@ class ReceiptPrinter(private val context: Context) {
                     UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
                 )
             } catch (e: Throwable) {
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Failed to create socket: ${e.message}",
                         PrinterErrorReason.UNKNOWN
@@ -326,7 +348,7 @@ class ReceiptPrinter(private val context: Context) {
 
                 Log.e(TAG, "Connection failed: ${e.message}")
 
-                return@withContext Result.failure(
+                return Result.failure(
                     PrinterConnectionException(
                         "Cannot connect to printer. Please make sure the printer is turned ON, in range, and not connected to another device.",
                         PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE
@@ -375,17 +397,20 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    suspend fun connectToLastDevice(): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun connectToLastDevice(): Result<Boolean> =
+        withContext(Dispatchers.IO) { connectToLastDeviceInternal() }
+
+    private suspend fun connectToLastDeviceInternal(): Result<Boolean> {
         val lastAddress = getLastDeviceAddress()
         if (lastAddress.isNullOrEmpty()) {
-            return@withContext Result.failure(
+            return Result.failure(
                 PrinterConnectionException(
                     "No saved printer found. Please select a printer first.",
                     PrinterErrorReason.DEVICE_NOT_PAIRED
                 )
             )
         }
-        connectToDevice(lastAddress)
+        return connectToDeviceInternal(lastAddress)
     }
 
     @Suppress("MissingPermission", "TooGenericExceptionCaught")
@@ -423,16 +448,28 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ============================================================
+    // PRINT RECEIPT
+    // ============================================================
+
     suspend fun printReceipt(
         transaction: TransactionResponse,
         storeName: String,
         signatureBitmap: Bitmap? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            getPrinterNotReadyError()?.let { return@withContext Result.failure(it) }
+        printReceiptInternal(transaction, storeName, signatureBitmap)
+    }
 
-            val output = outputStream ?: return@withContext Result.failure(
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun printReceiptInternal(
+        transaction: TransactionResponse,
+        storeName: String,
+        signatureBitmap: Bitmap?
+    ): Result<Boolean> {
+        return try {
+            getPrinterNotReadyError()?.let { return Result.failure(it) }
+
+            val output = outputStream ?: return Result.failure(
                 PrinterConnectionException(
                     "Output stream is null",
                     PrinterErrorReason.CONNECTION_FAILED
@@ -502,6 +539,10 @@ class ReceiptPrinter(private val context: Context) {
         output.flush()
         delay(200)
     }
+
+    // ============================================================
+    // SECTION PRINTERS
+    // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
     private fun printHeader(output: OutputStream, storeName: String) {
@@ -745,6 +786,10 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    // ============================================================
+    // SIGNATURE
+    // ============================================================
+
     @Suppress("TooGenericExceptionCaught")
     private fun printSignatureSection(output: OutputStream, signatureBitmap: Bitmap) {
         try {
@@ -886,6 +931,10 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    // ============================================================
+    // DISCONNECT
+    // ============================================================
+
     @Suppress("TooGenericExceptionCaught")
     fun disconnect() {
         try {
@@ -908,12 +957,20 @@ class ReceiptPrinter(private val context: Context) {
     fun isConnected(): Boolean = isConnected
     fun getConnectedDeviceAddress(): String? = connectedDeviceAddress
 
-    @Suppress("unused", "TooGenericExceptionCaught")
-    suspend fun testPrint(): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            getPrinterNotReadyError()?.let { return@withContext Result.failure(it) }
+    // ============================================================
+    // TEST PRINT
+    // ============================================================
 
-            val output = outputStream ?: return@withContext Result.failure(
+    @Suppress("unused")
+    suspend fun testPrint(): Result<Boolean> =
+        withContext(Dispatchers.IO) { testPrintInternal() }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun testPrintInternal(): Result<Boolean> {
+        return try {
+            getPrinterNotReadyError()?.let { return Result.failure(it) }
+
+            val output = outputStream ?: return Result.failure(
                 PrinterConnectionException(
                     "Output stream is null",
                     PrinterErrorReason.CONNECTION_FAILED
