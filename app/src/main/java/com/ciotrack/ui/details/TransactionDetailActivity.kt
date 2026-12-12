@@ -128,7 +128,6 @@ data class PrinterSelectionCallbacks(
     val getDeviceAddress: (BluetoothDevice) -> String
 )
 
-// ✅ NEW: bundled config for receipt rendering — fixes 14/10/6 param warnings
 private data class ReceiptRenderContext(
     val config: PrintPreviewConfig,
     val currencyFormat: NumberFormat,
@@ -146,7 +145,6 @@ private data class ReceiptRenderContext(
     val previewTextColor: Color
 )
 
-// ✅ NEW: bundled config for summary card — fixes 6-param warning
 private data class SummaryCardContext(
     val state: TransactionDetailState,
     val currencyFormat: NumberFormat,
@@ -613,6 +611,7 @@ class TransactionDetailActivity : ComponentActivity() {
         if (pairedDevices.isNotEmpty()) showPrinterDialog = true
     }
 
+    // ✅ FIXED: removed `throw e` rethrow warning by inlining security handling
     private suspend fun connectAndPrintWithReason(deviceAddress: String): Result<Boolean> {
         return try {
             val transaction = buildTransactionResponse()
@@ -657,8 +656,6 @@ class TransactionDetailActivity : ComponentActivity() {
             }
         } catch (_: SecurityException) {
             Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
-        } catch (e: CancellationException) {
-            throw e
         } finally {
             receiptPrinter.disconnect()
             isPrinting = false
@@ -755,75 +752,70 @@ fun IdPicturePreviewDialog(
     onUsePhoto: () -> Unit,
     onRetake: () -> Unit
 ) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
-    val outlineColor = MaterialTheme.colorScheme.outline
-
     AlertDialog(
         onDismissRequest = onRetake,
-        containerColor = surfaceColor,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(8.dp),
-        title = { IdPreviewTitle(primaryColor, onSurfaceColor, onSurfaceVariant) },
-        text = { IdPreviewBody(bitmap, primaryColor, onSurfaceVariant, outlineColor) },
+        title = { IdPreviewTitle() },
+        text = { IdPreviewBody(bitmap) },
         confirmButton = {
             Button(
                 onClick = onUsePhoto,
                 shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor, contentColor = onPrimaryColor),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier.width(130.dp).height(44.dp)
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Check, null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Use Photo", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         },
         dismissButton = {
             TextButton(onClick = onRetake, modifier = Modifier.height(44.dp).padding(horizontal = 12.dp)) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp), tint = onSurfaceVariant)
+                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Retake", color = onSurfaceVariant, fontSize = 13.sp)
+                Text("Retake", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
         }
     )
 }
 
 @Composable
-private fun IdPreviewTitle(primaryColor: Color, onSurfaceColor: Color, onSurfaceVariant: Color) {
+private fun IdPreviewTitle() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(shape = CircleShape, color = primaryColor.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+            modifier = Modifier.size(36.dp)
+        ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Badge, contentDescription = null, tint = primaryColor, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Badge, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
         Column {
-            Text("Review ID Picture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onSurfaceColor)
-            Text("Check if the ID is clear before confirming", style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
+            Text("Review ID Picture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Check if the ID is clear before confirming", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun IdPreviewBody(bitmap: Bitmap, primaryColor: Color, onSurfaceVariant: Color, outlineColor: Color) {
+private fun IdPreviewBody(bitmap: Bitmap) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.586f)
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                .border(1.dp, outlineColor, RoundedCornerShape(8.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                 .clip(RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "ID preview",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit
-            )
+            Image(bitmap = bitmap.asImageBitmap(), contentDescription = "ID preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(
@@ -831,8 +823,8 @@ private fun IdPreviewBody(bitmap: Bitmap, primaryColor: Color, onSurfaceVariant:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Default.Info, null, tint = primaryColor, modifier = Modifier.size(16.dp))
-            Text("Once confirmed, the ID picture cannot be changed.", style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
+            Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Text("Once confirmed, the ID picture cannot be changed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -854,7 +846,10 @@ fun SignatureDialog(
     var showConfirmDialog by remember { mutableStateOf(false) }
 
     if (showDiscardDialog) {
-        SignatureDiscardDialog(onKeep = { showDiscardDialog = false }, onDiscard = { showDiscardDialog = false; onDismiss() })
+        SignatureDiscardDialog(
+            onKeep = { showDiscardDialog = false },
+            onDiscard = { showDiscardDialog = false; onDismiss() }
+        )
     }
     if (showConfirmDialog) {
         SignatureConfirmDialog(
@@ -903,11 +898,11 @@ private fun SignatureDialogHeader(hasSignature: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         Column {
-            Text("Customer Signature", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Customer Signature", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 if (hasSignature) "Signature captured" else "Sign in the box below",
                 style = MaterialTheme.typography.bodySmall,
@@ -973,7 +968,7 @@ private fun SignatureDiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
         onDismissRequest = onKeep,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        title = { Text("Discard Signature?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
+        title = { Text("Discard Signature?", fontWeight = FontWeight.Bold) },
         text = { Text("Are you sure you want to discard the signature?", color = MaterialTheme.colorScheme.onSurfaceVariant) },
         confirmButton = { TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = onKeep) { Text("Keep", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
@@ -994,12 +989,10 @@ private fun SignatureConfirmDialog(onBack: () -> Unit, onConfirm: () -> Unit) {
             }
         },
         title = {
-            Text("Confirm Signature?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("Confirm Signature?", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         },
         text = {
-            Text("Cannot be changed once confirmed.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("Cannot be changed once confirmed.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         },
         confirmButton = {
             Button(
@@ -1021,7 +1014,7 @@ private fun SignatureConfirmDialog(onBack: () -> Unit, onConfirm: () -> Unit) {
 }
 
 // ============================================================
-// TRANSACTION DETAIL SCREEN
+// TRANSACTION DETAIL SCREEN — 2 params (state + callbacks)
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1031,15 +1024,9 @@ fun TransactionDetailScreen(
     callbacks: TransactionDetailCallbacks
 ) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
-
     val isCashIn = state.transactionType == "cash-in"
-    val statusColor = when (state.status.lowercase()) {
-        "completed" -> Color(0xFF28A745)
-        "pending" -> Color(0xFFFFC107)
-        "failed" -> Color(0xFFDC3545)
-        else -> Color(0xFF6C757D)
-    }
-    val hasValidDate = state.dateTime.isNotEmpty() && state.dateTime != "No date available" && !state.dateTime.startsWith("No date")
+    val statusColor = statusColorFor(state.status)
+    val hasValidDate = isDateValid(state.dateTime)
     val formattedDate = remember(state.dateTime) { if (state.dateTime.isNotEmpty()) formatDateTime(state.dateTime) else "" }
     val formattedSavedDate = remember(state.savedDateTime) { formatDateTime(state.savedDateTime) }
     val cleanPhone = remember(state.customerPhone) { state.customerPhone.replace(" ", "").replace("-", "").trim() }
@@ -1048,17 +1035,7 @@ fun TransactionDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("Transaction Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = callbacks.onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
-            )
-        }
+        topBar = { TransactionDetailTopBar(callbacks.onBackClick) }
     ) { paddingValues ->
         Column(
             modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
@@ -1066,7 +1043,6 @@ fun TransactionDetailScreen(
         ) {
             StoreNameCard(state.storeName)
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                // ✅ FIXED: 6 params → 1 bundled object
                 TransactionSummaryCard(
                     SummaryCardContext(
                         state = state,
@@ -1105,6 +1081,30 @@ fun TransactionDetailScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TransactionDetailTopBar(onBackClick: () -> Unit) {
+    TopAppBar(
+        title = { Text("Transaction Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary) },
+        navigationIcon = {
+            IconButton(onClick = onBackClick) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
+    )
+}
+
+private fun statusColorFor(status: String): Color = when (status.lowercase()) {
+    "completed" -> Color(0xFF28A745)
+    "pending" -> Color(0xFFFFC107)
+    "failed" -> Color(0xFFDC3545)
+    else -> Color(0xFF6C757D)
+}
+
+private fun isDateValid(dateTime: String): Boolean =
+    dateTime.isNotEmpty() && dateTime != "No date available" && !dateTime.startsWith("No date")
+
 @Composable
 private fun StoreNameCard(storeName: String) {
     Card(
@@ -1128,7 +1128,6 @@ private fun StoreNameCard(storeName: String) {
     }
 }
 
-// ✅ FIXED: 6 params → 1 bundled object
 @Composable
 private fun TransactionSummaryCard(ctx: SummaryCardContext) {
     val totalAmount = ctx.state.amount + ctx.state.serviceFee
@@ -1212,7 +1211,7 @@ private fun TransactionDateRow(formattedDate: String) {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text("Receipt Date: $formattedDate", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
     }
@@ -1266,7 +1265,7 @@ private fun CustomerInfoCard(state: TransactionDetailState, shouldShowPhone: Boo
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Customer Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Customer Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
             DetailRow2("Name", if (state.customerName.isNotEmpty()) state.customerName else "Unknown Customer")
             if (shouldShowPhone) DetailRow2("Phone", cleanPhone)
@@ -1285,8 +1284,8 @@ private fun IdPictureCard(state: TransactionDetailState, callbacks: TransactionD
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Text("CUSTOMER ID", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                    Icon(Icons.Default.Badge, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text("CUSTOMER ID", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     IdStatusBadge(state.hasIdPicture)
                 }
                 if (!state.idPictureLocked) {
@@ -1341,7 +1340,7 @@ private fun EmptyIdBox() {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+            Icon(Icons.Default.AddAPhoto, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
             Text("Tap to capture ID", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
@@ -1373,7 +1372,7 @@ private fun SignatureCard(state: TransactionDetailState, callbacks: TransactionD
                         onClick = callbacks.onSignatureClick,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Add Signature", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
@@ -1413,7 +1412,7 @@ private fun SignatureStatusBadge(hasSignature: Boolean) {
     val icon = if (hasSignature) Icons.Default.Check else Icons.Default.PriorityHigh
     Surface(shape = CircleShape, color = bg, modifier = Modifier.size(24.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+            Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -1426,7 +1425,7 @@ private fun EmptySignatureBox() {
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
             Text("Signature required", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
@@ -1441,7 +1440,7 @@ private fun StoreOwnerCard(state: TransactionDetailState, formattedSavedDate: St
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Store Owner Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Store Owner Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
             DetailRow2("Store", state.storeName.takeIf { it.isNotEmpty() } ?: "MyStore")
             DetailRow2("Wallet", state.walletType)
@@ -1450,7 +1449,7 @@ private fun StoreOwnerCard(state: TransactionDetailState, formattedSavedDate: St
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Save, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 Text("Saved: $formattedSavedDate", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -1480,7 +1479,7 @@ private fun PrintButton(state: TransactionDetailState, callbacks: TransactionDet
             Spacer(modifier = Modifier.width(8.dp))
             Text("Printing...")
         } else {
-            Icon(Icons.Default.Print, contentDescription = null)
+            Icon(Icons.Default.Print, null)
             Spacer(modifier = Modifier.width(8.dp))
             Text(if (state.hasSignature) "Print Receipt" else "Signature Required to Print")
         }
@@ -1496,14 +1495,14 @@ private fun BackButton(onBackClick: () -> Unit) {
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
         Spacer(modifier = Modifier.width(8.dp))
         Text("Back")
     }
 }
 
 // ============================================================
-// PRINT PREVIEW DIALOG
+// PRINT PREVIEW DIALOG — 3 params (config + callbacks + isPrinting)
 // ============================================================
 
 @Composable
@@ -1512,48 +1511,7 @@ fun PrintPreviewDialog(
     callbacks: PrintPreviewCallbacks,
     isPrinting: Boolean
 ) {
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
-    val lineWidth = 32
-    val isCashIn = config.transactionType == "cash-in"
-    val total = if (isCashIn) config.amount else config.amount + config.serviceFee
-    val hasDiscount = config.discountPercent > 0 && config.originalFee > 0
-
-    val previewBg = Color.White
-    val previewBorder = Color(0xFFE0E0E0)
-    val previewTextColor = Color(0xFF212121)
-    val previewMutedColor = Color(0xFF757575)
-
-    val printedDate = remember {
-        val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
-        SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).apply { timeZone = phTimeZone }.format(Date())
-    }
-
-    val transactionDate = remember(config.dateTime) {
-        if (config.dateTime.isNotEmpty() && config.dateTime != "No date available" && !config.dateTime.startsWith("No date"))
-            formatDateTime(config.dateTime) else ""
-    }
-
-    val hasValidTransactionDate = transactionDate.isNotEmpty()
-    val cleanPhone = remember(config.customerPhone) { config.customerPhone.replace(" ", "").replace("-", "").trim() }
-    val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
-    val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
-
-    val renderContext = ReceiptRenderContext(
-        config = config,
-        currencyFormat = currencyFormat,
-        lineWidth = lineWidth,
-        isCashIn = isCashIn,
-        total = total,
-        hasDiscount = hasDiscount,
-        printedDate = printedDate,
-        transactionDate = transactionDate,
-        hasValidTransactionDate = hasValidTransactionDate,
-        shouldShowPhone = shouldShowPhone,
-        cleanPhone = cleanPhone,
-        shortStoreName = shortStoreName,
-        previewMutedColor = previewMutedColor,
-        previewTextColor = previewTextColor
-    )
+    val renderContext = rememberPreviewRenderContext(config)
 
     AlertDialog(
         onDismissRequest = callbacks.onCancel,
@@ -1567,8 +1525,8 @@ fun PrintPreviewDialog(
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(12.dp)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().background(previewBg, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp).border(1.dp, previewBorder, RoundedCornerShape(4.dp))
+                    modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp).border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(4.dp))
                 ) {
                     PrintPreviewReceipt(renderContext)
                 }
@@ -1584,21 +1542,59 @@ fun PrintPreviewDialog(
 }
 
 @Composable
+private fun rememberPreviewRenderContext(config: PrintPreviewConfig): ReceiptRenderContext {
+    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
+    val isCashIn = config.transactionType == "cash-in"
+    val total = if (isCashIn) config.amount else config.amount + config.serviceFee
+    val hasDiscount = config.discountPercent > 0 && config.originalFee > 0
+    val printedDate = remember {
+        val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
+        SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).apply { timeZone = phTimeZone }.format(Date())
+    }
+    val transactionDate = remember(config.dateTime) {
+        if (isDateValid(config.dateTime)) formatDateTime(config.dateTime) else ""
+    }
+    val cleanPhone = remember(config.customerPhone) { config.customerPhone.replace(" ", "").replace("-", "").trim() }
+    val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
+    val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
+
+    return ReceiptRenderContext(
+        config = config,
+        currencyFormat = currencyFormat,
+        lineWidth = 32,
+        isCashIn = isCashIn,
+        total = total,
+        hasDiscount = hasDiscount,
+        printedDate = printedDate,
+        transactionDate = transactionDate,
+        hasValidTransactionDate = transactionDate.isNotEmpty(),
+        shouldShowPhone = shouldShowPhone,
+        cleanPhone = cleanPhone,
+        shortStoreName = shortStoreName,
+        previewMutedColor = Color(0xFF757575),
+        previewTextColor = Color(0xFF212121)
+    )
+}
+
+@Composable
 private fun PrintPreviewTitle() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Print, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Print, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
         Column {
-            Text("Print Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Print Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Review before printing", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-// ✅ FIXED: 14 params → 1 bundled ReceiptRenderContext
+// ============================================================
+// PRINT PREVIEW RECEIPT — 1 param (bundled context)
+// ============================================================
+
 @Composable
 private fun PrintPreviewReceipt(ctx: ReceiptRenderContext) {
     PrintReceiptHeader(ctx)
@@ -1609,12 +1605,11 @@ private fun PrintPreviewReceipt(ctx: ReceiptRenderContext) {
     Spacer(Modifier.height(4.dp))
     PrintReceiptTotal(ctx.total, ctx.currencyFormat, ctx.previewTextColor)
     if (ctx.config.hasSignature && ctx.config.signatureBitmap != null) {
-        PrintReceiptSignature(ctx.config.signatureBitmap, ctx.lineWidth, ctx.previewMutedColor, ctx.previewTextColor)
+        PrintReceiptSignature(ctx.config.signatureBitmap, ctx.lineWidth, ctx.previewMutedColor)
     }
     PrintReceiptFooter(ctx)
 }
 
-// ✅ FIXED: 6 params → 1 bundled ReceiptRenderContext
 @Composable
 private fun PrintReceiptHeader(ctx: ReceiptRenderContext) {
     Text(
@@ -1635,7 +1630,6 @@ private fun PrintReceiptHeader(ctx: ReceiptRenderContext) {
     Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
 }
 
-// ✅ FIXED: 10 params → 1 bundled ReceiptRenderContext
 @Composable
 private fun PrintReceiptBody(ctx: ReceiptRenderContext) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1693,7 +1687,7 @@ private fun PrintReceiptTotal(total: Double, currencyFormat: NumberFormat, previ
 }
 
 @Composable
-private fun PrintReceiptSignature(signatureBitmap: Bitmap, lineWidth: Int, previewMutedColor: Color, previewTextColor: Color) {
+private fun PrintReceiptSignature(signatureBitmap: Bitmap, lineWidth: Int, previewMutedColor: Color) {
     Spacer(Modifier.height(6.dp))
     Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
     Spacer(Modifier.height(4.dp))
@@ -1711,7 +1705,6 @@ private fun PrintReceiptSignature(signatureBitmap: Bitmap, lineWidth: Int, previ
     Spacer(Modifier.height(6.dp))
 }
 
-// ✅ FIXED: 5 params → 1 bundled ReceiptRenderContext
 @Composable
 private fun PrintReceiptFooter(ctx: ReceiptRenderContext) {
     Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
@@ -1745,7 +1738,7 @@ private fun PrintConfirmButton(isPrinting: Boolean, onPrint: () -> Unit) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Print, null, modifier = Modifier.size(18.dp))
                 Text("Print", fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
