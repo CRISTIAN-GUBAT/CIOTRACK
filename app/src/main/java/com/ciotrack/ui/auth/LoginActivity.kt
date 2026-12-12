@@ -93,7 +93,7 @@ class LoginActivity : ComponentActivity() {
 
                 isNavigating = true
                 // ✅ Session restore = NOT first login
-                navigateToCorrectDashboard(user.role, isFirstLogin = false)
+                navigateToRoleBasedDashboard(user.role, isFirstLogin = false)
             }
         }
 
@@ -192,7 +192,7 @@ class LoginActivity : ComponentActivity() {
                         delay(300)
                         onComplete()
                         // ✅ Pass the first-login flag to the Dashboard
-                        navigateToCorrectDashboard(user.role, isFirstLogin)
+                        navigateToRoleBasedDashboard(user.role, isFirstLogin)
                     } else {
                         Toast.makeText(
                             this@LoginActivity,
@@ -276,12 +276,7 @@ class LoginActivity : ComponentActivity() {
         return "Something went wrong. Please try again."
     }
 
-    /**
-     * Navigate to the correct dashboard WITHOUT clearing the back stack.
-     * ✅ Passes `is_first_login` so the Dashboard greeting is correct and
-     *    does NOT flip when the user adds an e-wallet account.
-     */
-    private fun navigateToCorrectDashboard(role: String, isFirstLogin: Boolean = false) {
+    private fun navigateToRoleBasedDashboard(role: String, isFirstLogin: Boolean = false) {
         if (role == "archived") {
             Toast.makeText(this, "Account archived. Please contact admin.", Toast.LENGTH_LONG).show()
             return
@@ -291,7 +286,7 @@ class LoginActivity : ComponentActivity() {
         } else {
             Intent(this, DashboardActivity::class.java)
         }
-        intent.putExtra("is_first_login", isFirstLogin)   // ✅ NEW
+        intent.putExtra("is_first_login", isFirstLogin)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
         startActivity(intent)
         finish()

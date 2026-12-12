@@ -40,41 +40,26 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.*
 
-// ============================================================
-//  HELPER: Filter numbers only (with decimal point support)
-// ============================================================
-
-/**
- * Filter input para numbers at decimal point lang ang pwedeng i-type.
- * - Allows: 0-9 at `.`
- * - Only one decimal point
- * - Max 2 decimal places (para sa currency)
- * - Maximum 10 digits before decimal
- */
-private fun filterNumericInput(
+private fun filterDecimalNumbers(
     input: String,
     allowDecimal: Boolean = true,
     maxDecimals: Int = 2
 ): String {
     if (input.isEmpty()) return ""
 
-    // Remove all characters except digits and decimal point
     val filtered = input.filter { it.isDigit() || (allowDecimal && it == '.') }
 
-    // Only allow one decimal point
     val firstDotIndex = filtered.indexOf('.')
     if (firstDotIndex != -1) {
         val beforeDot = filtered.substring(0, firstDotIndex)
         val afterDot = filtered.substring(firstDotIndex + 1).filter { it.isDigit() }
 
-        // Limit decimal places
         val limitedAfterDot = if (afterDot.length > maxDecimals) {
             afterDot.substring(0, maxDecimals)
         } else {
             afterDot
         }
 
-        // Limit digits before decimal (max 10)
         val limitedBeforeDot = if (beforeDot.length > 10) {
             beforeDot.substring(0, 10)
         } else {
@@ -84,46 +69,28 @@ private fun filterNumericInput(
         return "$limitedBeforeDot.$limitedAfterDot"
     }
 
-    // No decimal point — limit to 10 digits
     return if (filtered.length > 10) filtered.substring(0, 10) else filtered
 }
 
-/**
- * Filter for percentage (0-100, integers only)
- */
-private fun filterPercentInput(input: String): String {
+private fun filterPercentageUpTo100(input: String): String {
     if (input.isEmpty()) return ""
 
     val filtered = input.filter { it.isDigit() }
 
-    // Limit to 3 digits (max 100)
     val limited = if (filtered.length > 3) filtered.substring(0, 3) else filtered
 
-    // Ensure value is not greater than 100
     val value = limited.toIntOrNull()
     return if (value != null && value > 100) "100" else limited
 }
 
-/**
- * Filter for min/max amount fields.
- * - Applies the normal numeric filter
- * - Blocks a bare "0" (so min/max can never be 0)
- * - Blocks "0." and "0.0" style leading-zero values too
- * - Allows values like "0.5"? -> NO, blocked (we require > 0)
- * - Empty string is allowed (so user can clear the field)
- *
- * NOTE: Fee amount should still use filterNumericInput so 0 fee is allowed.
- */
-private fun filterPositiveAmountInput(input: String): String {
+private fun filterNonZeroPositiveAmount(input: String): String {
     if (input.isEmpty()) return ""
 
-    val filtered = filterNumericInput(input)
+    val filtered = filterDecimalNumbers(input)
     if (filtered.isEmpty()) return ""
 
-    // Determine the integer part
     val intPart = filtered.substringBefore('.')
 
-    // Block if integer part is exactly "0" (covers "0", "0.", "0.0", "0.00")
     if (intPart == "0") {
         return ""
     }
@@ -267,17 +234,13 @@ class FeeSetupActivity : ComponentActivity() {
                     FeeTierDialog(
                         title = "Add Fee Tier",
                         minAmount = minAmount,
-                        //  POSITIVE-ONLY FILTER (blocks 0)
-                        onMinAmountChange = { minAmount = filterPositiveAmountInput(it) },
+                        onMinAmountChange = { minAmount = filterNonZeroPositiveAmount(it) },
                         maxAmount = maxAmount,
-                        //  POSITIVE-ONLY FILTER (blocks 0)
-                        onMaxAmountChange = { maxAmount = filterPositiveAmountInput(it) },
+                        onMaxAmountChange = { maxAmount = filterNonZeroPositiveAmount(it) },
                         feeAmount = feeAmount,
-                        //  Fee amount still allows 0 (free service)
-                        onFeeAmountChange = { feeAmount = filterNumericInput(it) },
+                        onFeeAmountChange = { feeAmount = filterDecimalNumbers(it) },
                         discountPercent = discountPercent,
-                        //  PERCENT FILTER (0-100, integers only)
-                        onDiscountPercentChange = { discountPercent = filterPercentInput(it) },
+                        onDiscountPercentChange = { discountPercent = filterPercentageUpTo100(it) },
                         discountEnabled = discountEnabled,
                         onDiscountToggle = { discountEnabled = it },
                         onConfirm = {
@@ -304,13 +267,13 @@ class FeeSetupActivity : ComponentActivity() {
                     FeeTierDialog(
                         title = "Edit Fee Tier",
                         minAmount = minAmount,
-                        onMinAmountChange = { minAmount = filterPositiveAmountInput(it) },
+                        onMinAmountChange = { minAmount = filterNonZeroPositiveAmount(it) },
                         maxAmount = maxAmount,
-                        onMaxAmountChange = { maxAmount = filterPositiveAmountInput(it) },
+                        onMaxAmountChange = { maxAmount = filterNonZeroPositiveAmount(it) },
                         feeAmount = feeAmount,
-                        onFeeAmountChange = { feeAmount = filterNumericInput(it) },
+                        onFeeAmountChange = { feeAmount = filterDecimalNumbers(it) },
                         discountPercent = discountPercent,
-                        onDiscountPercentChange = { discountPercent = filterPercentInput(it) },
+                        onDiscountPercentChange = { discountPercent = filterPercentageUpTo100(it) },
                         discountEnabled = discountEnabled,
                         onDiscountToggle = { discountEnabled = it },
                         onConfirm = {
@@ -425,7 +388,6 @@ class FeeSetupActivity : ComponentActivity() {
             return
         }
 
-        // ✅ BLOCK 0 FOR MIN / MAX
         if (min <= 0.0) {
             errorMessage = "Minimum amount must be greater than 0"
             Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
@@ -536,7 +498,6 @@ class FeeSetupActivity : ComponentActivity() {
             return
         }
 
-        // ✅ BLOCK 0 FOR MIN / MAX
         if (min <= 0.0) {
             Toast.makeText(this, "Minimum amount must be greater than 0", Toast.LENGTH_SHORT).show()
             return
@@ -1090,7 +1051,6 @@ fun FeeTierDialog(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                //  Minimum Amount — numeric keyboard + filtered (0 blocked)
                 OutlinedTextField(
                     value = minAmount,
                     onValueChange = onMinAmountChange,
@@ -1115,7 +1075,6 @@ fun FeeTierDialog(
                     }
                 )
 
-                //  Maximum Amount — numeric keyboard + filtered (0 blocked)
                 OutlinedTextField(
                     value = maxAmount,
                     onValueChange = onMaxAmountChange,
@@ -1140,7 +1099,6 @@ fun FeeTierDialog(
                     }
                 )
 
-                //  Fee Amount — numeric keyboard + filtered (0 allowed)
                 OutlinedTextField(
                     value = feeAmount,
                     onValueChange = onFeeAmountChange,
@@ -1165,7 +1123,6 @@ fun FeeTierDialog(
                     }
                 )
 
-                //  Discount toggle card — solid orange border when ON
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -1212,7 +1169,6 @@ fun FeeTierDialog(
                 }
 
                 if (discountEnabled) {
-                    //  Discount % — numeric keyboard + filtered (0-100, integers only)
                     OutlinedTextField(
                         value = discountPercent,
                         onValueChange = onDiscountPercentChange,
