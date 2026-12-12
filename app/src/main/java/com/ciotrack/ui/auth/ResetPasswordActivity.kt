@@ -81,37 +81,49 @@ class ResetPasswordActivity : ComponentActivity() {
     }
 }
 
+// ============================================================
+// PASSWORD FIELD — bundled state + callbacks (2 params)
+// ============================================================
+
+private data class PasswordFieldState(
+    val value: String,
+    val label: String,
+    val isVisible: Boolean,
+    val isEnabled: Boolean
+)
+
+private data class PasswordFieldCallbacks(
+    val onValueChange: (String) -> Unit,
+    val onToggleVisibility: () -> Unit
+)
+
 @Composable
 private fun PasswordField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    visible: Boolean,
-    onToggleVisibility: () -> Unit,
-    isLoading: Boolean
+    state: PasswordFieldState,
+    callbacks: PasswordFieldCallbacks
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val outlineColor = MaterialTheme.colorScheme.outline
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
 
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
+        value = state.value,
+        onValueChange = callbacks.onValueChange,
+        label = { Text(state.label) },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        visualTransformation = if (state.isVisible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = primaryColor,
             unfocusedBorderColor = outlineColor
         ),
-        enabled = !isLoading,
+        enabled = state.isEnabled,
         trailingIcon = {
-            IconButton(onClick = onToggleVisibility, enabled = !isLoading) {
+            IconButton(onClick = callbacks.onToggleVisibility, enabled = state.isEnabled) {
                 Icon(
-                    if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    if (state.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                     "Toggle", tint = onSurfaceVariant
                 )
             }
@@ -158,22 +170,30 @@ fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
             Spacer(Modifier.height(24.dp))
 
             PasswordField(
-                value = newPassword,
-                onValueChange = { newPassword = it },
-                label = "New Password",
-                visible = showPass,
-                onToggleVisibility = { showPass = !showPass },
-                isLoading = isLoading
+                state = PasswordFieldState(
+                    value = newPassword,
+                    label = "New Password",
+                    isVisible = showPass,
+                    isEnabled = !isLoading
+                ),
+                callbacks = PasswordFieldCallbacks(
+                    onValueChange = { newPassword = it },
+                    onToggleVisibility = { showPass = !showPass }
+                )
             )
             Spacer(Modifier.height(12.dp))
 
             PasswordField(
-                value = confirmPassword,
-                onValueChange = { confirmPassword = it },
-                label = "Confirm New Password",
-                visible = showConfirm,
-                onToggleVisibility = { showConfirm = !showConfirm },
-                isLoading = isLoading
+                state = PasswordFieldState(
+                    value = confirmPassword,
+                    label = "Confirm New Password",
+                    isVisible = showConfirm,
+                    isEnabled = !isLoading
+                ),
+                callbacks = PasswordFieldCallbacks(
+                    onValueChange = { confirmPassword = it },
+                    onToggleVisibility = { showConfirm = !showConfirm }
+                )
             )
             Spacer(Modifier.height(24.dp))
 

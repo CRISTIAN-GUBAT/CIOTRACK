@@ -135,8 +135,10 @@ class RegisterActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             try {
-                if (!checkUniqueness(email, username)) return@launch
-                executeSignUp(email, username, password, storeName)
+                val unique = checkUniqueness(email, username)
+                if (unique) {
+                    executeSignUp(email, username, password, storeName)
+                }
             } catch (e: RuntimeException) {
                 Log.e("RegisterActivity", "Exception: ${e.message}", e)
                 Toast.makeText(this@RegisterActivity, mapRegisterError(e), Toast.LENGTH_LONG).show()

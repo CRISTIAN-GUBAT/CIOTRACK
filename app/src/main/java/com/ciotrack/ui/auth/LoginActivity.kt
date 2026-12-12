@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.lifecycleScope
+// ⚠️ REPLACE with the actual type that repository.signIn(...) returns.
+// Search TransactionRepository.kt for: fun signIn(...): Result<______>
+import com.ciotrack.data.models.User
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.admin.AdminDashboardActivity
 import com.ciotrack.ui.components.AdaptiveLogo
@@ -145,7 +148,6 @@ class LoginActivity : ComponentActivity() {
     @Suppress("TooGenericExceptionCaught")
     private fun performLogin(username: String, password: String, onComplete: () -> Unit) {
         if (isNavigating) { onComplete(); return }
-
         if (!validateLoginInput(username, password)) { onComplete(); return }
 
         val exactUsername = username.trim()
@@ -185,7 +187,10 @@ class LoginActivity : ComponentActivity() {
         return true
     }
 
-    private suspend fun handleLoginSuccess(user: com.ciotrack.data.models.UserResponse?, onComplete: () -> Unit) {
+    // ⚠️ If the real type is not `User`, change the parameter type here to match
+    // repository.signIn(...)'s declared return type. The rest of the function is
+    // agnostic to the exact class name as long as it exposes `username` and `role`.
+    private suspend fun handleLoginSuccess(user: User?, onComplete: () -> Unit) {
         if (user == null) {
             Toast.makeText(this@LoginActivity, "Login failed. Please try again.", Toast.LENGTH_LONG).show()
             onComplete()
