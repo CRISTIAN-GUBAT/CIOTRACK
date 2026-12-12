@@ -355,7 +355,7 @@ class FeeSetupActivity : ComponentActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             Log.e("FeeSetupActivity", "Error loading fee tiers: ${e.message}", e)
             errorMessage = "Error: ${e.message}"
             Toast.makeText(
@@ -467,7 +467,7 @@ class FeeSetupActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("FeeSetupActivity", "Exception adding fee tier: ${e.message}", e)
                 errorMessage = e.message ?: "Unknown error"
                 isSaving = false
@@ -578,7 +578,7 @@ class FeeSetupActivity : ComponentActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("FeeSetupActivity", "Exception updating fee tier: ${e.message}", e)
                 isSaving = false
                 Toast.makeText(
@@ -619,7 +619,7 @@ class FeeSetupActivity : ComponentActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("FeeSetupActivity", "Exception deleting fee tier: ${e.message}", e)
                 Toast.makeText(
                     this@FeeSetupActivity,
@@ -642,7 +642,7 @@ class FeeSetupActivity : ComponentActivity() {
                 else -> cleaned
             }
             normalized.toDoubleOrNull()
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             null
         }
     }

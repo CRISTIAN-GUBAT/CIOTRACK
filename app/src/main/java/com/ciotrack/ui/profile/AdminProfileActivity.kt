@@ -150,7 +150,7 @@ class AdminProfileActivity : ComponentActivity() {
             } else {
                 currentUser
             }
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             Log.e("AdminProfileActivity", "Error loading profile: ${e.message}", e)
             errorMessage = "Error loading profile: ${e.message}"
             Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
@@ -222,7 +222,7 @@ class AdminProfileActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("AdminProfileActivity", "Exception: ${e.message}", e)
                 Toast.makeText(
                     this@AdminProfileActivity,
@@ -268,7 +268,7 @@ class AdminProfileActivity : ComponentActivity() {
                 repository.signOut()
                 user = null
                 navigateToLogin()
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Toast.makeText(
                     this@AdminProfileActivity,
                     "Error during logout: ${e.message}",

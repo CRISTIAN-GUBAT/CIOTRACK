@@ -46,7 +46,6 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
     private var isLoading by mutableStateOf(true)
     private var searchQuery by mutableStateOf("")
 
-    // ✅ Multi-select type filter
     private var selectedTypes by mutableStateOf<Set<String>>(emptySet())
     private var selectedSort by mutableStateOf("Newest")
 
@@ -169,7 +168,6 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
 
     private fun applyFilters() {
         val filtered = transactions.filter { transaction ->
-            // ✅ Multi-select type filter
             val typeMatch = selectedTypes.isEmpty() || when {
                 selectedTypes.contains("Cash In") && transaction.transaction_type == "cash-in" -> true
                 selectedTypes.contains("Cash Out") && transaction.transaction_type == "cash-out" -> true
@@ -183,19 +181,17 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
             typeMatch && searchMatch
         }
 
-        // ✅ FIXED SORT: based on created_at (save time) with date_time fallback
         val sorted = when (selectedSort) {
             "Oldest" -> filtered.sortedBy { parseSaveDate(it) }
             "Name A–Z" -> filtered.sortedBy { (it.customer_name ?: "").lowercase() }
             "Name Z–A" -> filtered.sortedByDescending { (it.customer_name ?: "").lowercase() }
-            else -> filtered.sortedByDescending { parseSaveDate(it) } // Newest
+            else -> filtered.sortedByDescending { parseSaveDate(it) }
         }
 
         filteredTransactions = sorted
         Log.d("AccountTransactionHistory", "Applied filters/sort: ${filteredTransactions.size} transactions, types=$selectedTypes, sort=$selectedSort")
     }
 
-    // ✅ Parse the SAVE time (created_at) as primary
     private fun parseSaveDate(transaction: TransactionResponse): Long {
         val savedRaw = transaction.created_at
         if (!savedRaw.isNullOrBlank()) {
@@ -221,7 +217,7 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
                     if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
                 }
                 return fmt.parse(raw)?.time ?: continue
-            } catch (_: Exception) { /* next */ }
+            } catch (_: RuntimeException) { /* next */ } // ✅ Changed to RuntimeException
         }
         return 0L
     }
@@ -268,7 +264,7 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             Log.e("AccountTransactionHistory", "Exception loading transactions: ${e.message}", e)
             Toast.makeText(
                 this,
@@ -304,7 +300,6 @@ fun AccountTransactionHistoryScreen(
 ) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
 
-    // ✅ Dialog state for checklist
     var showFilterDialog by remember { mutableStateOf(false) }
 
     val activeFilters = selectedTypes.size
@@ -365,7 +360,6 @@ fun AccountTransactionHistoryScreen(
                 .padding(paddingValues)
                 .background(backgroundColor)
         ) {
-            // ── SEARCH + FILTER + SORT CARD ──
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -378,7 +372,6 @@ fun AccountTransactionHistoryScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Search
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchChange,
@@ -404,7 +397,6 @@ fun AccountTransactionHistoryScreen(
                         )
                     )
 
-                    // ✅ Filter button — opens checklist dialog
                     OutlinedButton(
                         onClick = { showFilterDialog = true },
                         modifier = Modifier.fillMaxWidth(),
@@ -435,7 +427,6 @@ fun AccountTransactionHistoryScreen(
                         )
                     }
 
-                    // Show selected filter chips (removable)
                     if (selectedTypes.isNotEmpty()) {
                         Row(
                             modifier = Modifier
@@ -462,7 +453,6 @@ fun AccountTransactionHistoryScreen(
                         }
                     }
 
-                    // ── SORT — single-select chips (no check icon) ──
                     Text(
                         text = "Sort by",
                         style = MaterialTheme.typography.labelMedium,
@@ -477,7 +467,6 @@ fun AccountTransactionHistoryScreen(
                     ) {
                         sortOptions.forEach { sort ->
                             val isSelected = selectedSort == sort
-                            // ✅ No leading check icon — highlight is the only indicator
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { onSortSelected(sort) },
@@ -507,7 +496,6 @@ fun AccountTransactionHistoryScreen(
                 }
             }
 
-            // ── COUNT ──
             if (!isLoading && transactions.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -529,7 +517,6 @@ fun AccountTransactionHistoryScreen(
                 }
             }
 
-            // ── LIST / LOADING / EMPTY ──
             if (isLoading) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -595,7 +582,6 @@ fun AccountTransactionHistoryScreen(
             }
         }
 
-        // ✅ CHECKLIST FILTER DIALOG
         if (showFilterDialog) {
             TypeFilterChecklistDialog(
                 selectedTypes = selectedTypes,
@@ -608,7 +594,6 @@ fun AccountTransactionHistoryScreen(
     }
 }
 
-// ✅ Checklist dialog for type filter
 @Composable
 private fun TypeFilterChecklistDialog(
     selectedTypes: Set<String>,
@@ -714,7 +699,6 @@ private fun TypeFilterChecklistDialog(
     )
 }
 
-/* ---------- Dropdown section header (kept for compatibility) ---------- */
 @Composable
 private fun DropdownSectionHeader(text: String) {
     Row(
@@ -738,9 +722,6 @@ private fun DropdownSectionHeader(text: String) {
     }
 }
 
-// ============================================================
-// ACCOUNT TRANSACTION CARD — unchanged
-// ============================================================
 @Composable
 fun AccountTransactionCard(
     transaction: TransactionResponse,
@@ -781,7 +762,6 @@ fun AccountTransactionCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // ROW 1: Customer Name + Type Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -816,7 +796,6 @@ fun AccountTransactionCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // ROW 2: Reference Number
             Text(
                 transaction.reference_number,
                 style = MaterialTheme.typography.bodyMedium,
@@ -827,7 +806,6 @@ fun AccountTransactionCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // ROW 3: Wallet • Date
             if (hasValidDate && displayDate.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -879,7 +857,6 @@ fun AccountTransactionCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // ROW 4: Amount + Fee + Status
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

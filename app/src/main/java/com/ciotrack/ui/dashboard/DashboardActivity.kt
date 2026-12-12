@@ -56,7 +56,6 @@ class DashboardActivity : ComponentActivity() {
     private var errorMessage by mutableStateOf<String?>(null)
     private var hasAccounts by mutableStateOf(false)
 
-    // ✅ Greeting flag — set ONLY from the login Intent, never toggled by account count
     private var isNewUser by mutableStateOf(true)
 
     private var selectedTab by mutableStateOf(0)
@@ -65,14 +64,11 @@ class DashboardActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
 
-        // ✅ Read "first login" flag from LoginActivity (default true if launched fresh)
         isNewUser = intent.getBooleanExtra("is_first_login", true)
         Log.d("DashboardActivity", "onCreate: isFirstLogin=$isNewUser")
 
-        // ✅ Modern replacement for deprecated onBackPressed()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // Dashboard is a root — back should exit the app cleanly
                 finish()
             }
         })
@@ -113,7 +109,7 @@ class DashboardActivity : ComponentActivity() {
                     isLoading = isLoading,
                     errorMessage = errorMessage,
                     hasAccounts = hasAccounts,
-                    isNewUser = isNewUser,          // ✅ greeting source of truth
+                    isNewUser = isNewUser,
                     selectedTab = selectedTab,
                     onTabSelected = { selectedTab = it },
                     onCaptureClick = {
@@ -218,7 +214,7 @@ class DashboardActivity : ComponentActivity() {
             } else {
                 hasAccounts = false
             }
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             hasAccounts = false
         }
     }
@@ -245,13 +241,11 @@ class DashboardActivity : ComponentActivity() {
                 if (accounts.isNullOrEmpty()) {
                     hasAccounts = false
                     incomeSummary = IncomeSummary()
-                    // ❌ REMOVED: isNewUser = true
                     isLoading = false
                     return
                 }
 
                 hasAccounts = true
-                // ❌ REMOVED: isNewUser = false
             } else {
                 hasAccounts = false
                 incomeSummary = IncomeSummary()
@@ -350,7 +344,7 @@ class DashboardActivity : ComponentActivity() {
                         try {
                             utcDate = format.parse(createdAt)
                             if (utcDate != null) break
-                        } catch (_: Exception) {}
+                        } catch (_: RuntimeException) {} // ✅ Changed to RuntimeException
                     }
 
                     if (utcDate == null) continue
@@ -396,7 +390,7 @@ class DashboardActivity : ComponentActivity() {
                 incomeSummary = IncomeSummary()
             }
 
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             errorMessage = e.message ?: "Unknown error"
             incomeSummary = IncomeSummary()
             Toast.makeText(
@@ -614,7 +608,6 @@ fun DashboardScreen(
                 ) {
                     item {
                         Column {
-                            // ✅ Greeting depends ONLY on isNewUser (from login intent)
                             Text(
                                 if (isNewUser) "Welcome, $userName!" else "Welcome back, $userName!",
                                 style = MaterialTheme.typography.titleLarge,

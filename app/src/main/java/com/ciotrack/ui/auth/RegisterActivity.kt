@@ -128,7 +128,6 @@ class RegisterActivity : ComponentActivity() {
         password: String,
         confirmPassword: String
     ) {
-        // 👇 Extracted complex condition into a helper validation function
         if (!validateInputs(email, storeName, username, password, confirmPassword)) {
             return
         }
@@ -137,7 +136,7 @@ class RegisterActivity : ComponentActivity() {
             try {
                 val emailTaken = try {
                     repository.isEmailTaken(email)
-                } catch (e: Exception) {
+                } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                     Log.e("RegisterActivity", "Email check failed: ${e.message}", e)
                     Toast.makeText(
                         this@RegisterActivity,
@@ -157,7 +156,7 @@ class RegisterActivity : ComponentActivity() {
 
                 val usernameTaken = try {
                     repository.isUsernameTaken(username)
-                } catch (e: Exception) {
+                } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                     Log.e("RegisterActivity", "Username check failed: ${e.message}", e)
                     Toast.makeText(
                         this@RegisterActivity,
@@ -211,7 +210,7 @@ class RegisterActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("RegisterActivity", "Exception: ${e.message}", e)
                 Toast.makeText(
                     this@RegisterActivity,
@@ -229,8 +228,10 @@ class RegisterActivity : ComponentActivity() {
         password: String,
         confirmPassword: String
     ): Boolean {
-        if (email.isEmpty() || storeName.isEmpty() || username.isEmpty() ||
-            password.isEmpty() || confirmPassword.isEmpty()) {
+        val anyFieldEmpty = email.isEmpty() || storeName.isEmpty() || username.isEmpty() ||
+                password.isEmpty() || confirmPassword.isEmpty()
+
+        if (anyFieldEmpty) {
             Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
             return false
         }

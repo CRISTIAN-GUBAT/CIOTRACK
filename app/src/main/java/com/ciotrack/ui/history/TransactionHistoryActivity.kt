@@ -52,7 +52,6 @@ class TransactionHistoryActivity : ComponentActivity() {
     private var isLoading by mutableStateOf(true)
     private var searchQuery by mutableStateOf("")
 
-    // ✅ Multi-select filters (sets instead of single values)
     private var selectedTypes by mutableStateOf<Set<String>>(emptySet())
     private var selectedWallets by mutableStateOf<Set<String>>(emptySet())
 
@@ -221,7 +220,7 @@ class TransactionHistoryActivity : ComponentActivity() {
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             Log.e("TransactionHistory", "Error fetching account number: ${e.message}")
         }
 
@@ -275,14 +274,12 @@ class TransactionHistoryActivity : ComponentActivity() {
 
     private fun applyFilters() {
         val filtered = transactions.filter { transaction ->
-            // ✅ Type filter: matches if no type selected OR transaction type is in selected set
             val typeMatch = selectedTypes.isEmpty() || when {
                 selectedTypes.contains("Cash In") && transaction.transaction_type == "cash-in" -> true
                 selectedTypes.contains("Cash Out") && transaction.transaction_type == "cash-out" -> true
                 else -> false
             }
 
-            // ✅ Wallet filter: matches if no wallet selected OR wallet is in selected set
             val walletMatch = selectedWallets.isEmpty() || selectedWallets.contains(transaction.wallet_type)
 
             val searchMatch = searchQuery.isEmpty() ||
@@ -292,27 +289,23 @@ class TransactionHistoryActivity : ComponentActivity() {
             typeMatch && walletMatch && searchMatch
         }
 
-        // ✅ FIXED SORT: uses created_at (save time) as primary key
         val sorted = when (selectedSort) {
             "Oldest" -> filtered.sortedBy { parseSaveDate(it) }
             "Name A–Z" -> filtered.sortedBy { (it.customer_name ?: "").lowercase() }
             "Name Z–A" -> filtered.sortedByDescending { (it.customer_name ?: "").lowercase() }
-            else -> filtered.sortedByDescending { parseSaveDate(it) } // Newest
+            else -> filtered.sortedByDescending { parseSaveDate(it) }
         }
 
         filteredTransactions = sorted
         Log.d("TransactionHistory", "Applied filter/sort: ${filteredTransactions.size} transactions, types=$selectedTypes, wallets=$selectedWallets, sort=$selectedSort")
     }
 
-    // ✅ Parse the SAVE time (created_at), not the transaction date_time
     private fun parseSaveDate(transaction: TransactionResponse): Long {
-        // Try created_at first (when the record was saved)
         val savedRaw = transaction.created_at
         if (!savedRaw.isNullOrBlank()) {
             val parsed = parseDateSafe(savedRaw)
             if (parsed > 0L) return parsed
         }
-        // Fallback to date_time
         return parseDateSafe(transaction.date_time)
     }
 
@@ -378,7 +371,7 @@ class TransactionHistoryActivity : ComponentActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-        } catch (e: Exception) {
+        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
             Log.e("TransactionHistory", "Exception loading transactions: ${e.message}", e)
             Toast.makeText(
                 this,
@@ -420,7 +413,6 @@ fun TransactionHistoryScreen(
 ) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
 
-    // ✅ Dialog state for checklist filter
     var showFilterDialog by remember { mutableStateOf(false) }
 
     val activeFilters = selectedTypes.size + selectedWallets.size
@@ -561,7 +553,6 @@ fun TransactionHistoryScreen(
                         )
                     )
 
-                    // ✅ Filter button — opens checklist dialog
                     OutlinedButton(
                         onClick = { showFilterDialog = true },
                         modifier = Modifier.fillMaxWidth(),
@@ -592,7 +583,6 @@ fun TransactionHistoryScreen(
                         )
                     }
 
-                    // Show selected filter chips (removable)
                     if (selectedTypes.isNotEmpty() || selectedWallets.isNotEmpty()) {
                         Row(
                             modifier = Modifier
@@ -649,7 +639,6 @@ fun TransactionHistoryScreen(
                     ) {
                         sortOptions.forEach { sort ->
                             val isSelected = selectedSort == sort
-                            // ✅ No leading check icon — highlight is the only indicator
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { onSortSelected(sort) },
@@ -810,7 +799,6 @@ fun TransactionHistoryScreen(
             }
         }
 
-        // ✅ CHECKLIST FILTER DIALOG
         if (showFilterDialog) {
             FilterChecklistDialog(
                 selectedTypes = selectedTypes,
@@ -878,7 +866,6 @@ private fun FilterChecklistDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // ==================== TYPE SECTION ====================
                 Text(
                     "Transaction Type",
                     style = MaterialTheme.typography.titleSmall,
@@ -927,7 +914,6 @@ private fun FilterChecklistDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // ==================== WALLET SECTION ====================
                 Text(
                     "Wallet Provider",
                     style = MaterialTheme.typography.titleSmall,

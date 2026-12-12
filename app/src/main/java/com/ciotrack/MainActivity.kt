@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     Log.d("MainActivity", "No user, navigating to Login")
                     navigateToLogin()
                 }
-            } catch (e: Throwable) { // ✅ Kept as Throwable to satisfy previous Lint warnings
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("MainActivity", "Error: ${e.message}", e)
                 isLoading = false
                 navigateToLogin()

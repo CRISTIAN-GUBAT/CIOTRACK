@@ -167,7 +167,7 @@ fun SignaturePad(
             } else {
                 bitmap
             }
-        } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
+        } catch (e: IllegalArgumentException) { // ✅ Changed to IllegalArgumentException
             Log.e("SignaturePad", "Error creating bitmap: ${e.message}")
             null
         }
@@ -280,7 +280,6 @@ fun SignaturePad(
             }
         }
 
-        // Retry button
         if (paths.isNotEmpty() || currentPoints.isNotEmpty()) {
             TextButton(
                 onClick = {
@@ -310,7 +309,6 @@ fun SignaturePad(
             }
         }
 
-        // Placeholder
         if (paths.isEmpty() && currentPoints.isEmpty()) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

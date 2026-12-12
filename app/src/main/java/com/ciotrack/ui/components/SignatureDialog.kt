@@ -43,7 +43,7 @@ fun SignatureDialog(
     serviceFee: Double,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSkip: () -> Unit = {}  // ✅ NEW: Skip signature option
+    onSkip: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -116,7 +116,6 @@ fun SignatureDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Transaction Summary
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -149,7 +148,6 @@ fun SignatureDialog(
                     }
                 }
 
-                // ✅ SIGNATURE CANVAS
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -196,7 +194,6 @@ fun SignatureDialog(
                             }
                         }
                 ) {
-                    // Draw the path
                     Canvas(
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -211,7 +208,6 @@ fun SignatureDialog(
                         )
                     }
 
-                    // Signature line
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -222,7 +218,6 @@ fun SignatureDialog(
                             .offset(y = (-20).dp)
                     )
 
-                    // Hint text
                     if (!isSigned && !isComplete) {
                         Text(
                             "✍️ Drag your finger to sign here",
@@ -236,7 +231,6 @@ fun SignatureDialog(
                     }
                 }
 
-                // ✅ Clear button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -278,7 +272,6 @@ fun SignatureDialog(
                     }
                 }
 
-                // Status / Error messages
                 when {
                     isComplete -> {
                         Row(
@@ -361,7 +354,6 @@ fun SignatureDialog(
             }
         },
         confirmButton = {
-            // ✅ Save Signature Button
             Button(
                 onClick = {
                     if (isSigned && !isProcessing && !isComplete) {
@@ -377,7 +369,6 @@ fun SignatureDialog(
                                     val decoded = Base64.decode(base64, Base64.DEFAULT)
                                     Log.d("SignatureDialog", "✅ Base64 size: ${decoded.size} bytes")
 
-                                    // Compress if too large
                                     var finalBase64 = base64
                                     if (decoded.size > 80000) {
                                         Log.w("SignatureDialog", "⚠️ Too large (${decoded.size} bytes), compressing...")
@@ -402,7 +393,7 @@ fun SignatureDialog(
                                         ).show()
                                     }
                                 }
-                            } catch (e: Exception) {
+                            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                                 Log.e("SignatureDialog", "❌ Error: ${e.message}")
                                 withContext(Dispatchers.Main) {
                                     isProcessing = false
@@ -454,7 +445,6 @@ fun SignatureDialog(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // ✅ Skip button - NEW
                 TextButton(
                     onClick = {
                         if (!isProcessing) {
@@ -471,7 +461,6 @@ fun SignatureDialog(
                     )
                 }
 
-                // Cancel button
                 TextButton(
                     onClick = {
                         if (!isProcessing && !isComplete) {
@@ -490,7 +479,6 @@ fun SignatureDialog(
     )
 }
 
-// ✅ Simple Base64 generation - SMALLER SIZE
 fun pathToBase64Clean(path: androidx.compose.ui.graphics.Path): String {
     return try {
         val width = 150
@@ -518,13 +506,12 @@ fun pathToBase64Clean(path: androidx.compose.ui.graphics.Path): String {
         Log.d("SignatureDialog", "Generated ${byteArray.size} bytes")
 
         Base64.encodeToString(byteArray, Base64.NO_WRAP)
-    } catch (e: Exception) {
+    } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
         Log.e("SignatureDialog", "Error: ${e.message}")
         ""
     }
 }
 
-// ✅ Compressed version - EVEN SMALLER
 fun pathToBase64CleanCompressed(path: androidx.compose.ui.graphics.Path): String {
     return try {
         val width = 120
@@ -552,13 +539,12 @@ fun pathToBase64CleanCompressed(path: androidx.compose.ui.graphics.Path): String
         Log.d("SignatureDialog", "Compressed ${byteArray.size} bytes")
 
         Base64.encodeToString(byteArray, Base64.NO_WRAP)
-    } catch (e: Exception) {
+    } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
         Log.e("SignatureDialog", "Error: ${e.message}")
         ""
     }
 }
 
-// ✅ Keep for backward compatibility
 @Suppress("unused")
 fun pathsToBase64Clean(paths: List<androidx.compose.ui.graphics.Path>, width: Int, height: Int): String {
     return if (paths.isNotEmpty()) {
@@ -578,7 +564,7 @@ fun base64ToBitmap(base64: String): Bitmap? {
     return try {
         val decodedBytes = Base64.decode(base64, Base64.DEFAULT)
         BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
-    } catch (e: Exception) {
+    } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
         null
     }
 }
