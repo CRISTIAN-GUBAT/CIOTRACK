@@ -454,35 +454,16 @@ private fun captureIdPhoto(
     imageCapture.takePicture(
         ContextCompat.getMainExecutor(context),
         object : ImageCapture.OnImageCapturedCallback() {
-            @Suppress("TooGenericExceptionCaught")
             override fun onCaptureSuccess(image: ImageProxy) {
                 Thread {
-                    try {
-                        val bitmap = image.toBitmap()
-
-                        val cropped = cropUsingPreviewView(
-                            fullBitmap = bitmap,
-                            previewView = previewView,
-                            frameRect = frameRect
-                        )
-
-                        ContextCompat.getMainExecutor(context).execute {
-                            onImageCaptured(cropped)
-                        }
-                    } catch (e: Exception) {
-                        // Bitmap processing on the capture thread is a "best effort" pipeline:
-                        // failures (unsupported ImageProxy format, bitmap allocation error,
-                        // main-executor rejection after Activity destroy) should surface as a
-                        // user-visible toast and let the user retake — not crash the process.
-                        // The ImageProxy is closed in `finally` below, so we never leak it.
-                        Log.e("IdCamera", "Error processing image: ${e.message}", e)
-                        ContextCompat.getMainExecutor(context).execute {
-                            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-                            onError()
-                        }
-                    } finally {
-                        image.close()
-                    }
+                    processCapturedImage(
+                        context = context,
+                        image = image,
+                        previewView = previewView,
+                        frameRect = frameRect,
+                        onImageCaptured = onImageCaptured,
+                        onError = onError
+                    )
                 }.start()
             }
 
@@ -495,6 +476,43 @@ private fun captureIdPhoto(
             }
         }
     )
+}
+
+@Suppress("TooGenericExceptionCaught")
+private fun processCapturedImage(
+    context: android.content.Context,
+    image: ImageProxy,
+    previewView: PreviewView,
+    frameRect: Rect?,
+    onImageCaptured: (Bitmap) -> Unit,
+    onError: () -> Unit
+) {
+    try {
+        val bitmap = image.toBitmap()
+
+        val cropped = cropUsingPreviewView(
+            fullBitmap = bitmap,
+            previewView = previewView,
+            frameRect = frameRect
+        )
+
+        ContextCompat.getMainExecutor(context).execute {
+            onImageCaptured(cropped)
+        }
+    } catch (e: Exception) {
+        // Bitmap processing on the capture thread is a "best effort" pipeline:
+        // failures (unsupported ImageProxy format, bitmap allocation error,
+        // main-executor rejection after Activity destroy) should surface as a
+        // user-visible toast and let the user retake — not crash the process.
+        // The ImageProxy is closed in `finally` below, so we never leak it.
+        Log.e("IdCamera", "Error processing image: ${e.message}", e)
+        ContextCompat.getMainExecutor(context).execute {
+            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            onError()
+        }
+    } finally {
+        image.close()
+    }
 }
 
 private fun cropUsingPreviewView(

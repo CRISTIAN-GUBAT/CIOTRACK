@@ -171,6 +171,7 @@ class TransactionDetailActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun promptEnableBluetooth(continuePrintAfter: Boolean = false) {
         try {
             val adapter = BluetoothAdapter.getDefaultAdapter()
@@ -206,6 +207,11 @@ class TransactionDetailActivity : ComponentActivity() {
             ).show()
             pendingPrintAction = false
         } catch (e: Exception) {
+            // Beyond SecurityException (already handled above), the only realistic
+            // exception here is ActivityNotFoundException if the device's ROM is
+            // missing the ACTION_REQUEST_ENABLE handler. Any other exception would
+            // be a programming bug — but we still log+toast rather than crash so the
+            // user can continue using the app even if BT enable fails.
             Log.e("TransactionDetail", "Error requesting BT enable: ${e.message}")
             Toast.makeText(
                 this,

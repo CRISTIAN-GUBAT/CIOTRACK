@@ -30,79 +30,6 @@ class OCRProcessor {
             .build()
     )
 
-    private val dateFormats = listOf(
-        "MMM dd yyyy; hh:mm:ss a",
-        "MMM d yyyy; hh:mm:ss a",
-        "MMM dd yyyy; hh:mm a",
-        "MMM d yyyy; hh:mm a",
-        "MMM dd yyyy; HH:mm:ss",
-        "MMM d yyyy; HH:mm:ss",
-        "MMM dd yyyy; HH:mm",
-        "MMM d yyyy; HH:mm",
-        "MMM dd, yyyy; hh:mm:ss a",
-        "MMM d, yyyy; hh:mm:ss a",
-        "MMM dd, yyyy; hh:mm a",
-        "MMM d, yyyy; hh:mm a",
-        "MMM dd, yyyy; HH:mm:ss",
-        "MMM d, yyyy; HH:mm:ss",
-        "dd MMM yyyy, h:mm a",
-        "dd MMM yyyy, hh:mm a",
-        "dd MMM yyyy, H:mm",
-        "dd MMM yyyy, HH:mm",
-        "dd MMM yyyy, h:mm:ss a",
-        "dd MMM yyyy, hh:mm:ss a",
-        "dd MMM yyyy, H:mm:ss",
-        "dd MMM yyyy, HH:mm:ss",
-        "d MMM yyyy, h:mm a",
-        "d MMM yyyy, hh:mm a",
-        "dd MMM yyyy h:mm a",
-        "dd MMM yyyy hh:mm a",
-        "dd MMM yyyy HH:mm",
-        "d MMM yyyy h:mm a",
-        "d MMM yyyy HH:mm",
-        "MMM dd, yyyy hh:mm a",
-        "MMM d, yyyy hh:mm a",
-        "MMM dd, yyyy h:mm a",
-        "MMM d, yyyy h:mm a",
-        "MMM dd, yyyy h:mma",
-        "MMM d, yyyy h:mma",
-        "MMM dd, yyyy HH:mm",
-        "MMM d, yyyy HH:mm",
-        "MMM dd, yyyy HH:mm:ss",
-        "MMM d, yyyy HH:mm:ss",
-        "MMM dd yyyy hh:mm a",
-        "MMM d yyyy hh:mm a",
-        "MMM dd yyyy HH:mm",
-        "MMM d yyyy HH:mm",
-        "MM/dd/yyyy hh:mm a",
-        "MM/dd/yyyy HH:mm",
-        "dd/MM/yyyy hh:mm a",
-        "dd/MM/yyyy HH:mm",
-        "yyyy-MM-dd hh:mm a",
-        "yyyy-MM-dd HH:mm",
-        "yyyy-MM-dd'T'hh:mm:ss'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss'Z'",
-        "yyyy-MM-dd'T'hh:mm:ss",
-        "yyyy-MM-dd'T'HH:mm:ss",
-        "yyyy-MM-dd'T'hh:mm:ss.SSS'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-        "yyyy-MM-dd'T'hh:mma",
-        "yyyy-MM-dd'T'HH:mma",
-        "MMM dd, yyyy 'at' hh:mm a",
-        "MMM d, yyyy 'at' hh:mm a",
-        "MMM dd, yyyy '·' hh:mm a",
-        "MMM d, yyyy '·' hh:mm a",
-        "MMM dd, yyyy",
-        "MMM d, yyyy",
-        "MMM dd yyyy",
-        "MMM d yyyy",
-        "dd MMM yyyy",
-        "d MMM yyyy",
-        "yyyy-MM-dd",
-        "MM/dd/yyyy",
-        "dd/MM/yyyy"
-    )
-
     private fun parseExtractedText(extractedText: String, walletType: String): OCRResult {
         Log.d(TAG, "🔵 EWalletParser (wallet=$walletType)")
         val primary = EWalletParser.parseReceipt(extractedText, walletType)
@@ -148,6 +75,7 @@ class OCRProcessor {
         return merged
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun processImage(bitmap: Bitmap, walletType: String): OCRResult =
         suspendCancellableCoroutine { continuation ->
             try {
@@ -160,46 +88,7 @@ class OCRProcessor {
 
                 recognizer.process(image)
                     .addOnSuccessListener { visionText ->
-                        val extractedText = extractTextWithLines(visionText)
-                        Log.d(TAG, "OCR Success: Extracted ${extractedText.length} characters")
-                        Log.d(TAG, "First 500 chars: ${extractedText.take(500)}")
-
-                        if (extractedText.isBlank()) {
-                            Log.w(TAG, "OCR returned empty text")
-                            continuation.resume(
-                                OCRResult(
-                                    success = false,
-                                    rawText = "",
-                                    transactionType = walletType
-                                )
-                            )
-                            return@addOnSuccessListener
-                        }
-
-                        Log.d(TAG, "=== EXTRACTED TEXT ===")
-                        Log.d(TAG, extractedText)
-                        Log.d(TAG, "=== END EXTRACTED TEXT ===")
-
-                        val result = parseExtractedText(extractedText, walletType)
-
-                        val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
-                            Log.d(TAG, "⚠️ Date not found in parsing, trying to extract from raw text...")
-                            val extractedDate = extractDateFromText(extractedText)
-                            if (extractedDate.isNotEmpty()) {
-                                Log.d(TAG, "✅ Date extracted from raw text: $extractedDate")
-                                result.copy(dateTime = extractedDate)
-                            } else {
-                                Log.d(TAG, "❌ No date found in raw text")
-                                result
-                            }
-                        } else {
-                            Log.d(TAG, "✅ Date found: ${result.dateTime}")
-                            result
-                        }
-
-                        Log.d(TAG, "Parsing result: success=${finalResult.success}, ref=${finalResult.referenceNumber}")
-                        Log.d(TAG, "Final result: amount=${finalResult.amount}, date=${finalResult.dateTime}, customer=${finalResult.customerName}")
-                        continuation.resume(finalResult)
+                        handleProcessImageSuccess(visionText, walletType, continuation)
                     }
                     .addOnFailureListener { e ->
                         Log.e(TAG, "OCR Failed: ${e.message}", e)
@@ -210,6 +99,53 @@ class OCRProcessor {
                 continuation.resumeWithException(e)
             }
         }
+
+    private fun handleProcessImageSuccess(
+        visionText: com.google.mlkit.vision.text.Text,
+        walletType: String,
+        continuation: kotlinx.coroutines.CancellableContinuation<OCRResult>
+    ) {
+        val extractedText = extractTextWithLines(visionText)
+        Log.d(TAG, "OCR Success: Extracted ${extractedText.length} characters")
+        Log.d(TAG, "First 500 chars: ${extractedText.take(500)}")
+
+        if (extractedText.isBlank()) {
+            Log.w(TAG, "OCR returned empty text")
+            continuation.resume(
+                OCRResult(
+                    success = false,
+                    rawText = "",
+                    transactionType = walletType
+                )
+            )
+            return
+        }
+
+        Log.d(TAG, "=== EXTRACTED TEXT ===")
+        Log.d(TAG, extractedText)
+        Log.d(TAG, "=== END EXTRACTED TEXT ===")
+
+        val result = parseExtractedText(extractedText, walletType)
+
+        val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
+            Log.d(TAG, "⚠️ Date not found in parsing, trying to extract from raw text...")
+            val extractedDate = extractDateFromText(extractedText)
+            if (extractedDate.isNotEmpty()) {
+                Log.d(TAG, "✅ Date extracted from raw text: $extractedDate")
+                result.copy(dateTime = extractedDate)
+            } else {
+                Log.d(TAG, "❌ No date found in raw text")
+                result
+            }
+        } else {
+            Log.d(TAG, "✅ Date found: ${result.dateTime}")
+            result
+        }
+
+        Log.d(TAG, "Parsing result: success=${finalResult.success}, ref=${finalResult.referenceNumber}")
+        Log.d(TAG, "Final result: amount=${finalResult.amount}, date=${finalResult.dateTime}, customer=${finalResult.customerName}")
+        continuation.resume(finalResult)
+    }
 
     private fun extractDateFromText(text: String): String {
         Log.d(TAG, "🔍 Extracting date from text (strict mode)...")
@@ -311,7 +247,9 @@ class OCRProcessor {
                         } else {
                             Log.w(TAG, "⚠️ Rejected date (year out of range: $year): $dateStr")
                         }
-                    } catch (_: Exception) { }
+                    } catch (_: java.text.ParseException) {
+                        // try next format
+                    }
                 }
             }
         }
@@ -321,7 +259,6 @@ class OCRProcessor {
     }
 
     suspend fun processImageWithRetry(bitmap: Bitmap, walletType: String): OCRResult {
-        var lastError: Exception? = null
         var attempt = 0
 
         while (attempt <= MAX_RETRIES) {
@@ -368,10 +305,8 @@ class OCRProcessor {
 
             } catch (e: OutOfMemoryError) {
                 Log.e(TAG, "OOM on attempt ${attempt + 1}: ${e.message}")
-                lastError = Exception("Out of memory during OCR", e)
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             } catch (e: Exception) {
-                lastError = e
                 Log.e(TAG, "OCR attempt ${attempt + 1} failed: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             }
@@ -548,7 +483,6 @@ class OCRProcessor {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     suspend fun processImageDetailed(bitmap: Bitmap, walletType: String): OCRResult =
         suspendCancellableCoroutine { continuation ->
             try {
@@ -557,35 +491,7 @@ class OCRProcessor {
 
                 recognizer.process(image)
                     .addOnSuccessListener { visionText ->
-                        try {
-                            val extractedText = buildString {
-                                for (block in visionText.textBlocks) {
-                                    for (line in block.lines) {
-                                        appendLine(line.text)
-                                    }
-                                    appendLine()
-                                }
-                            }
-                            Log.d(TAG, "OCR Success (Detailed): Extracted ${extractedText.length} characters")
-
-                            val result = parseExtractedText(extractedText, walletType)
-
-                            val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
-                                val extractedDate = extractDateFromText(extractedText)
-                                if (extractedDate.isNotEmpty()) {
-                                    result.copy(dateTime = extractedDate)
-                                } else {
-                                    result
-                                }
-                            } else {
-                                result
-                            }
-
-                            continuation.resume(finalResult)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error parsing OCR result: ${e.message}")
-                            continuation.resumeWithException(e)
-                        }
+                        handleProcessImageDetailedSuccess(visionText, walletType, continuation)
                     }
                     .addOnFailureListener { e ->
                         Log.e(TAG, "OCR Failed: ${e.message}")
@@ -596,6 +502,47 @@ class OCRProcessor {
                 continuation.resumeWithException(e)
             }
         }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun handleProcessImageDetailedSuccess(
+        visionText: com.google.mlkit.vision.text.Text,
+        walletType: String,
+        continuation: kotlinx.coroutines.CancellableContinuation<OCRResult>
+    ) {
+        try {
+            val extractedText = buildString {
+                for (block in visionText.textBlocks) {
+                    for (line in block.lines) {
+                        appendLine(line.text)
+                    }
+                    appendLine()
+                }
+            }
+            Log.d(TAG, "OCR Success (Detailed): Extracted ${extractedText.length} characters")
+
+            val result = parseExtractedText(extractedText, walletType)
+
+            val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {
+                val extractedDate = extractDateFromText(extractedText)
+                if (extractedDate.isNotEmpty()) {
+                    result.copy(dateTime = extractedDate)
+                } else {
+                    result
+                }
+            } else {
+                result
+            }
+
+            continuation.resume(finalResult)
+        } catch (e: Exception) {
+            // The continuation MUST be resumed on failure, otherwise the caller's
+            // coroutine hangs forever. This is why we catch broadly here — any
+            // exception (parse failure, unexpected null, OOM adjacent error) has
+            // to reach the caller as a Result.failure, not as a silent hang.
+            Log.e(TAG, "Error parsing OCR result: ${e.message}")
+            continuation.resumeWithException(e)
+        }
+    }
 
     fun close() {
         try {
