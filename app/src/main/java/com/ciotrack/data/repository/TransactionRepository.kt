@@ -61,11 +61,55 @@ class TransactionRepository(private val context: Context) {
         return email.substringBefore("@")
     }
 
+    // ============ SHARED ERROR MAPPERS ============
+
+    private fun mapSignupError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("already registered", ignoreCase = true) ->
+                "This email is already registered. Please sign in instead."
+            message.contains("rate limit", ignoreCase = true) ->
+                "Too many attempts. Please wait and try again."
+            message.contains("invalid email", ignoreCase = true) ->
+                "Invalid email format."
+            error is IOException ->
+                "No internet connection. Please check your network."
+            else -> "Registration failed: ${error.message}"
+        }
+    }
+
+    private fun mapOtpVerificationError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("expired", ignoreCase = true) ->
+                "OTP expired. Please request a new one."
+            message.contains("invalid", ignoreCase = true) ->
+                "Invalid OTP. Please check the code."
+            error is IOException ->
+                "No internet connection. Please check your network."
+            else -> "Verification failed: ${error.message}"
+        }
+    }
+
+    private fun mapLoginError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("Invalid login", ignoreCase = true) ->
+                "Invalid username or password."
+            message.contains("Email not confirmed", ignoreCase = true) ->
+                "Please verify your email first."
+            message.contains("rate limit", ignoreCase = true) ->
+                "Too many attempts. Please try again later."
+            error is IOException ->
+                "No internet connection. Please check your network."
+            else -> "Login failed: ${error.message}"
+        }
+    }
+
     // ============================================================
     // ============ AUTHENTICATION (EMAIL + OTP FLOW) =============
     // ============================================================
 
-    @Suppress("TooGenericExceptionCaught")
     suspend fun signUp(
         email: String,
         username: String,
@@ -79,7 +123,17 @@ class TransactionRepository(private val context: Context) {
                 isUsernameTaken(username)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: RestException) {
+                Log.e(TAG, "signUp: username check failed: ${e.message}", e)
+                return Result.failure(
+                    Exception("Could not verify username availability. Please try again.")
+                )
+            } catch (e: SerializationException) {
+                Log.e(TAG, "signUp: username check failed: ${e.message}", e)
+                return Result.failure(
+                    Exception("Could not verify username availability. Please try again.")
+                )
+            } catch (e: IOException) {
                 Log.e(TAG, "signUp: username check failed: ${e.message}", e)
                 return Result.failure(
                     Exception("Could not verify username availability. Please try again.")
@@ -106,7 +160,9 @@ class TransactionRepository(private val context: Context) {
                 supabaseClient.auth.signOut()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: RestException) {
+                // best-effort sign out; ignore
+            } catch (e: IOException) {
                 // best-effort sign out; ignore
             }
 
@@ -119,18 +175,15 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "signUp error: ${e.message}", e)
-            val msg = when {
-                e.message?.contains("already registered", true) == true ->
-                    "This email is already registered. Please sign in instead."
-                e.message?.contains("rate limit", true) == true ->
-                    "Too many attempts. Please wait and try again."
-                e.message?.contains("invalid email", true) == true ->
-                    "Invalid email format."
-                else -> "Registration failed: ${e.message}"
-            }
-            Result.failure(Exception(msg))
+        } catch (e: RestException) {
+            Log.e(TAG, "signUp RestException: ${e.message}", e)
+            Result.failure(Exception(mapSignupError(e)))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "signUp SerializationException: ${e.message}", e)
+            Result.failure(Exception(mapSignupError(e)))
+        } catch (e: IOException) {
+            Log.e(TAG, "signUp IOException: ${e.message}", e)
+            Result.failure(Exception(mapSignupError(e)))
         }
     }
 
@@ -148,23 +201,24 @@ class TransactionRepository(private val context: Context) {
                 Log.d(TAG, "verifySignupOtp: Signed out after verification.")
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: RestException) {
+                Log.w(TAG, "verifySignupOtp: signOut error: ${e.message}")
+            } catch (e: IOException) {
                 Log.w(TAG, "verifySignupOtp: signOut error: ${e.message}")
             }
 
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "verifySignupOtp error: ${e.message}", e)
-            val msg = when {
-                e.message?.contains("expired", true) == true ->
-                    "OTP expired. Please request a new one."
-                e.message?.contains("invalid", true) == true ->
-                    "Invalid OTP. Please check the code."
-                else -> "Verification failed: ${e.message}"
-            }
-            Result.failure(Exception(msg))
+        } catch (e: RestException) {
+            Log.e(TAG, "verifySignupOtp RestException: ${e.message}", e)
+            Result.failure(Exception(mapOtpVerificationError(e)))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "verifySignupOtp SerializationException: ${e.message}", e)
+            Result.failure(Exception(mapOtpVerificationError(e)))
+        } catch (e: IOException) {
+            Log.e(TAG, "verifySignupOtp IOException: ${e.message}", e)
+            Result.failure(Exception(mapOtpVerificationError(e)))
         }
     }
 
@@ -177,9 +231,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "resendSignupOtp error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "resendSignupOtp RestException: ${e.message}", e)
             Result.failure(Exception("Failed to resend OTP: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "resendSignupOtp IOException: ${e.message}", e)
+            Result.failure(Exception("Failed to resend OTP: check your connection and try again."))
         }
     }
 
@@ -247,21 +304,6 @@ class TransactionRepository(private val context: Context) {
         }
     }
 
-    private fun mapLoginError(error: Throwable): String {
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("Invalid login", ignoreCase = true) ->
-                "Invalid username or password."
-            message.contains("Email not confirmed", ignoreCase = true) ->
-                "Please verify your email first."
-            message.contains("rate limit", ignoreCase = true) ->
-                "Too many attempts. Please try again later."
-            error is IOException ->
-                "No internet connection. Please check your network."
-            else -> "Login failed: ${error.message}"
-        }
-    }
-
     suspend fun signOut() {
         try {
             Log.d(TAG, "signOut: Signing out")
@@ -269,7 +311,9 @@ class TransactionRepository(private val context: Context) {
             Log.d(TAG, "signOut: Signed out successfully")
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Sign out error: ${e.message}", e)
+        } catch (e: IOException) {
             Log.e(TAG, "Sign out error: ${e.message}", e)
         }
     }
@@ -283,9 +327,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "sendPasswordResetOtp error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "sendPasswordResetOtp RestException: ${e.message}", e)
             Result.failure(Exception("Failed to send reset OTP: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "sendPasswordResetOtp IOException: ${e.message}", e)
+            Result.failure(Exception("Failed to send reset OTP: check your connection and try again."))
         }
     }
 
@@ -300,14 +347,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "verifyPasswordResetOtp error: ${e.message}", e)
-            val msg = when {
-                e.message?.contains("expired", true) == true -> "OTP expired."
-                e.message?.contains("invalid", true) == true -> "Invalid OTP."
-                else -> "Verification failed: ${e.message}"
-            }
-            Result.failure(Exception(msg))
+        } catch (e: RestException) {
+            Log.e(TAG, "verifyPasswordResetOtp RestException: ${e.message}", e)
+            Result.failure(Exception(mapOtpVerificationError(e)))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "verifyPasswordResetOtp SerializationException: ${e.message}", e)
+            Result.failure(Exception(mapOtpVerificationError(e)))
+        } catch (e: IOException) {
+            Log.e(TAG, "verifyPasswordResetOtp IOException: ${e.message}", e)
+            Result.failure(Exception(mapOtpVerificationError(e)))
         }
     }
 
@@ -318,9 +366,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "updatePassword error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "updatePassword RestException: ${e.message}", e)
             Result.failure(Exception("Failed to update password: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "updatePassword IOException: ${e.message}", e)
+            Result.failure(Exception("Failed to update password: check your connection and try again."))
         }
     }
 
@@ -361,7 +412,10 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get current user error: ${e.message}", e)
+            null
+        } catch (e: IOException) {
             Log.e(TAG, "Get current user error: ${e.message}", e)
             null
         }
@@ -374,7 +428,10 @@ class TransactionRepository(private val context: Context) {
             user?.role
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get current user role error: ${e.message}", e)
+            null
+        } catch (e: IOException) {
             Log.e(TAG, "Get current user role error: ${e.message}", e)
             null
         }
@@ -389,7 +446,10 @@ class TransactionRepository(private val context: Context) {
             userId
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get authenticated user ID error: ${e.message}", e)
+            null
+        } catch (e: IOException) {
             Log.e(TAG, "Get authenticated user ID error: ${e.message}", e)
             null
         }
@@ -401,7 +461,10 @@ class TransactionRepository(private val context: Context) {
             session?.accessToken
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get access token error: ${e.message}", e)
+            null
+        } catch (e: IOException) {
             Log.e(TAG, "Get access token error: ${e.message}", e)
             null
         }
@@ -431,7 +494,13 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get user role error: ${e.message}", e)
+            return null
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Get user role error: ${e.message}", e)
+            return null
+        } catch (e: IOException) {
             Log.e(TAG, "Get user role error: ${e.message}", e)
             return null
         }
@@ -467,7 +536,13 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get user profile error: ${e.message}", e)
+            null
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Get user profile error: ${e.message}", e)
+            null
+        } catch (e: IOException) {
             Log.e(TAG, "Get user profile error: ${e.message}", e)
             null
         }
@@ -518,9 +593,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Update profile name error: ${e.message}", e)
             Result.failure(Exception("Failed to update profile name: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "Update profile name error: ${e.message}", e)
+            Result.failure(Exception("Failed to update profile name: check your connection and try again."))
         }
     }
 
@@ -546,9 +624,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Change password error: ${e.message}", e)
             Result.failure(Exception("Failed to change password: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "Change password error: ${e.message}", e)
+            Result.failure(Exception("Failed to change password: check your connection and try again."))
         }
     }
 
@@ -627,25 +708,30 @@ class TransactionRepository(private val context: Context) {
             Result.success(newAccount)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Add e-wallet account error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "Add e-wallet account RestException: ${e.message}", e)
+            Result.failure(Exception(mapAddAccountError(e)))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Add e-wallet account SerializationException: ${e.message}", e)
+            Result.failure(Exception("Failed to add account: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "Add e-wallet account IOException: ${e.message}", e)
+            Result.failure(Exception("Failed to add account: check your connection and try again."))
+        }
+    }
 
-            val errorMessage = when {
-                e.message?.contains("duplicate key") == true ||
-                        e.message?.contains("duplicate") == true ->
-                    "Account number already exists for this wallet"
-                e.message?.contains("foreign key") == true ->
-                    "User profile not found. Please re-login."
-                e.message?.contains("permission") == true ||
-                        e.message?.contains("policy") == true ->
-                    "Permission denied. Please re-login."
-                e.message?.contains("auth") == true ||
-                        e.message?.contains("authentication") == true ->
-                    "Authentication error. Please re-login."
-                else -> "Failed to add account: ${e.message}"
-            }
-
-            Result.failure(Exception(errorMessage))
+    private fun mapAddAccountError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("duplicate key") || message.contains("duplicate") ->
+                "Account number already exists for this wallet"
+            message.contains("foreign key") ->
+                "User profile not found. Please re-login."
+            message.contains("permission") || message.contains("policy") ->
+                "Permission denied. Please re-login."
+            message.contains("auth") || message.contains("authentication") ->
+                "Authentication error. Please re-login."
+            else -> "Failed to add account: ${error.message}"
         }
     }
 
@@ -678,9 +764,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(accounts)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Get e-wallet accounts error: ${e.message}", e)
             Result.failure(Exception("Failed to load accounts: ${e.message}"))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Get e-wallet accounts error: ${e.message}", e)
+            Result.failure(Exception("Failed to load accounts: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "Get e-wallet accounts error: ${e.message}", e)
+            Result.failure(Exception("Failed to load accounts: check your connection and try again."))
         }
     }
 
@@ -719,9 +811,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "updateEWalletAccount: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "updateEWalletAccount Error: ${e.message}", e)
             Result.failure(Exception("Failed to update account: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "updateEWalletAccount Error: ${e.message}", e)
+            Result.failure(Exception("Failed to update account: check your connection and try again."))
         }
     }
 
@@ -756,9 +851,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "updateEWalletAccountName: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "updateEWalletAccountName Error: ${e.message}", e)
             Result.failure(Exception("Failed to update account name: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "updateEWalletAccountName Error: ${e.message}", e)
+            Result.failure(Exception("Failed to update account name: check your connection and try again."))
         }
     }
 
@@ -792,9 +890,12 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "deleteEWalletAccount: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "deleteEWalletAccount Error: ${e.message}", e)
             Result.failure(Exception("Failed to delete account: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "deleteEWalletAccount Error: ${e.message}", e)
+            Result.failure(Exception("Failed to delete account: check your connection and try again."))
         }
     }
 
@@ -871,9 +972,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(transactions)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "getTransactionsByEWalletAccount: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "getTransactionsByEWalletAccount Error: ${e.message}", e)
             Result.failure(Exception("Failed to load transactions: ${e.message}"))
+        } catch (e: JSONException) {
+            Log.e(TAG, "getTransactionsByEWalletAccount JSON error: ${e.message}", e)
+            Result.failure(Exception("Failed to load transactions: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "getTransactionsByEWalletAccount Error: ${e.message}", e)
+            Result.failure(Exception("Failed to load transactions: check your connection and try again."))
         }
     }
 
@@ -889,8 +996,11 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "checkIfAccountHasTransactions: Exception: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "checkIfAccountHasTransactions error: ${e.message}", e)
+            true
+        } catch (e: IOException) {
+            Log.e(TAG, "checkIfAccountHasTransactions error: ${e.message}", e)
             true
         }
     }
@@ -983,9 +1093,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(newFeeSetup)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "saveFeeTier: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "saveFeeTier error: ${e.message}", e)
             Result.failure(Exception("Failed to save fee tier: ${e.message}"))
+        } catch (e: JSONException) {
+            Log.e(TAG, "saveFeeTier JSON error: ${e.message}", e)
+            Result.failure(Exception("Failed to save fee tier: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "saveFeeTier error: ${e.message}", e)
+            Result.failure(Exception("Failed to save fee tier: check your connection and try again."))
         }
     }
 
@@ -1034,9 +1150,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(feeTiers)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "getFeeTiers: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "getFeeTiers error: ${e.message}", e)
             Result.failure(Exception("Failed to load fee tiers: ${e.message}"))
+        } catch (e: JSONException) {
+            Log.e(TAG, "getFeeTiers JSON error: ${e.message}", e)
+            Result.failure(Exception("Failed to load fee tiers: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "getFeeTiers error: ${e.message}", e)
+            Result.failure(Exception("Failed to load fee tiers: check your connection and try again."))
         }
     }
 
@@ -1090,9 +1212,12 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "updateFeeTier: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "updateFeeTier error: ${e.message}", e)
             Result.failure(Exception("Failed to update fee tier: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "updateFeeTier error: ${e.message}", e)
+            Result.failure(Exception("Failed to update fee tier: check your connection and try again."))
         }
     }
 
@@ -1129,9 +1254,12 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "deleteFeeTier: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "deleteFeeTier error: ${e.message}", e)
             Result.failure(Exception("Failed to delete fee tier: ${e.message}"))
+        } catch (e: IOException) {
+            Log.e(TAG, "deleteFeeTier error: ${e.message}", e)
+            Result.failure(Exception("Failed to delete fee tier: check your connection and try again."))
         }
     }
 
@@ -1184,10 +1312,16 @@ class TransactionRepository(private val context: Context) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "calculateFee: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "calculateFee error: ${e.message}", e)
             FeeCalculationResult(
                 fee = 0.0, tier = null, message = "Error: ${e.message}",
+                originalFee = 0.0, discountAmount = 0.0, discountPercent = 0.0
+            )
+        } catch (e: IOException) {
+            Log.e(TAG, "calculateFee error: ${e.message}", e)
+            FeeCalculationResult(
+                fee = 0.0, tier = null, message = "Error: check your connection and try again.",
                 originalFee = 0.0, discountAmount = 0.0, discountPercent = 0.0
             )
         }
@@ -1199,8 +1333,11 @@ class TransactionRepository(private val context: Context) {
             tiers.isNotEmpty()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "hasFeeTiers: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "hasFeeTiers error: ${e.message}", e)
+            false
+        } catch (e: IOException) {
+            Log.e(TAG, "hasFeeTiers error: ${e.message}", e)
             false
         }
     }
@@ -1218,7 +1355,13 @@ class TransactionRepository(private val context: Context) {
             response.isNotEmpty()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Check duplicate reference error: ${e.message}", e)
+            false
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Check duplicate reference error: ${e.message}", e)
+            false
+        } catch (e: IOException) {
             Log.e(TAG, "Check duplicate reference error: ${e.message}", e)
             false
         }
@@ -1290,45 +1433,39 @@ class TransactionRepository(private val context: Context) {
             var transactionDateTime: String? = null
 
             if (ocrResult.dateTime.isNotEmpty()) {
-                try {
-                    val dateFormats = listOf(
-                        "MMM dd, yyyy hh:mma",
-                        "MMM dd, yyyy hh:mm a",
-                        "MMM d, yyyy hh:mma",
-                        "MMM d, yyyy hh:mm a",
-                        "MMM dd, yyyy hh:mm:ss a",
-                        "MMM d, yyyy hh:mm:ss a",
-                        "MMM dd, yyyy HH:mm",
-                        "MMM d, yyyy HH:mm",
-                        "MM/dd/yyyy hh:mm a",
-                        "MM/dd/yyyy HH:mm",
-                        "dd/MM/yyyy hh:mm a",
-                        "dd/MM/yyyy HH:mm",
-                        "yyyy-MM-dd HH:mm:ss",
-                        "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                        "yyyy-MM-dd'T'HH:mm:ss"
-                    )
+                val dateFormats = listOf(
+                    "MMM dd, yyyy hh:mma",
+                    "MMM dd, yyyy hh:mm a",
+                    "MMM d, yyyy hh:mma",
+                    "MMM d, yyyy hh:mm a",
+                    "MMM dd, yyyy hh:mm:ss a",
+                    "MMM d, yyyy hh:mm:ss a",
+                    "MMM dd, yyyy HH:mm",
+                    "MMM d, yyyy HH:mm",
+                    "MM/dd/yyyy hh:mm a",
+                    "MM/dd/yyyy HH:mm",
+                    "dd/MM/yyyy hh:mm a",
+                    "dd/MM/yyyy HH:mm",
+                    "yyyy-MM-dd HH:mm:ss",
+                    "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                    "yyyy-MM-dd'T'HH:mm:ss"
+                )
 
-                    var parsedDate: Date? = null
-                    for (format in dateFormats) {
-                        try {
-                            val parser = SimpleDateFormat(format, Locale.US)
-                            parser.timeZone = phTimeZone
-                            parsedDate = parser.parse(ocrResult.dateTime)
-                            if (parsedDate != null) break
-                        } catch (_: java.text.ParseException) {
-                            // try next format
-                        }
+                var parsedDate: Date? = null
+                for (format in dateFormats) {
+                    try {
+                        val parser = SimpleDateFormat(format, Locale.US)
+                        parser.timeZone = phTimeZone
+                        parsedDate = parser.parse(ocrResult.dateTime)
+                        if (parsedDate != null) break
+                    } catch (_: java.text.ParseException) {
+                        // try next format
                     }
+                }
 
-                    if (parsedDate != null) {
-                        transactionDateTime = isoDateFormat.format(parsedDate)
-                        Log.d(TAG, "✅ OCR Date parsed: $transactionDateTime")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Date parsing error: ${e.message}")
+                if (parsedDate != null) {
+                    transactionDateTime = isoDateFormat.format(parsedDate)
+                    Log.d(TAG, "✅ OCR Date parsed: $transactionDateTime")
                 }
             }
 
@@ -1440,12 +1577,18 @@ class TransactionRepository(private val context: Context) {
             Result.success(newTransaction)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Save transaction error: ${e.message}", e)
-            if (e.message?.contains("DUPLICATE_REFERENCE") == true) {
-                return Result.failure(Exception(e.message))
-            }
             Result.failure(Exception("Failed to save transaction: ${e.message}"))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Save transaction SerializationException: ${e.message}", e)
+            Result.failure(Exception("Failed to save transaction: unexpected server response."))
+        } catch (e: JSONException) {
+            Log.e(TAG, "Save transaction JSON error: ${e.message}", e)
+            Result.failure(Exception("Failed to save transaction: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "Save transaction error: ${e.message}", e)
+            Result.failure(Exception("Failed to save transaction: check your connection and try again."))
         }
     }
 
@@ -1546,9 +1689,18 @@ class TransactionRepository(private val context: Context) {
             Result.success(transactions)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Get transactions error: ${e.message}", e)
             Result.failure(Exception("Failed to load transactions: ${e.message}"))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Get transactions SerializationException: ${e.message}", e)
+            Result.failure(Exception("Failed to load transactions: unexpected server response."))
+        } catch (e: JSONException) {
+            Log.e(TAG, "Get transactions JSON error: ${e.message}", e)
+            Result.failure(Exception("Failed to load transactions: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "Get transactions error: ${e.message}", e)
+            Result.failure(Exception("Failed to load transactions: check your connection and try again."))
         }
     }
 
@@ -1578,7 +1730,10 @@ class TransactionRepository(private val context: Context) {
             match?.customer_name
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "getCustomerNameByPhoneAndWallet error: ${e.message}", e)
+            null
+        } catch (e: IOException) {
             Log.e(TAG, "getCustomerNameByPhoneAndWallet error: ${e.message}", e)
             null
         }
@@ -1632,9 +1787,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Update printed_at error: ${e.message}", e)
             Result.failure(Exception("Failed to update printed status: ${e.message}"))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Update printed_at error: ${e.message}", e)
+            Result.failure(Exception("Failed to update printed status: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "Update printed_at error: ${e.message}", e)
+            Result.failure(Exception("Failed to update printed status: check your connection and try again."))
         }
     }
 
@@ -1678,9 +1839,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
             Log.e(TAG, "Update status error: ${e.message}", e)
             Result.failure(Exception("Failed to update transaction status: ${e.message}"))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Update status error: ${e.message}", e)
+            Result.failure(Exception("Failed to update transaction status: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "Update status error: ${e.message}", e)
+            Result.failure(Exception("Failed to update transaction status: check your connection and try again."))
         }
     }
 
@@ -1842,7 +2009,13 @@ class TransactionRepository(private val context: Context) {
             Result.success(summary)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: RestException) {
+            Log.e(TAG, "Get income summary error: ${e.message}", e)
+            Result.success(IncomeSummary())
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Get income summary error: ${e.message}", e)
+            Result.success(IncomeSummary())
+        } catch (e: IOException) {
             Log.e(TAG, "Get income summary error: ${e.message}", e)
             Result.success(IncomeSummary())
         }
@@ -1928,9 +2101,15 @@ class TransactionRepository(private val context: Context) {
             Result.success(frequentCustomers)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "getFrequentCustomers: Error: ${e.message}", e)
+        } catch (e: RestException) {
+            Log.e(TAG, "getFrequentCustomers error: ${e.message}", e)
             Result.failure(Exception("Failed to load frequent customers: ${e.message}"))
+        } catch (e: SerializationException) {
+            Log.e(TAG, "getFrequentCustomers error: ${e.message}", e)
+            Result.failure(Exception("Failed to load frequent customers: unexpected server response."))
+        } catch (e: IOException) {
+            Log.e(TAG, "getFrequentCustomers error: ${e.message}", e)
+            Result.failure(Exception("Failed to load frequent customers: check your connection and try again."))
         }
     }
 }
