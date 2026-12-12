@@ -309,12 +309,15 @@ class OCRProcessor {
                 Log.e(TAG, "OOM on attempt ${attempt + 1}: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             } catch (e: CancellationException) {
-                // Cancellation must propagate — otherwise the retry loop
-                // keeps calling processImage/delay after the caller's scope
-                // is already gone, which leaks work and can crash on the
-                // next UI interaction.
+                // Cancellation must propagate — otherwise the retry loop keeps
+                // calling processImage/delay after the caller's scope is gone.
                 throw e
             } catch (e: Exception) {
+                // Retry loop deliberately catches everything transient so it can
+                // retry with the same input. Cancellation and OOM are handled
+                // above; any other exception here is a transient OCR failure that
+                // warrants a retry, so we log and continue.
+                @Suppress("TooGenericExceptionCaught")
                 Log.e(TAG, "OCR attempt ${attempt + 1} failed: ${e.message}")
                 if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             }
@@ -368,31 +371,20 @@ class OCRProcessor {
             return processed
         }
 
-        try {
-            processed = convertToGrayscaleFast(processed)
-            Log.d(TAG, "After grayscale: ${processed.width}x${processed.height}")
+        // Both helpers handle their own failures (OOM, IAE, ISE) and return the
+        // input bitmap as a fallback. Nothing here can throw — the previous
+        // try/catch was dead code.
+        processed = convertToGrayscaleFast(processed)
+        Log.d(TAG, "After grayscale: ${processed.width}x${processed.height}")
 
-            processed = enhanceContrastAdaptive(processed)
-            Log.d(TAG, "After contrast: ${processed.width}x${processed.height}")
+        processed = enhanceContrastAdaptive(processed)
+        Log.d(TAG, "After contrast: ${processed.width}x${processed.height}")
 
-            Log.d(TAG, "✅ Image preprocessed: ${processed.width}x${processed.height}")
-            return processed
-        } catch (e: OutOfMemoryError) {
-            Log.e(TAG, "OOM during preprocessing — returning resized image")
-            return processed
-        } catch (e: RuntimeException) {
-            // Bitmap preprocessing uses Bitmap.getPixels / createBitmap /
-            // setPixels, which throw IllegalArgumentException or
-            // IllegalStateException for bad inputs. Any other RuntimeException
-            // would be a bug — but we still return the unprocessed bitmap
-            // rather than crashing the whole OCR flow on a single bad frame.
-            Log.e(TAG, "Error during preprocessing: ${e.message}")
-            return processed
-        }
+        Log.d(TAG, "✅ Image preprocessed: ${processed.width}x${processed.height}")
+        return processed
     }
 
     private fun estimateBitmapMemoryMB(bitmap: Bitmap): Long {
-        // allocationByteCount does not throw; the previous try/catch was dead code.
         return bitmap.allocationByteCount / (1024L * 1024L)
     }
 
@@ -420,10 +412,14 @@ class OCRProcessor {
         } catch (e: OutOfMemoryError) {
             Log.e(TAG, "OOM in convertToGrayscaleFast")
             return bitmap
-        } catch (e: RuntimeException) {
-            // getPixels/setPixels throw IllegalArgumentException for bad
-            // coordinates/sizes and IllegalStateException for recycled bitmaps.
+        } catch (e: IllegalArgumentException) {
+            // Bitmap.getPixels/setPixels throw IAE for bad coordinates/dimensions.
+            // Bitmap.createBitmap throws IAE for width or height <= 0.
             Log.e(TAG, "Error in convertToGrayscaleFast: ${e.message}")
+            return bitmap
+        } catch (e: IllegalStateException) {
+            // Bitmap APIs throw ISE when the bitmap has been recycled.
+            Log.e(TAG, "Bitmap recycled in convertToGrayscaleFast: ${e.message}")
             return bitmap
         }
     }
@@ -468,9 +464,11 @@ class OCRProcessor {
         } catch (e: OutOfMemoryError) {
             Log.e(TAG, "OOM in enhanceContrastAdaptive")
             return bitmap
-        } catch (e: RuntimeException) {
-            // Same reasoning as convertToGrayscaleFast.
+        } catch (e: IllegalArgumentException) {
             Log.e(TAG, "Error enhancing contrast: ${e.message}")
+            return bitmap
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Bitmap recycled in enhanceContrastAdaptive: ${e.message}")
             return bitmap
         }
     }
@@ -496,9 +494,9 @@ class OCRProcessor {
         } catch (e: OutOfMemoryError) {
             Log.e(TAG, "OOM during resize — returning original")
             bitmap
-        } catch (e: RuntimeException) {
-            // createScaledBitmap throws IllegalArgumentException for
-            // non-positive dimensions or recycled bitmaps.
+        } catch (e: IllegalArgumentException) {
+            // createScaledBitmap throws IAE for non-positive dimensions or
+            // when the source bitmap has been recycled.
             Log.e(TAG, "Error during resize: ${e.message}")
             bitmap
         }
@@ -559,9 +557,8 @@ class OCRProcessor {
             continuation.resume(finalResult)
         } catch (e: Exception) {
             // The continuation MUST be resumed on failure, otherwise the caller's
-            // coroutine hangs forever. This is why we catch broadly here — any
-            // exception (parse failure, unexpected null, OOM adjacent error) has
-            // to reach the caller as a Result.failure, not as a silent hang.
+            // coroutine hangs forever. Any exception has to reach the caller as a
+            // Result.failure, not as a silent hang.
             Log.e(TAG, "Error parsing OCR result: ${e.message}")
             continuation.resumeWithException(e)
         }
@@ -571,10 +568,9 @@ class OCRProcessor {
         try {
             recognizer.close()
             Log.d(TAG, "OCR recognizer closed successfully")
-        } catch (e: RuntimeException) {
-            // TextRecognizer.close() throws IllegalStateException if called
-            // twice; nothing to do about it here.
-            Log.e(TAG, "Error closing recognizer: ${e.message}")
+        } catch (e: IllegalStateException) {
+            // TextRecognizer.close() throws ISE only if called twice; nothing to do.
+            Log.e(TAG, "Recognizer already closed: ${e.message}")
         }
     }
 }
