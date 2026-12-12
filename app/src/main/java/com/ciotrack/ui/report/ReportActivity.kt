@@ -5,6 +5,7 @@ import android.app.DatePickerDialog
 import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -515,7 +516,7 @@ class ReportActivity : ComponentActivity() {
                 Toast.makeText(this, "Receipt printed successfully!", Toast.LENGTH_SHORT).show()
                 try {
                     repository.updatePrintedAt(transaction.id)
-                } catch (e: RuntimeException) {
+                } catch (e: IllegalStateException) {
                     Log.e("ReportActivity", "Failed to update printed_at: ${e.message}")
                 }
                 loadReport()
@@ -600,7 +601,7 @@ private fun formatPdfDateRange(startDate: Date?, endDate: Date?): String {
 private fun loadPdfLogo(context: android.content.Context): Bitmap? = try {
     BitmapFactory.decodeResource(context.resources, R.drawable.lightlogo)
         ?: BitmapFactory.decodeResource(context.resources, R.drawable.logo)
-} catch (_: RuntimeException) {
+} catch (_: Resources.NotFoundException) {
     null
 }
 

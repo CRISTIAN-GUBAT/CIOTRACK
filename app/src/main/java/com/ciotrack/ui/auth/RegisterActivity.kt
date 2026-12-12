@@ -135,70 +135,71 @@ class RegisterActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             try {
-                val emailTaken = repository.isEmailTaken(email)
-                if (emailTaken) {
-                    Toast.makeText(
-                        this@RegisterActivity,
-                        "This email is already registered. Try signing in.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@launch
-                }
-
-                val usernameTaken = repository.isUsernameTaken(username)
-                if (usernameTaken) {
-                    Toast.makeText(
-                        this@RegisterActivity,
-                        "This username is already taken. Please choose another.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@launch
-                }
-
-                val result = repository.signUp(email, username, password, storeName)
-                if (result.isSuccess) {
-                    val user = result.getOrNull()
-
-                    if (user != null && user.identities.isNullOrEmpty()) {
-                        Toast.makeText(
-                            this@RegisterActivity,
-                            "This email is already registered. Try signing in.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return@launch
-                    }
-
-                    Toast.makeText(
-                        this@RegisterActivity,
-                        "Account created. Verification code sent to $email.",
-                        Toast.LENGTH_LONG
-                    ).show()
-
-                    startActivity(
-                        Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
-                            putExtra("email", email)
-                            putExtra("username", username)
-                            putExtra("mode", "signup")
-                        }
-                    )
-                    finish()
-                } else {
-                    val error = result.exceptionOrNull()
-                    Log.e("RegisterActivity", "Sign up error: ${error?.message}", error)
-                    Toast.makeText(
-                        this@RegisterActivity,
-                        mapRegisterError(error),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+                if (!checkUniqueness(email, username)) return@launch
+                executeSignUp(email, username, password, storeName)
+            } catch (e: RuntimeException) {
                 Log.e("RegisterActivity", "Exception: ${e.message}", e)
+                Toast.makeText(this@RegisterActivity, mapRegisterError(e), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private suspend fun checkUniqueness(email: String, username: String): Boolean {
+        if (repository.isEmailTaken(email)) {
+            Toast.makeText(
+                this@RegisterActivity,
+                "This email is already registered. Try signing in.",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+
+        if (repository.isUsernameTaken(username)) {
+            Toast.makeText(
+                this@RegisterActivity,
+                "This username is already taken. Please choose another.",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+
+        return true
+    }
+
+    private fun executeSignUp(email: String, username: String, password: String, storeName: String) {
+        lifecycleScope.launch {
+            val result = repository.signUp(email, username, password, storeName)
+            if (!result.isSuccess) {
+                val error = result.exceptionOrNull()
+                Log.e("RegisterActivity", "Sign up error: ${error?.message}", error)
+                Toast.makeText(this@RegisterActivity, mapRegisterError(error), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+
+            val user = result.getOrNull()
+            if (user != null && user.identities.isNullOrEmpty()) {
                 Toast.makeText(
                     this@RegisterActivity,
-                    mapRegisterError(e),
+                    "This email is already registered. Try signing in.",
                     Toast.LENGTH_LONG
                 ).show()
+                return@launch
             }
+
+            Toast.makeText(
+                this@RegisterActivity,
+                "Account created. Verification code sent to $email.",
+                Toast.LENGTH_LONG
+            ).show()
+
+            startActivity(
+                Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
+                    putExtra("email", email)
+                    putExtra("username", username)
+                    putExtra("mode", "signup")
+                }
+            )
+            finish()
         }
     }
 
@@ -233,11 +234,7 @@ class RegisterActivity : ComponentActivity() {
         }
 
         if (password.contains('*')) {
-            Toast.makeText(
-                this,
-                "Password cannot contain the '*' character.",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this, "Password cannot contain the '*' character.", Toast.LENGTH_LONG).show()
             return false
         }
 
@@ -280,27 +277,21 @@ class RegisterActivity : ComponentActivity() {
         if (raw == "USERNAME_TAKEN" || (lower.contains("username") && lower.contains("taken"))) {
             return "This username is already taken. Please choose another."
         }
-
         if (lower.containsAny(EmailExistsKeywords)) {
             return "This email is already registered. Try signing in."
         }
-
         if (lower.contains("invalid email") || lower.contains("email format")) {
             return "Please enter a valid email address."
         }
-
         if (lower.contains("weak password") || lower.contains("password should")) {
             return "Password is too weak. Use a stronger password."
         }
-
         if (lower.contains("rate limit") || lower.contains("too many")) {
             return "Too many attempts. Please try again later."
         }
-
         if (lower.containsAny(NetworkErrorKeywords)) {
             return "No internet connection. Please check your network."
         }
-
         return "Something went wrong. Please try again."
     }
 

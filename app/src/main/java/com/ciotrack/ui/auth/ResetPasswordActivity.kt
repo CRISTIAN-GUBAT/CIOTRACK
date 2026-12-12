@@ -82,6 +82,44 @@ class ResetPasswordActivity : ComponentActivity() {
 }
 
 @Composable
+private fun PasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    visible: Boolean,
+    onToggleVisibility: () -> Unit,
+    isLoading: Boolean
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = primaryColor,
+            unfocusedBorderColor = outlineColor
+        ),
+        enabled = !isLoading,
+        trailingIcon = {
+            IconButton(onClick = onToggleVisibility, enabled = !isLoading) {
+                Icon(
+                    if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    "Toggle", tint = onSurfaceVariant
+                )
+            }
+        }
+    )
+}
+
+@Composable
 fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
     var newPassword by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
@@ -91,7 +129,6 @@ fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val outlineColor = MaterialTheme.colorScheme.outline
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -106,58 +143,37 @@ fun ResetPasswordScreen(onResetClick: (String, String) -> Unit) {
             )
 
             Spacer(Modifier.height(16.dp))
-            Text("New Password", style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold, color = primaryColor)
+            Text(
+                "New Password",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = primaryColor
+            )
             Spacer(Modifier.height(8.dp))
-            Text("Enter your new password",
-                style = MaterialTheme.typography.bodyMedium, color = onSurfaceVariant)
+            Text(
+                "Enter your new password",
+                style = MaterialTheme.typography.bodyMedium,
+                color = onSurfaceVariant
+            )
             Spacer(Modifier.height(24.dp))
 
-            OutlinedTextField(
+            PasswordField(
                 value = newPassword,
                 onValueChange = { newPassword = it },
-                label = { Text("New Password") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = primaryColor,
-                    unfocusedBorderColor = outlineColor
-                ),
-                trailingIcon = {
-                    IconButton(onClick = { showPass = !showPass }) {
-                        Icon(
-                            if (showPass) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            "Toggle", tint = onSurfaceVariant
-                        )
-                    }
-                }
+                label = "New Password",
+                visible = showPass,
+                onToggleVisibility = { showPass = !showPass },
+                isLoading = isLoading
             )
             Spacer(Modifier.height(12.dp))
 
-            OutlinedTextField(
+            PasswordField(
                 value = confirmPassword,
                 onValueChange = { confirmPassword = it },
-                label = { Text("Confirm New Password") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = primaryColor,
-                    unfocusedBorderColor = outlineColor
-                ),
-                trailingIcon = {
-                    IconButton(onClick = { showConfirm = !showConfirm }) {
-                        Icon(
-                            if (showConfirm) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            "Toggle", tint = onSurfaceVariant
-                        )
-                    }
-                }
+                label = "Confirm New Password",
+                visible = showConfirm,
+                onToggleVisibility = { showConfirm = !showConfirm },
+                isLoading = isLoading
             )
             Spacer(Modifier.height(24.dp))
 

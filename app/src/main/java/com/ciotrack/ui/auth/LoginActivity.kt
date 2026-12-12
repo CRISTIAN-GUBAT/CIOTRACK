@@ -66,6 +66,32 @@ class LoginActivity : ComponentActivity() {
             }
         })
 
+        checkExistingSession()
+
+        setContent {
+            CIOTRACKTheme {
+                LoginScreen(
+                    initialUsername = prefilledUsername ?: "",
+                    onLoginClick = { username, password, onComplete ->
+                        performLogin(username, password, onComplete)
+                    },
+                    onRegisterClick = {
+                        startActivity(Intent(this, RegisterActivity::class.java))
+                    },
+                    onForgotPasswordClick = { showForgotPasswordDialog = true }
+                )
+
+                if (showForgotPasswordDialog) {
+                    ForgotPasswordDialog(
+                        onDismiss = { showForgotPasswordDialog = false },
+                        onSendOtp = { email -> handleSendOtp(email) }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun checkExistingSession() {
         lifecycleScope.launch {
             val user = repository.getCurrentUser()
 
@@ -90,52 +116,28 @@ class LoginActivity : ComponentActivity() {
                 navigateToRoleBasedDashboard(user.role, isFirstLogin = false)
             }
         }
+    }
 
-        setContent {
-            CIOTRACKTheme {
-                LoginScreen(
-                    initialUsername = prefilledUsername ?: "",
-                    onLoginClick = { username, password, onComplete ->
-                        performLogin(username, password, onComplete)
-                    },
-                    onRegisterClick = {
-                        startActivity(Intent(this, RegisterActivity::class.java))
-                    },
-                    onForgotPasswordClick = { showForgotPasswordDialog = true }
+    private fun handleSendOtp(email: String) {
+        showForgotPasswordDialog = false
+        lifecycleScope.launch {
+            val result = repository.sendPasswordResetOtp(email)
+            if (result.isSuccess) {
+                Toast.makeText(
+                    this@LoginActivity,
+                    "Reset code sent to $email. Check your inbox.",
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(
+                    Intent(this@LoginActivity, VerifyOtpActivity::class.java).apply {
+                        putExtra("email", email)
+                        putExtra("mode", "reset")
+                    }
                 )
-
-                if (showForgotPasswordDialog) {
-                    ForgotPasswordDialog(
-                        onDismiss = { showForgotPasswordDialog = false },
-                        onSendOtp = { email ->
-                            showForgotPasswordDialog = false
-                            lifecycleScope.launch {
-                                val result = repository.sendPasswordResetOtp(email)
-                                if (result.isSuccess) {
-                                    Toast.makeText(
-                                        this@LoginActivity,
-                                        "Reset code sent to $email. Check your inbox.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                    startActivity(
-                                        Intent(this@LoginActivity, VerifyOtpActivity::class.java).apply {
-                                            putExtra("email", email)
-                                            putExtra("mode", "reset")
-                                        }
-                                    )
-                                } else {
-                                    val safeMsg = mapLoginError(result.exceptionOrNull())
-                                    Log.e("LoginActivity", "OTP send error: ${result.exceptionOrNull()?.message}")
-                                    Toast.makeText(
-                                        this@LoginActivity,
-                                        safeMsg,
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        }
-                    )
-                }
+            } else {
+                val safeMsg = mapLoginError(result.exceptionOrNull())
+                Log.e("LoginActivity", "OTP send error: ${result.exceptionOrNull()?.message}")
+                Toast.makeText(this@LoginActivity, safeMsg, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -144,18 +146,7 @@ class LoginActivity : ComponentActivity() {
     private fun performLogin(username: String, password: String, onComplete: () -> Unit) {
         if (isNavigating) { onComplete(); return }
 
-        if (username.isEmpty() || password.isEmpty()) {
-            Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
-            onComplete(); return
-        }
-        if (username.contains("@")) {
-            Toast.makeText(this, "Please enter your username, not your email.", Toast.LENGTH_LONG).show()
-            onComplete(); return
-        }
-        if (username.contains(" ")) {
-            Toast.makeText(this, "Username cannot contain spaces.", Toast.LENGTH_LONG).show()
-            onComplete(); return
-        }
+        if (!validateLoginInput(username, password)) { onComplete(); return }
 
         val exactUsername = username.trim()
 
@@ -163,48 +154,55 @@ class LoginActivity : ComponentActivity() {
             try {
                 val result = repository.signIn(exactUsername, password)
                 if (result.isSuccess) {
-                    val user = result.getOrNull()
-                    if (user != null) {
-                        val isFirstLogin = !hasLoggedInBefore(user.username)
-                        val greeting = if (isFirstLogin) {
-                            "Welcome, ${user.username}!"
-                        } else {
-                            "Welcome back, ${user.username}!"
-                        }
-                        Toast.makeText(
-                            this@LoginActivity,
-                            greeting,
-                            Toast.LENGTH_SHORT
-                        ).show()
-
-                        markLoggedIn(user.username)
-                        setLoggedInAt(System.currentTimeMillis())
-
-                        isNavigating = true
-                        delay(300)
-                        onComplete()
-                        navigateToRoleBasedDashboard(user.role, isFirstLogin)
-                    } else {
-                        Toast.makeText(
-                            this@LoginActivity,
-                            "Login failed. Please try again.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        onComplete()
-                    }
+                    handleLoginSuccess(result.getOrNull(), onComplete)
                 } else {
                     val error = result.exceptionOrNull()
                     Log.e("LoginActivity", "Login error: ${error?.message}", error)
-                    val msg = mapLoginError(error)
-                    Toast.makeText(this@LoginActivity, msg, Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@LoginActivity, mapLoginError(error), Toast.LENGTH_LONG).show()
                     onComplete()
                 }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
+            } catch (e: RuntimeException) {
                 Log.e("LoginActivity", "Exception: ${e.message}", e)
                 Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show()
                 onComplete()
             }
         }
+    }
+
+    private fun validateLoginInput(username: String, password: String): Boolean {
+        if (username.isEmpty() || password.isEmpty()) {
+            Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (username.contains("@")) {
+            Toast.makeText(this, "Please enter your username, not your email.", Toast.LENGTH_LONG).show()
+            return false
+        }
+        if (username.contains(" ")) {
+            Toast.makeText(this, "Username cannot contain spaces.", Toast.LENGTH_LONG).show()
+            return false
+        }
+        return true
+    }
+
+    private suspend fun handleLoginSuccess(user: com.ciotrack.data.models.UserResponse?, onComplete: () -> Unit) {
+        if (user == null) {
+            Toast.makeText(this@LoginActivity, "Login failed. Please try again.", Toast.LENGTH_LONG).show()
+            onComplete()
+            return
+        }
+
+        val isFirstLogin = !hasLoggedInBefore(user.username)
+        val greeting = if (isFirstLogin) "Welcome, ${user.username}!" else "Welcome back, ${user.username}!"
+        Toast.makeText(this@LoginActivity, greeting, Toast.LENGTH_SHORT).show()
+
+        markLoggedIn(user.username)
+        setLoggedInAt(System.currentTimeMillis())
+
+        isNavigating = true
+        delay(300)
+        onComplete()
+        navigateToRoleBasedDashboard(user.role, isFirstLogin)
     }
 
     private fun mapLoginError(error: Throwable?): String {
@@ -220,15 +218,12 @@ class LoginActivity : ComponentActivity() {
         if (lower.containsAny(NetworkErrorKeywords)) {
             return "No internet connection. Please check your network."
         }
-
         if (lower.containsAny(InvalidCredentialsKeywords)) {
             return "Invalid username or password."
         }
-
         if (lower.containsAny(ParseErrorKeywords)) {
             return "Invalid username or password."
         }
-
         if (lower.contains("archived") || lower.contains("disabled")) {
             return "Account archived. Please contact admin."
         }
@@ -238,7 +233,6 @@ class LoginActivity : ComponentActivity() {
         if (lower.contains("rate limit") || lower.contains("too many")) {
             return "Too many attempts. Please try again later."
         }
-
         return "Something went wrong. Please try again."
     }
 
