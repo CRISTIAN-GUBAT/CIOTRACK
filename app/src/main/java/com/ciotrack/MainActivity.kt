@@ -30,9 +30,9 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             try {
-                // ✅ NOTE: Admin account is created via SQL, NOT via app code
-                // ✅ Admin: username='admin', password='password'
-                // ✅ No need for createAdminAccountIfNotExists() here
+                // ✅ NOTE: Admin account is created directly via the database SQL script.
+                // ✅ Please refer to your database configuration for the admin credentials.
+                // ✅ No need to auto-create the admin account from the app code.
 
                 val user = repository.getCurrentUser()
                 Log.d("MainActivity", "Current user: $user")
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     Log.d("MainActivity", "No user, navigating to Login")
                     navigateToLogin()
                 }
-            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
+            } catch (e: Throwable) { // ✅ Kept as Throwable to satisfy previous Lint warnings
                 Log.e("MainActivity", "Error: ${e.message}", e)
                 isLoading = false
                 navigateToLogin()
