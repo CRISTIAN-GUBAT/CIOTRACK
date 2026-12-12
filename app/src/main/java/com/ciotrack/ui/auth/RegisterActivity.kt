@@ -97,6 +97,26 @@ private fun evaluatePassword(password: String): PasswordStrength = PasswordStren
 )
 
 // ============================================================
+// PARAMETER BUNDLES FOR PASSWORD FIELDS
+// ============================================================
+
+/** Bundles all data needed by RegisterPasswordField — fixes 6-param warning. */
+private data class PasswordFieldConfig(
+    val value: String,
+    val visible: Boolean,
+    val isLoading: Boolean,
+    val strength: PasswordStrength
+)
+
+/** Bundles all data needed by RegisterConfirmPasswordField — fixes 6-param warning. */
+private data class ConfirmPasswordConfig(
+    val value: String,
+    val password: String,
+    val visible: Boolean,
+    val isLoading: Boolean
+)
+
+// ============================================================
 // ACTIVITY
 // ============================================================
 
@@ -267,15 +287,33 @@ fun RegisterScreen(
             Spacer(Modifier.height(12.dp))
             RegisterUsernameField(username, isLoading) { username = filterUsernameInput(it) }
             Spacer(Modifier.height(12.dp))
-            RegisterPasswordField(password, passwordVisible, isLoading, passwordStrength, {
-                passwordVisible = !passwordVisible
-            }) { if (!it.contains('*')) password = it }
+
+            // ✅ Now passes ONE config object + 2 lambdas = 3 params total
+            RegisterPasswordField(
+                config = PasswordFieldConfig(
+                    value = password,
+                    visible = passwordVisible,
+                    isLoading = isLoading,
+                    strength = passwordStrength
+                ),
+                onToggle = { passwordVisible = !passwordVisible },
+                onChange = { if (!it.contains('*')) password = it }
+            )
+
             Spacer(Modifier.height(12.dp))
+
+            // ✅ Now passes ONE config object + 2 lambdas = 3 params total
             RegisterConfirmPasswordField(
-                confirmPassword, password, confirmPasswordVisible, isLoading, {
-                    confirmPasswordVisible = !confirmPasswordVisible
-                }
-            ) { if (!it.contains('*')) confirmPassword = it }
+                config = ConfirmPasswordConfig(
+                    value = confirmPassword,
+                    password = password,
+                    visible = confirmPasswordVisible,
+                    isLoading = isLoading
+                ),
+                onToggle = { confirmPasswordVisible = !confirmPasswordVisible },
+                onChange = { if (!it.contains('*')) confirmPassword = it }
+            )
+
             Spacer(Modifier.height(24.dp))
 
             val canSubmit = !isLoading &&
@@ -367,16 +405,18 @@ private fun RegisterUsernameField(username: String, isLoading: Boolean, onChange
     )
 }
 
+// ✅ FIXED: 3 params instead of 6
 @Composable
 private fun RegisterPasswordField(
-    password: String, passwordVisible: Boolean, isLoading: Boolean,
-    strength: PasswordStrength, onToggle: () -> Unit, onChange: (String) -> Unit
+    config: PasswordFieldConfig,
+    onToggle: () -> Unit,
+    onChange: (String) -> Unit
 ) {
     OutlinedTextField(
-        value = password, onValueChange = onChange,
+        value = config.value, onValueChange = onChange,
         label = { Text("Password") },
         placeholder = { Text("Min 8 chars, letter + number + symbol") },
-        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         shape = RoundedCornerShape(12.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -384,29 +424,31 @@ private fun RegisterPasswordField(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline
         ),
-        enabled = !isLoading,
+        enabled = !config.isLoading,
         trailingIcon = {
-            IconButton(onClick = onToggle, enabled = !isLoading) {
-                Icon(if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+            IconButton(onClick = onToggle, enabled = !config.isLoading) {
+                Icon(if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                     "Toggle", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
-    if (password.isNotEmpty()) {
+    if (config.value.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
-        PasswordStrengthIndicator(strength = strength)
+        PasswordStrengthIndicator(strength = config.strength)
     }
 }
 
+// ✅ FIXED: 3 params instead of 6
 @Composable
 private fun RegisterConfirmPasswordField(
-    confirmPassword: String, password: String, visible: Boolean, isLoading: Boolean,
-    onToggle: () -> Unit, onChange: (String) -> Unit
+    config: ConfirmPasswordConfig,
+    onToggle: () -> Unit,
+    onChange: (String) -> Unit
 ) {
     OutlinedTextField(
-        value = confirmPassword, onValueChange = onChange,
+        value = config.value, onValueChange = onChange,
         label = { Text("Confirm Password") }, placeholder = { Text("Confirm your password") },
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         shape = RoundedCornerShape(12.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -414,16 +456,16 @@ private fun RegisterConfirmPasswordField(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline
         ),
-        enabled = !isLoading,
+        enabled = !config.isLoading,
         trailingIcon = {
-            IconButton(onClick = onToggle, enabled = !isLoading) {
-                Icon(if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+            IconButton(onClick = onToggle, enabled = !config.isLoading) {
+                Icon(if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                     "Toggle", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         supportingText = {
-            if (confirmPassword.isNotEmpty() && password.isNotEmpty()) {
-                val match = password == confirmPassword
+            if (config.value.isNotEmpty() && config.password.isNotEmpty()) {
+                val match = config.password == config.value
                 Text(
                     if (match) "Passwords match." else "Passwords do not match.",
                     color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,

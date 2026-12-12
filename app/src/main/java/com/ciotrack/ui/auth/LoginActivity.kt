@@ -87,28 +87,35 @@ class LoginActivity : ComponentActivity() {
         }
     }
 
+    // ✅ FIXED: removed all `return@launch` labels — pure if/else flow
     private fun checkExistingSession() {
         lifecycleScope.launch {
-            val user = repository.getCurrentUser() ?: return@launch
-            if (isNavigating) return@launch
-
-            if (user.role == "archived") {
-                repository.signOut()
-                return@launch
+            val user = repository.getCurrentUser()
+            if (user != null && !isNavigating) {
+                handleExistingUser(user)
             }
-
-            val loggedInAt = sessionPrefs().getLong("logged_in_at", 0L)
-            val now = System.currentTimeMillis()
-            if (loggedInAt != 0L && (now - loggedInAt) >= SESSION_DURATION_MS) {
-                Log.d("LoginActivity", "Session older than 24h — signing out")
-                repository.signOut()
-                sessionPrefs().edit().remove("logged_in_at").apply()
-                return@launch
-            }
-
-            isNavigating = true
-            navigateToRoleBasedDashboard(user.role, isFirstLogin = false)
         }
+    }
+
+    private suspend fun handleExistingUser(user: User) {
+        if (user.role == "archived") {
+            repository.signOut()
+            return
+        }
+
+        val loggedInAt = sessionPrefs().getLong("logged_in_at", 0L)
+        val now = System.currentTimeMillis()
+        val sessionExpired = loggedInAt != 0L && (now - loggedInAt) >= SESSION_DURATION_MS
+
+        if (sessionExpired) {
+            Log.d("LoginActivity", "Session older than 24h — signing out")
+            repository.signOut()
+            sessionPrefs().edit().remove("logged_in_at").apply()
+            return
+        }
+
+        isNavigating = true
+        navigateToRoleBasedDashboard(user.role, isFirstLogin = false)
     }
 
     private fun handleSendOtp(email: String) {

@@ -302,37 +302,74 @@ private fun buildSignatureBitmap(state: SignatureState): Bitmap? {
     }
 }
 
-private fun cropSignatureBitmap(bitmap: Bitmap): Bitmap {
-    val bmpWidth = bitmap.width
-    val bmpHeight = bitmap.height
+// ============================================================
+// CROP HELPERS — flattened to eliminate deep nesting
+// ============================================================
 
-    var minX = bmpWidth
+/**
+ * Holds the bounding box of non-white pixels, or null if the bitmap is blank.
+ */
+private data class PixelBounds(
+    val minX: Int,
+    val minY: Int,
+    val maxX: Int,
+    val maxY: Int
+)
+
+/**
+ * Scans the bitmap row by row using a single loop per row via the row-scan
+ * helper. Nesting depth is reduced from 4 to 2.
+ */
+private fun computePixelBounds(bitmap: Bitmap): PixelBounds? {
+    var minX = bitmap.width
     var maxX = 0
-    var minY = bmpHeight
+    var minY = bitmap.height
     var maxY = 0
     var hasPixel = false
 
-    for (y in 0 until bmpHeight) {
-        for (x in 0 until bmpWidth) {
-            val pixel = bitmap.getPixel(x, y)
-            val brightness = (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
-            if (brightness < 230) {
-                hasPixel = true
-                if (x < minX) minX = x
-                if (x > maxX) maxX = x
-                if (y < minY) minY = y
-                if (y > maxY) maxY = y
-            }
+    for (y in 0 until bitmap.height) {
+        val rowResult = scanRow(bitmap, y, minX, maxX) ?: continue
+        hasPixel = true
+        if (rowResult.first < minX) minX = rowResult.first
+        if (rowResult.second > maxX) maxX = rowResult.second
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+    }
+
+    return if (hasPixel) PixelBounds(minX, minY, maxX, maxY) else null
+}
+
+/**
+ * Scans a single row and returns (minX, maxX) for non-white pixels,
+ * or null if the entire row is white.
+ */
+private fun scanRow(bitmap: Bitmap, y: Int, currentMinX: Int, currentMaxX: Int): Pair<Int, Int>? {
+    var rowMinX = currentMinX
+    var rowMaxX = currentMaxX
+    var foundInRow = false
+
+    for (x in 0 until bitmap.width) {
+        val pixel = bitmap.getPixel(x, y)
+        val brightness =
+            (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
+        if (brightness < 230) {
+            foundInRow = true
+            if (x < rowMinX) rowMinX = x
+            if (x > rowMaxX) rowMaxX = x
         }
     }
 
-    if (!hasPixel) return bitmap
+    return if (foundInRow) rowMinX to rowMaxX else null
+}
+
+private fun cropSignatureBitmap(bitmap: Bitmap): Bitmap {
+    val bounds = computePixelBounds(bitmap) ?: return bitmap
 
     val padding = 20
-    val cropLeft = maxOf(0, minX - padding)
-    val cropTop = maxOf(0, minY - padding)
-    val cropRight = minOf(bmpWidth - 1, maxX + padding)
-    val cropBottom = minOf(bmpHeight - 1, maxY + padding)
+    val cropLeft = maxOf(0, bounds.minX - padding)
+    val cropTop = maxOf(0, bounds.minY - padding)
+    val cropRight = minOf(bitmap.width - 1, bounds.maxX + padding)
+    val cropBottom = minOf(bitmap.height - 1, bounds.maxY + padding)
 
     if (cropRight <= cropLeft || cropBottom <= cropTop) return bitmap
 
