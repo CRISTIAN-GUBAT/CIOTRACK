@@ -127,8 +127,11 @@ class OCRProcessor {
         val missingPhone = primary.customerPhone.isEmpty()
         val missingDate = primary.dateTime.isEmpty() || primary.dateTime == "Unknown"
 
-        // Nothing to improve — return EWalletParser result as-is
-        if (!missingRef && !missingName && !missingAmount && !missingPhone && !missingDate) {
+        // 👇 FIX: Extracted the long condition into a variable to reduce complexity
+        val allFieldsPresent = !missingRef && !missingName && !missingAmount &&
+                !missingPhone && !missingDate
+
+        if (allFieldsPresent) {
             Log.d(TAG, "🟣 Maya: EWalletParser already complete — no merge needed")
             return primary
         }
@@ -187,7 +190,6 @@ class OCRProcessor {
                             Log.d(TAG, extractedText)
                             Log.d(TAG, "=== END EXTRACTED TEXT ===")
 
-                            // ✅ Maya-aware routing (EWalletParser first, EWalletParser2 merges)
                             val result = parseExtractedText(extractedText, walletType)
 
                             val finalResult = if (result.dateTime.isEmpty() || result.dateTime == "Unknown") {

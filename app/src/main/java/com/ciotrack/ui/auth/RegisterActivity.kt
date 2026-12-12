@@ -128,68 +128,13 @@ class RegisterActivity : ComponentActivity() {
         password: String,
         confirmPassword: String
     ) {
-        if (email.isEmpty() || storeName.isEmpty() || username.isEmpty() ||
-            password.isEmpty() || confirmPassword.isEmpty()) {
-            Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        if (!isValidEmail(email)) {
-            Toast.makeText(this, "Please enter a valid email address.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (storeName.length < 2) {
-            Toast.makeText(this, "Store name must be at least 2 characters.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (username.length !in 3..30) {
-            Toast.makeText(this, "Username must be 3–30 characters.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (password.contains('*')) {
-            Toast.makeText(
-                this,
-                "Password cannot contain the '*' character.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (password.length < 8) {
-            Toast.makeText(this, "Password must be at least 8 characters.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (password.none { it.isLetter() }) {
-            Toast.makeText(this, "Password must contain at least 1 letter.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (password.none { it.isDigit() }) {
-            Toast.makeText(this, "Password must contain at least 1 number.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (password.none { it in ALLOWED_SPECIAL_CHARS }) {
-            Toast.makeText(
-                this,
-                "Password must contain at least 1 special character (!@#\$%^& etc.).",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (password != confirmPassword) {
-            Toast.makeText(this, "Passwords do not match.", Toast.LENGTH_LONG).show()
+        // 👇 Extracted complex condition into a helper validation function
+        if (!validateInputs(email, storeName, username, password, confirmPassword)) {
             return
         }
 
         lifecycleScope.launch {
             try {
-                // Pre-check email availability (fail-closed)
                 val emailTaken = try {
                     repository.isEmailTaken(email)
                 } catch (e: Exception) {
@@ -210,7 +155,6 @@ class RegisterActivity : ComponentActivity() {
                     return@launch
                 }
 
-                // Pre-check username availability (fail-closed)
                 val usernameTaken = try {
                     repository.isUsernameTaken(username)
                 } catch (e: Exception) {
@@ -235,7 +179,6 @@ class RegisterActivity : ComponentActivity() {
                 if (result.isSuccess) {
                     val user = result.getOrNull()
 
-                    // Supabase returns empty identities when email already registered
                     if (user != null && user.identities.isNullOrEmpty()) {
                         Toast.makeText(
                             this@RegisterActivity,
@@ -279,46 +222,119 @@ class RegisterActivity : ComponentActivity() {
         }
     }
 
+    private fun validateInputs(
+        email: String,
+        storeName: String,
+        username: String,
+        password: String,
+        confirmPassword: String
+    ): Boolean {
+        if (email.isEmpty() || storeName.isEmpty() || username.isEmpty() ||
+            password.isEmpty() || confirmPassword.isEmpty()) {
+            Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        if (!isValidEmail(email)) {
+            Toast.makeText(this, "Please enter a valid email address.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        if (storeName.length < 2) {
+            Toast.makeText(this, "Store name must be at least 2 characters.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        if (username.length !in 3..30) {
+            Toast.makeText(this, "Username must be 3–30 characters.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        if (password.contains('*')) {
+            Toast.makeText(
+                this,
+                "Password cannot contain the '*' character.",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+
+        if (password.length < 8) {
+            Toast.makeText(this, "Password must be at least 8 characters.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        if (password.none { it.isLetter() }) {
+            Toast.makeText(this, "Password must contain at least 1 letter.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        if (password.none { it.isDigit() }) {
+            Toast.makeText(this, "Password must contain at least 1 number.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        if (password.none { it in ALLOWED_SPECIAL_CHARS }) {
+            Toast.makeText(
+                this,
+                "Password must contain at least 1 special character (!@#\$%^& etc.).",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+
+        if (password != confirmPassword) {
+            Toast.makeText(this, "Passwords do not match.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        return true
+    }
+
     private fun mapRegisterError(error: Throwable?): String {
         val raw = error?.message ?: ""
         val lower = raw.lowercase()
 
-        return when {
-            // Username already taken (from signUp's USERNAME_TAKEN marker or RPC text)
-            raw == "USERNAME_TAKEN" ||
-                    (lower.contains("username") && lower.contains("taken")) ->
-                "This username is already taken. Please choose another."
-
-            lower.contains("already registered") ||
-                    lower.contains("already exists") ||
-                    lower.contains("user already") ||
-                    lower.contains("email exists") ->
-                "This email is already registered. Try signing in."
-
-            lower.contains("invalid email") ||
-                    lower.contains("email format") ->
-                "Please enter a valid email address."
-
-            lower.contains("weak password") ||
-                    lower.contains("password should") ->
-                "Password is too weak. Use a stronger password."
-
-            lower.contains("rate limit") ||
-                    lower.contains("too many") ->
-                "Too many attempts. Please try again later."
-
-            lower.contains("unable to resolve host") ||
-                    lower.contains("no address associated") ||
-                    lower.contains("failed to connect") ||
-                    lower.contains("timeout") ||
-                    lower.contains("connection refused") ||
-                    lower.contains("network") ||
-                    lower.contains("socket") ->
-                "No internet connection. Please check your network."
-
-            else ->
-                "Something went wrong. Please try again."
+        if (raw == "USERNAME_TAKEN" || (lower.contains("username") && lower.contains("taken"))) {
+            return "This username is already taken. Please choose another."
         }
+
+        if (lower.containsAny(EmailExistsKeywords)) {
+            return "This email is already registered. Try signing in."
+        }
+
+        if (lower.contains("invalid email") || lower.contains("email format")) {
+            return "Please enter a valid email address."
+        }
+
+        if (lower.contains("weak password") || lower.contains("password should")) {
+            return "Password is too weak. Use a stronger password."
+        }
+
+        if (lower.contains("rate limit") || lower.contains("too many")) {
+            return "Too many attempts. Please try again later."
+        }
+
+        if (lower.containsAny(NetworkErrorKeywords)) {
+            return "No internet connection. Please check your network."
+        }
+
+        return "Something went wrong. Please try again."
+    }
+
+    private fun String.containsAny(keywords: List<String>): Boolean {
+        return keywords.any { this.contains(it) }
+    }
+
+    companion object {
+        private val EmailExistsKeywords = listOf(
+            "already registered", "already exists", "user already", "email exists"
+        )
+
+        private val NetworkErrorKeywords = listOf(
+            "unable to resolve host", "no address associated", "failed to connect",
+            "timeout", "connection refused", "network", "socket"
+        )
     }
 }
 

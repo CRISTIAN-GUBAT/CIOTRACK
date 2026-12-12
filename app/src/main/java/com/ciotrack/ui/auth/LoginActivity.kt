@@ -52,7 +52,6 @@ class LoginActivity : ComponentActivity() {
 
     private var showForgotPasswordDialog by mutableStateOf(false)
 
-    // 24 hours in milliseconds
     private val SESSION_DURATION_MS = 24L * 60L * 60L * 1000L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,8 +60,6 @@ class LoginActivity : ComponentActivity() {
 
         prefilledUsername = intent.getStringExtra("registered_username")
 
-        // ✅ Modern replacement for deprecated onBackPressed()
-        // On login screen, back minimizes the app instead of closing abruptly
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 moveTaskToBack(true)
@@ -74,12 +71,10 @@ class LoginActivity : ComponentActivity() {
 
             if (user != null && !isNavigating) {
                 if (user.role == "archived") {
-                    // archived → sign out, but do NOT navigate (stay on login)
                     repository.signOut()
                     return@launch
                 }
 
-                // ✅ 24-hour session check
                 val loggedInAt = getLoggedInAt()
                 val now = System.currentTimeMillis()
                 val isWithin24h = loggedInAt == 0L || (now - loggedInAt) < SESSION_DURATION_MS
@@ -92,7 +87,6 @@ class LoginActivity : ComponentActivity() {
                 }
 
                 isNavigating = true
-                // ✅ Session restore = NOT first login
                 navigateToRoleBasedDashboard(user.role, isFirstLogin = false)
             }
         }
@@ -170,7 +164,6 @@ class LoginActivity : ComponentActivity() {
                 if (result.isSuccess) {
                     val user = result.getOrNull()
                     if (user != null) {
-                        // ✅ First time = "Welcome", returning = "Welcome back"
                         val isFirstLogin = !hasLoggedInBefore(user.username)
                         val greeting = if (isFirstLogin) {
                             "Welcome, ${user.username}!"
@@ -184,14 +177,11 @@ class LoginActivity : ComponentActivity() {
                         ).show()
 
                         markLoggedIn(user.username)
-
-                        // ✅ Record login timestamp for 24h window
                         setLoggedInAt(System.currentTimeMillis())
 
                         isNavigating = true
                         delay(300)
                         onComplete()
-                        // ✅ Pass the first-login flag to the Dashboard
                         navigateToRoleBasedDashboard(user.role, isFirstLogin)
                     } else {
                         Toast.makeText(
@@ -226,40 +216,15 @@ class LoginActivity : ComponentActivity() {
         if (error is SSLException) return "Secure connection failed. Please try again."
         if (error is IOException) return "No internet connection. Please check your network."
 
-        if (lower.contains("unable to resolve host") ||
-            lower.contains("no address associated") ||
-            lower.contains("network is unreachable") ||
-            lower.contains("failed to connect") ||
-            lower.contains("timeout") ||
-            lower.contains("timed out") ||
-            lower.contains("connection refused") ||
-            lower.contains("connection reset") ||
-            lower.contains("network error") ||
-            lower.contains("unknownhost") ||
-            lower.contains("socket") ||
-            lower.contains("internet")) {
+        if (lower.containsAny(NetworkErrorKeywords)) {
             return "No internet connection. Please check your network."
         }
 
-        if (lower.contains("invalid") ||
-            lower.contains("incorrect") ||
-            lower.contains("unauthorized") ||
-            lower.contains("wrong") ||
-            lower.contains("credentials") ||
-            lower.contains("401") ||
-            lower.contains("invalid_grant") ||
-            lower.contains("invalid login") ||
-            lower.contains("invalid password") ||
-            lower.contains("user not found") ||
-            lower.contains("email not confirmed")) {
+        if (lower.containsAny(InvalidCredentialsKeywords)) {
             return "Invalid username or password."
         }
 
-        if (lower.contains("unexpected token") ||
-            lower.contains("syntaxerror") ||
-            lower.contains("json") ||
-            lower.contains("parse") ||
-            lower.contains("end of input")) {
+        if (lower.containsAny(ParseErrorKeywords)) {
             return "Invalid username or password."
         }
 
@@ -274,6 +239,10 @@ class LoginActivity : ComponentActivity() {
         }
 
         return "Something went wrong. Please try again."
+    }
+
+    private fun String.containsAny(keywords: List<String>): Boolean {
+        return keywords.any { this.contains(it) }
     }
 
     private fun navigateToRoleBasedDashboard(role: String, isFirstLogin: Boolean = false) {
@@ -291,8 +260,6 @@ class LoginActivity : ComponentActivity() {
         startActivity(intent)
         finish()
     }
-
-    // ---- 24h session helpers ----
 
     private fun getLoggedInAt(): Long {
         return getSharedPreferences("ciotrack_session", MODE_PRIVATE)
@@ -313,8 +280,6 @@ class LoginActivity : ComponentActivity() {
             .apply()
     }
 
-    // ---- First-login tracking helpers ----
-
     private fun hasLoggedInBefore(username: String): Boolean {
         return getSharedPreferences("ciotrack_session", MODE_PRIVATE)
             .getBoolean("has_logged_in_$username", false)
@@ -325,6 +290,24 @@ class LoginActivity : ComponentActivity() {
             .edit()
             .putBoolean("has_logged_in_$username", true)
             .apply()
+    }
+
+    companion object {
+        private val NetworkErrorKeywords = listOf(
+            "unable to resolve host", "no address associated", "network is unreachable",
+            "failed to connect", "timeout", "timed out", "connection refused",
+            "connection reset", "network error", "unknownhost", "socket", "internet"
+        )
+
+        private val InvalidCredentialsKeywords = listOf(
+            "invalid", "incorrect", "unauthorized", "wrong", "credentials",
+            "401", "invalid_grant", "invalid login", "invalid password",
+            "user not found", "email not confirmed"
+        )
+
+        private val ParseErrorKeywords = listOf(
+            "unexpected token", "syntaxerror", "json", "parse", "end of input"
+        )
     }
 }
 
