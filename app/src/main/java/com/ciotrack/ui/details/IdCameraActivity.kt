@@ -1,6 +1,7 @@
 package com.ciotrack.ui.details
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,6 +83,14 @@ private data class ProxyProcessInput(
     val frameRect: Rect?
 )
 
+private data class CameraState(
+    val imageCapture: ImageCapture? = null,
+    val previewView: PreviewView? = null,
+    val frameRect: Rect? = null,
+    val isCapturing: Boolean = false,
+    val capturedBitmap: Bitmap? = null
+)
+
 // ============================================================
 // ACTIVITY
 // ============================================================
@@ -91,7 +101,6 @@ class IdCameraActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         setContent {
@@ -100,10 +109,10 @@ class IdCameraActivity : ComponentActivity() {
                     onBackClick = { finish() },
                     onImageConfirmed = { bitmap ->
                         val file = saveBitmapToTemp(bitmap)
-                        val resultIntent = android.content.Intent().apply {
-                            putExtra("id_picture_path", file.absolutePath)
-                        }
-                        setResult(RESULT_OK, resultIntent)
+                        setResult(
+                            RESULT_OK,
+                            Intent().apply { putExtra("id_picture_path", file.absolutePath) }
+                        )
                         finish()
                     }
                 )
@@ -135,20 +144,10 @@ fun IdCameraScreen(
     onImageConfirmed: (Bitmap) -> Unit
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val density = LocalDensity.current
-
-    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    var previewView by remember { mutableStateOf<PreviewView?>(null) }
-    var frameRect by remember { mutableStateOf<Rect?>(null) }
-    var isCapturing by remember { mutableStateOf(false) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var hasCameraPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.CAMERA
-            ) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
         )
     }
 
@@ -162,9 +161,7 @@ fun IdCameraScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        }
+        if (!hasCameraPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     if (!hasCameraPermission) {
@@ -175,45 +172,54 @@ fun IdCameraScreen(
         return
     }
 
+    CameraContent(onBackClick = onBackClick, onImageConfirmed = onImageConfirmed)
+}
+
+// ============================================================
+// CAMERA CONTENT (stateful)
+// ============================================================
+
+@Composable
+private fun CameraContent(
+    onBackClick: () -> Unit,
+    onImageConfirmed: (Bitmap) -> Unit
+) {
+    val context = LocalContext.current
+    var state by remember { mutableStateOf(CameraState()) }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        CameraPreviewView(
-            lifecycleOwner = lifecycleOwner,
-            onPreviewReady = { pv -> previewView = pv },
-            onCaptureReady = { capture -> imageCapture = capture }
+        CameraLayer(
+            onPreviewReady = { state = state.copy(previewView = it) },
+            onCaptureReady = { state = state.copy(imageCapture = it) },
+            onFrameRectComputed = { state = state.copy(frameRect = it) }
         )
 
-        CameraViewfinderOverlay(
-            density = density,
-            onFrameRectComputed = { frameRect = it }
-        )
-
-        BackButton(onClick = onBackClick)
-
-        CaptureProgressOverlay(visible = isCapturing)
-
-        CaptureButton(
-            onClick = {
+        CameraControls(
+            onBackClick = onBackClick,
+            onCapture = {
                 onCaptureButtonClick(
                     request = CaptureRequest(
-                        isCapturing = isCapturing,
-                        imageCapture = imageCapture,
-                        previewView = previewView,
-                        frameRect = frameRect,
+                        isCapturing = state.isCapturing,
+                        imageCapture = state.imageCapture,
+                        previewView = state.previewView,
+                        frameRect = state.frameRect,
                         context = context
                     ),
-                    onCapturingChanged = { isCapturing = it },
-                    onCaptured = { bitmap -> capturedBitmap = bitmap }
+                    onCapturingChanged = { state = state.copy(isCapturing = it) },
+                    onCaptured = { state = state.copy(capturedBitmap = it) }
                 )
             }
         )
 
-        capturedBitmap?.let { bmp ->
+        CaptureProgressOverlay(visible = state.isCapturing)
+
+        state.capturedBitmap?.let { bmp ->
             CapturePreviewOverlay(
                 bitmap = bmp,
-                onRetake = { capturedBitmap = null },
+                onRetake = { state = state.copy(capturedBitmap = null) },
                 onUsePhoto = {
                     onImageConfirmed(bmp)
-                    capturedBitmap = null
+                    state = state.copy(capturedBitmap = null)
                 }
             )
         }
@@ -221,7 +227,45 @@ fun IdCameraScreen(
 }
 
 // ============================================================
-// CAPTURE BUTTON HANDLER — 3 params
+// CAMERA LAYER (preview + viewfinder)
+// ============================================================
+
+@Composable
+private fun CameraLayer(
+    onPreviewReady: (PreviewView) -> Unit,
+    onCaptureReady: (ImageCapture) -> Unit,
+    onFrameRectComputed: (Rect?) -> Unit
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val density = LocalDensity.current
+
+    CameraPreviewView(
+        lifecycleOwner = lifecycleOwner,
+        onPreviewReady = onPreviewReady,
+        onCaptureReady = onCaptureReady
+    )
+
+    CameraViewfinderOverlay(
+        density = density,
+        onFrameRectComputed = onFrameRectComputed
+    )
+}
+
+// ============================================================
+// CAMERA CONTROLS (back + capture button)
+// ============================================================
+
+@Composable
+private fun BoxScope.CameraControls(
+    onBackClick: () -> Unit,
+    onCapture: () -> Unit
+) {
+    BackButton(onClick = onBackClick)
+    CaptureButton(onClick = onCapture)
+}
+
+// ============================================================
+// CAPTURE BUTTON HANDLER
 // ============================================================
 
 private fun onCaptureButtonClick(
@@ -249,14 +293,12 @@ private fun onCaptureButtonClick(
             onCapturingChanged(false)
             onCaptured(bitmap)
         },
-        onError = {
-            onCapturingChanged(false)
-        }
+        onError = { onCapturingChanged(false) }
     )
 }
 
 // ============================================================
-// PERMISSION / CAMERA VIEWS (unchanged)
+// PERMISSION / CAMERA VIEWS
 // ============================================================
 
 @Composable
@@ -342,7 +384,7 @@ private fun CameraPreviewView(
 
 @Composable
 private fun CameraViewfinderOverlay(
-    density: androidx.compose.ui.unit.Density,
+    density: Density,
     onFrameRectComputed: (Rect?) -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -463,7 +505,7 @@ private fun BoxScope.CaptureButton(onClick: () -> Unit) {
 }
 
 // ============================================================
-// CAPTURE PREVIEW OVERLAY — split into 2 sub-composables
+// CAPTURE PREVIEW OVERLAY
 // ============================================================
 
 @Composable
@@ -491,12 +533,7 @@ private fun CapturePreviewOverlay(
 
 @Composable
 private fun CapturePreviewHeader() {
-    Text(
-        "Check if the ID is clear",
-        color = Color.White,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold
-    )
+    Text("Check if the ID is clear", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     Spacer(modifier = Modifier.height(4.dp))
     Text(
         "Use Photo to confirm, or Retake to capture again",
@@ -596,7 +633,7 @@ private fun captureIdPhoto(
 }
 
 // ============================================================
-// IMAGE PROCESSING — 4 params
+// IMAGE PROCESSING
 // ============================================================
 
 private fun processCapturedImageForProxy(
@@ -607,16 +644,12 @@ private fun processCapturedImageForProxy(
 ) {
     try {
         val bitmap = input.image.toBitmap()
-
         val cropped = cropUsingPreviewView(
             fullBitmap = bitmap,
             previewView = input.previewView,
             frameRect = input.frameRect
         )
-
-        ContextCompat.getMainExecutor(context).execute {
-            onImageCaptured(cropped)
-        }
+        ContextCompat.getMainExecutor(context).execute { onImageCaptured(cropped) }
     } catch (e: IllegalStateException) {
         Log.e("IdCamera", "Image state error: ${e.message}", e)
         ContextCompat.getMainExecutor(context).execute {

@@ -48,17 +48,16 @@ class VerifyOtpActivity : ComponentActivity() {
                         performVerify(email, username, otp, mode, setLoading)
                     },
                     onResendClick = { performResend(email, mode) },
-                    onBackClick = {
-                        if (mode == "reset") {
-                            startActivity(Intent(this, LoginActivity::class.java))
-                        } else {
-                            startActivity(Intent(this, RegisterActivity::class.java))
-                        }
-                        finish()
-                    }
+                    onBackClick = { navigateBack(mode) }
                 )
             }
         }
+    }
+
+    private fun navigateBack(mode: String) {
+        val target = if (mode == "reset") LoginActivity::class.java else RegisterActivity::class.java
+        startActivity(Intent(this, target))
+        finish()
     }
 
     private fun performVerify(
@@ -76,36 +75,20 @@ class VerifyOtpActivity : ComponentActivity() {
         lifecycleScope.launch {
             setLoading(true)
             try {
-                runVerify(email, username, otp, mode)
+                if (mode == "signup") handleSignupVerify(email, username, otp)
+                else handleResetVerify(email, otp)
             } finally {
                 setLoading(false)
             }
         }
     }
 
-    private suspend fun runVerify(
-        email: String,
-        username: String,
-        otp: String,
-        mode: String
-    ) {
-        if (mode == "signup") {
-            handleSignupVerify(email, username, otp)
-        } else {
-            handleResetVerify(email, otp)
-        }
-    }
-
     private suspend fun handleSignupVerify(email: String, username: String, otp: String) {
         val result = repository.verifySignupOtp(email, otp)
         if (result.isSuccess) {
-            Toast.makeText(
-                this@VerifyOtpActivity,
-                "Email verified! Please log in.",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this, "Email verified! Please log in.", Toast.LENGTH_LONG).show()
             startActivity(
-                Intent(this@VerifyOtpActivity, LoginActivity::class.java).apply {
+                Intent(this, LoginActivity::class.java).apply {
                     putExtra("registered_username", username)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                 }
@@ -120,8 +103,7 @@ class VerifyOtpActivity : ComponentActivity() {
         val result = repository.verifyPasswordResetOtp(email, otp)
         if (result.isSuccess) {
             startActivity(
-                Intent(this@VerifyOtpActivity, ResetPasswordActivity::class.java)
-                    .apply { putExtra("email", email) }
+                Intent(this, ResetPasswordActivity::class.java).apply { putExtra("email", email) }
             )
             finish()
         } else {
@@ -131,7 +113,7 @@ class VerifyOtpActivity : ComponentActivity() {
 
     private fun showVerificationError(error: Throwable?) {
         Toast.makeText(
-            this@VerifyOtpActivity,
+            this,
             error?.message ?: "Verification failed",
             Toast.LENGTH_LONG
         ).show()
@@ -139,17 +121,11 @@ class VerifyOtpActivity : ComponentActivity() {
 
     private fun performResend(email: String, mode: String) {
         lifecycleScope.launch {
-            val result = if (mode == "signup") {
-                repository.resendSignupOtp(email)
-            } else {
-                repository.sendPasswordResetOtp(email)
-            }
+            val result = if (mode == "signup") repository.resendSignupOtp(email)
+            else repository.sendPasswordResetOtp(email)
+
             if (result.isSuccess) {
-                Toast.makeText(
-                    this@VerifyOtpActivity,
-                    "OTP resent to $email",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this@VerifyOtpActivity, "OTP resent to $email", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(
                     this@VerifyOtpActivity,
@@ -161,7 +137,10 @@ class VerifyOtpActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// ============================================================
+// SCREEN
+// ============================================================
+
 @Composable
 fun VerifyOtpScreen(
     email: String,
@@ -171,19 +150,10 @@ fun VerifyOtpScreen(
 ) {
     var otp by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val isOtpValid = otp.length == 8
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Verify Email") },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick, enabled = !isLoading) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        }
+        topBar = { OtpTopBar(isLoading = isLoading, onBackClick = onBackClick) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -193,60 +163,93 @@ fun VerifyOtpScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                "Enter OTP",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = primaryColor
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "We sent an 8-digit code to $email",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            OtpHeader(email = email)
+            OtpInputField(
+                otp = otp,
+                isLoading = isLoading,
+                onOtpChange = { otp = it }
             )
             Spacer(Modifier.height(24.dp))
-
-            OutlinedTextField(
-                value = otp,
-                onValueChange = { otp = it.filter { c -> c.isDigit() }.take(8) },
-                label = { Text("8-digit code") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                enabled = !isLoading
+            OtpVerifyButton(
+                isLoading = isLoading,
+                isOtpValid = isOtpValid,
+                onClick = { onVerifyClick(otp) { isLoading = it } }
             )
-
-            Spacer(Modifier.height(24.dp))
-
-            Button(
-                onClick = {
-                    if (!isLoading && otp.length == 8) {
-                        onVerifyClick(otp) { newLoading -> isLoading = newLoading }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(12.dp),
-                enabled = !isLoading && otp.length == 8
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text("Verify", fontWeight = FontWeight.Bold)
-                }
-            }
-
             Spacer(Modifier.height(16.dp))
             TextButton(onClick = onResendClick, enabled = !isLoading) {
-                Text("Resend OTP", color = primaryColor)
+                Text("Resend OTP", color = MaterialTheme.colorScheme.primary)
             }
+        }
+    }
+}
+
+// ============================================================
+// SUB-COMPOSABLES
+// ============================================================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OtpTopBar(isLoading: Boolean, onBackClick: () -> Unit) {
+    TopAppBar(
+        title = { Text("Verify Email") },
+        navigationIcon = {
+            IconButton(onClick = onBackClick, enabled = !isLoading) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            }
+        }
+    )
+}
+
+@Composable
+private fun OtpHeader(email: String) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    Text(
+        "Enter OTP",
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        color = primaryColor
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "We sent an 8-digit code to $email",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(24.dp))
+}
+
+@Composable
+private fun OtpInputField(otp: String, isLoading: Boolean, onOtpChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = otp,
+        onValueChange = { newValue -> onOtpChange(newValue.filter { it.isDigit() }.take(8)) },
+        label = { Text("8-digit code") },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        enabled = !isLoading
+    )
+}
+
+@Composable
+private fun OtpVerifyButton(isLoading: Boolean, isOtpValid: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = { if (!isLoading && isOtpValid) onClick() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        shape = RoundedCornerShape(12.dp),
+        enabled = !isLoading && isOtpValid
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Text("Verify", fontWeight = FontWeight.Bold)
         }
     }
 }
