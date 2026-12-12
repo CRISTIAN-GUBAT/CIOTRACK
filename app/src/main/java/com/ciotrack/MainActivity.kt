@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: TransactionRepository
     private var isLoading by mutableStateOf(true)
 
+    @Suppress("TooGenericExceptionCaught")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)

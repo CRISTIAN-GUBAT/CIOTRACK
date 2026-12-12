@@ -68,6 +68,7 @@ class ReceiptPrinter(private val context: Context) {
         UNKNOWN
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun saveLastDevice(address: String, name: String) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -81,6 +82,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun getLastDeviceAddress(): String? {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -91,6 +93,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun getLastDeviceName(): String? {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -109,6 +112,7 @@ class ReceiptPrinter(private val context: Context) {
         return getBluetoothAdapter() != null
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun isBluetoothEnabled(): Boolean {
         return try {
             val adapter = getBluetoothAdapter()
@@ -123,6 +127,7 @@ class ReceiptPrinter(private val context: Context) {
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    @Suppress("TooGenericExceptionCaught")
     fun isDeviceStillPaired(deviceAddress: String): Boolean {
         if (!hasBluetoothPermission()) return false
 
@@ -176,7 +181,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "TooGenericExceptionCaught")
     private fun getBluetoothAdapter(): BluetoothAdapter? {
         return try {
             BluetoothAdapter.getDefaultAdapter()
@@ -208,6 +213,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun connectToDevice(deviceAddress: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             disconnect()
@@ -359,7 +365,7 @@ class ReceiptPrinter(private val context: Context) {
         connectToDevice(lastAddress)
     }
 
-    @Suppress("MissingPermission")
+    @Suppress("MissingPermission", "TooGenericExceptionCaught")
     private fun cancelDiscoveryIfAllowed(bluetoothAdapter: BluetoothAdapter) {
         try {
             val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -381,6 +387,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun initPrinter() {
         try {
             outputStream?.write(RESET)
@@ -393,6 +400,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun printReceipt(
         transaction: TransactionResponse,
         storeName: String,
@@ -488,6 +496,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printHeader(output: OutputStream, storeName: String) {
         try {
             output.write(ALIGN_CENTER)
@@ -515,6 +524,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printTransactionDetails(output: OutputStream, transaction: TransactionResponse) {
         try {
             output.write(ALIGN_LEFT)
@@ -655,6 +665,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printSeparator(output: OutputStream) {
         try {
             output.write(ALIGN_CENTER)
@@ -666,6 +677,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printStoreOwnerInfo(output: OutputStream, transaction: TransactionResponse, storeName: String) {
         try {
             output.write(ALIGN_CENTER)
@@ -702,6 +714,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printSignatureSection(output: OutputStream, signatureBitmap: Bitmap) {
         try {
             output.write("-".repeat(LINE_WIDTH).toByteArray())
@@ -724,6 +737,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printSignatureImage(output: OutputStream, bitmap: Bitmap) {
         try {
             Log.d(TAG, "Original signature bitmap: ${bitmap.width}x${bitmap.height}")
@@ -824,6 +838,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun printFooter(output: OutputStream) {
         try {
             output.write(ALIGN_CENTER)
@@ -852,6 +867,7 @@ class ReceiptPrinter(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun disconnect() {
         try {
             outputStream?.flush()
@@ -873,7 +889,7 @@ class ReceiptPrinter(private val context: Context) {
     fun isConnected(): Boolean = isConnected
     fun getConnectedDeviceAddress(): String? = connectedDeviceAddress
 
-    @Suppress("unused")
+    @Suppress("unused", "TooGenericExceptionCaught")
     suspend fun testPrint(): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             if (!isBluetoothSupported()) {

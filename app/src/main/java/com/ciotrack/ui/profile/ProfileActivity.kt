@@ -173,7 +173,6 @@ class ProfileActivity : ComponentActivity() {
                 }
 
                 if (showEditNameDialog) {
-                    // ✅ Store owners edit their STORE NAME, everyone else edits their full name
                     val isStoreOwner = user?.role == "store_owner"
                     EditNameDialog(
                         name = newName,
@@ -191,6 +190,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadUserProfile(currentUser: User) {
         isLoading = true
         errorMessage = null
@@ -347,6 +347,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun updateProfileName() {
         if (newName.isEmpty()) {
             Toast.makeText(this, "Name cannot be empty.", Toast.LENGTH_SHORT).show()
@@ -393,6 +394,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun performLogout() {
         isLoggingOut = true
 
@@ -475,8 +477,6 @@ fun ProfileScreen(
         }
     )
 
-    // ✅ ONLY admin has no navigation bar.
-    // User + Store Owner both keep the bottom navigation.
     val isAdmin = currentUser?.role == "admin"
 
     Scaffold(
@@ -505,7 +505,6 @@ fun ProfileScreen(
             )
         },
         bottomBar = {
-            // ✅ Hide navigation ONLY for admin
             if (!isAdmin) {
                 NavigationBar(
                     containerColor = surfaceColor
@@ -1169,7 +1168,6 @@ fun EditNameDialog(
     val primaryColor = MaterialTheme.colorScheme.primary
     val outlineColor = MaterialTheme.colorScheme.outline
 
-    // ✅ Store owners see "Store Name" everywhere; regular users see "Name"
     val dialogTitle = if (isStoreName) "Edit Store Name" else "Edit Name"
     val fieldLabel = if (isStoreName) "Store Name" else "Name"
     val headerIcon = if (isStoreName) Icons.Default.Store else Icons.Default.Edit

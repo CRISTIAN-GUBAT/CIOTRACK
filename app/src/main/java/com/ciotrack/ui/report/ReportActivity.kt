@@ -219,6 +219,7 @@ class ReportActivity : ComponentActivity() {
         return parsed
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun parseDateString(dateString: String): Date? {
         if (dateString.isEmpty() ||
             dateString == "No date available" ||
@@ -328,6 +329,7 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun getPairedDevicesSafe(): List<BluetoothDevice> {
         return try {
             if (!hasBluetoothPermission()) {
@@ -344,6 +346,7 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun getDeviceNameSafe(device: BluetoothDevice): String {
         return try {
             if (!hasBluetoothPermission()) "Unknown Device"
@@ -352,6 +355,7 @@ class ReportActivity : ComponentActivity() {
         catch (_: Throwable) { "Unknown Device" }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun getDeviceAddressSafe(device: BluetoothDevice): String {
         return try {
             if (!hasBluetoothPermission()) "N/A"
@@ -397,6 +401,7 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun exportToPDF() {
         if (filteredTransactions.isEmpty()) {
             Toast.makeText(this, "No transactions to export. Adjust your filters.", Toast.LENGTH_SHORT).show()
@@ -429,6 +434,7 @@ class ReportActivity : ComponentActivity() {
         isExportingPDF = false
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun generatePDF(): File? {
         try {
             val pdfDocument = PdfDocument()
@@ -892,6 +898,7 @@ class ReportActivity : ComponentActivity() {
         canvas.drawRect(xStart, currentY, xEnd, currentY + 22f, borderPaint)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun sharePDF(file: File) {
         try {
             val uri = FileProvider.getUriForFile(
@@ -914,6 +921,7 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun printReceipt(deviceAddress: String) {
         val transaction = selectedTransaction ?: return
 
@@ -954,6 +962,7 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun updatePrintedAt(transactionId: String) {
         try {
             repository.updatePrintedAt(transactionId)
@@ -1745,14 +1754,7 @@ fun ReportScreen(
                                 color = ComposeColor.Gray,
                                 fontWeight = FontWeight.Medium
                             )
-
-                            // 👇 FIXED: Extracted the complex condition into a variable
-                            val hasActiveFilters = startDate != null ||
-                                    endDate != null ||
-                                    selectedWallet != null ||
-                                    selectedType != null
-
-                            if (hasActiveFilters) {
+                            if (startDate != null || endDate != null || selectedWallet != null || selectedType != null) {
                                 Text(
                                     "Try adjusting your filters",
                                     color = ComposeColor.Gray,

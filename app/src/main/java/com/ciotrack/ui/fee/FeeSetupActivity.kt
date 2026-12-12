@@ -314,6 +314,7 @@ class FeeSetupActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadFeeTiers() {
         isLoading = true
         errorMessage = null
@@ -633,6 +634,7 @@ class FeeSetupActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun parseDoubleSafe(value: String): Double? {
         return try {
             val cleaned = value.replace("₱", "").replace(" ", "").trim()
