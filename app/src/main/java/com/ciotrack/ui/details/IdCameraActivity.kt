@@ -57,12 +57,26 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 // ============================================================
-// CAPTURE CONFIG — bundles camera-binding state
+// BUNDLED STATE
 // ============================================================
 
 private data class CaptureConfig(
     val context: android.content.Context,
     val imageCapture: ImageCapture,
+    val previewView: PreviewView,
+    val frameRect: Rect?
+)
+
+private data class CaptureRequest(
+    val isCapturing: Boolean,
+    val imageCapture: ImageCapture?,
+    val previewView: PreviewView?,
+    val frameRect: Rect?,
+    val context: android.content.Context
+)
+
+private data class ProxyProcessInput(
+    val image: ImageProxy,
     val previewView: PreviewView,
     val frameRect: Rect?
 )
@@ -112,7 +126,7 @@ class IdCameraActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN — orchestrator only
+// MAIN SCREEN
 // ============================================================
 
 @Composable
@@ -180,11 +194,13 @@ fun IdCameraScreen(
         CaptureButton(
             onClick = {
                 onCaptureButtonClick(
-                    isCapturing = isCapturing,
-                    imageCapture = imageCapture,
-                    previewView = previewView,
-                    frameRect = frameRect,
-                    context = context,
+                    request = CaptureRequest(
+                        isCapturing = isCapturing,
+                        imageCapture = imageCapture,
+                        previewView = previewView,
+                        frameRect = frameRect,
+                        context = context
+                    ),
                     onCapturingChanged = { isCapturing = it },
                     onCaptured = { bitmap -> capturedBitmap = bitmap }
                 )
@@ -205,22 +221,18 @@ fun IdCameraScreen(
 }
 
 // ============================================================
-// CAPTURE BUTTON HANDLER — label-free
+// CAPTURE BUTTON HANDLER — 3 params
 // ============================================================
 
 private fun onCaptureButtonClick(
-    isCapturing: Boolean,
-    imageCapture: ImageCapture?,
-    previewView: PreviewView?,
-    frameRect: Rect?,
-    context: android.content.Context,
+    request: CaptureRequest,
     onCapturingChanged: (Boolean) -> Unit,
     onCaptured: (Bitmap) -> Unit
 ) {
-    if (isCapturing) return
+    if (request.isCapturing) return
 
-    if (imageCapture == null || previewView == null) {
-        Toast.makeText(context, "Camera not ready", Toast.LENGTH_SHORT).show()
+    if (request.imageCapture == null || request.previewView == null) {
+        Toast.makeText(request.context, "Camera not ready", Toast.LENGTH_SHORT).show()
         return
     }
 
@@ -228,10 +240,10 @@ private fun onCaptureButtonClick(
 
     captureIdPhoto(
         config = CaptureConfig(
-            context = context,
-            imageCapture = imageCapture,
-            previewView = previewView,
-            frameRect = frameRect
+            context = request.context,
+            imageCapture = request.imageCapture,
+            previewView = request.previewView,
+            frameRect = request.frameRect
         ),
         onImageCaptured = { bitmap ->
             onCapturingChanged(false)
@@ -244,14 +256,11 @@ private fun onCaptureButtonClick(
 }
 
 // ============================================================
-// PERMISSION DENIED OVERLAY
+// PERMISSION / CAMERA VIEWS (unchanged)
 // ============================================================
 
 @Composable
-private fun PermissionDeniedOverlay(
-    onGrantClick: () -> Unit,
-    onCancelClick: () -> Unit
-) {
+private fun PermissionDeniedOverlay(onGrantClick: () -> Unit, onCancelClick: () -> Unit) {
     Box(
         modifier = Modifier.fillMaxSize().background(Color.Black),
         contentAlignment = Alignment.Center
@@ -259,20 +268,12 @@ private fun PermissionDeniedOverlay(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Camera permission needed", color = Color.White, fontSize = 16.sp)
             Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = onGrantClick) {
-                Text("Grant Permission")
-            }
+            Button(onClick = onGrantClick) { Text("Grant Permission") }
             Spacer(modifier = Modifier.height(8.dp))
-            TextButton(onClick = onCancelClick) {
-                Text("Cancel", color = Color.White)
-            }
+            TextButton(onClick = onCancelClick) { Text("Cancel", color = Color.White) }
         }
     }
 }
-
-// ============================================================
-// CAMERA PREVIEW VIEW
-// ============================================================
 
 @Composable
 private fun CameraPreviewView(
@@ -295,11 +296,9 @@ private fun CameraPreviewView(
             cameraProviderFuture.addListener({
                 try {
                     val provider = cameraProviderFuture.get()
-
                     val preview = Preview.Builder().build().also {
                         it.setSurfaceProvider(pv.surfaceProvider)
                     }
-
                     val capture = ImageCapture.Builder()
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setJpegQuality(85)
@@ -323,7 +322,6 @@ private fun CameraPreviewView(
                         preview,
                         capture
                     )
-
                     onCaptureReady(capture)
                 } catch (e: IllegalArgumentException) {
                     Log.e("IdCamera", "Camera bind arg error: ${e.message}", e)
@@ -342,10 +340,6 @@ private fun CameraPreviewView(
     )
 }
 
-// ============================================================
-// CAMERA VIEWFINDER OVERLAY
-// ============================================================
-
 @Composable
 private fun CameraViewfinderOverlay(
     density: androidx.compose.ui.unit.Density,
@@ -354,7 +348,6 @@ private fun CameraViewfinderOverlay(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidthPx = with(density) { maxWidth.toPx() }
         val screenHeightPx = with(density) { maxHeight.toPx() }
-
         val frameWidthPx = screenWidthPx * 0.90f
         val frameHeightPx = frameWidthPx / 1.586f
 
@@ -382,9 +375,7 @@ private fun CameraViewfinderOverlay(
                         .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
-
                 Spacer(modifier = Modifier.height(12.dp))
-
                 Box(
                     modifier = Modifier
                         .width(frameWidthPx.toDp())
@@ -393,9 +384,7 @@ private fun CameraViewfinderOverlay(
                 ) {
                     ViewfinderCornerBrackets()
                 }
-
                 Spacer(modifier = Modifier.height(12.dp))
-
                 Text(
                     "Make sure the ID is clear and well-lit",
                     color = Color.White,
@@ -423,10 +412,6 @@ private fun ViewfinderCornerBrackets() {
     }
 }
 
-// ============================================================
-// BACK BUTTON
-// ============================================================
-
 @Composable
 private fun BoxScope.BackButton(onClick: () -> Unit) {
     IconButton(
@@ -440,10 +425,6 @@ private fun BoxScope.BackButton(onClick: () -> Unit) {
     }
 }
 
-// ============================================================
-// CAPTURE PROGRESS OVERLAY
-// ============================================================
-
 @Composable
 private fun CaptureProgressOverlay(visible: Boolean) {
     AnimatedVisibility(
@@ -453,30 +434,17 @@ private fun CaptureProgressOverlay(visible: Boolean) {
         modifier = Modifier.fillMaxSize()
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.7f)),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(
-                color = Color(0xFF1A73E8),
-                modifier = Modifier.size(56.dp)
-            )
+            CircularProgressIndicator(color = Color(0xFF1A73E8), modifier = Modifier.size(56.dp))
         }
     }
 }
 
-// ============================================================
-// CAPTURE BUTTON
-// ============================================================
-
 @Composable
 private fun BoxScope.CaptureButton(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = 40.dp)
-    ) {
+    Box(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)) {
         IconButton(
             onClick = onClick,
             modifier = Modifier
@@ -495,7 +463,7 @@ private fun BoxScope.CaptureButton(onClick: () -> Unit) {
 }
 
 // ============================================================
-// CAPTURE PREVIEW OVERLAY
+// CAPTURE PREVIEW OVERLAY — split into 2 sub-composables
 // ============================================================
 
 @Composable
@@ -505,89 +473,92 @@ private fun CapturePreviewOverlay(
     onUsePhoto: () -> Unit
 ) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.92f)),
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)),
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                "Check if the ID is clear",
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "Use Photo to confirm, or Retake to capture again",
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 12.sp
-            )
-
+            CapturePreviewHeader()
             Spacer(modifier = Modifier.height(16.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.586f)
-                    .border(2.dp, Color(0xFF1A73E8), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Captured ID preview",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
-                )
-            }
-
+            CapturePreviewImage(bitmap = bitmap)
             Spacer(modifier = Modifier.height(24.dp))
+            CapturePreviewButtons(onRetake = onRetake, onUsePhoto = onUsePhoto)
+        }
+    }
+}
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onRetake,
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp, Color.White.copy(alpha = 0.6f)
-                    )
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Retake", fontWeight = FontWeight.Medium)
-                }
+@Composable
+private fun CapturePreviewHeader() {
+    Text(
+        "Check if the ID is clear",
+        color = Color.White,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        "Use Photo to confirm, or Retake to capture again",
+        color = Color.White.copy(alpha = 0.75f),
+        fontSize = 12.sp
+    )
+}
 
-                Button(
-                    onClick = onUsePhoto,
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1A73E8),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Use Photo", fontWeight = FontWeight.Medium)
-                }
-            }
+@Composable
+private fun CapturePreviewImage(bitmap: Bitmap) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1.586f)
+            .border(2.dp, Color(0xFF1A73E8), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "Captured ID preview",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
+    }
+}
+
+@Composable
+private fun CapturePreviewButtons(onRetake: () -> Unit, onUsePhoto: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedButton(
+            onClick = onRetake,
+            modifier = Modifier.weight(1f).height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.6f))
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Retake", fontWeight = FontWeight.Medium)
+        }
+
+        Button(
+            onClick = onUsePhoto,
+            modifier = Modifier.weight(1f).height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF1A73E8),
+                contentColor = Color.White
+            )
+        ) {
+            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Use Photo", fontWeight = FontWeight.Medium)
         }
     }
 }
 
 // ============================================================
-// CAPTURE ID PHOTO — now takes CaptureConfig (3 params total)
+// CAPTURE
 // ============================================================
 
 private fun captureIdPhoto(
@@ -600,8 +571,13 @@ private fun captureIdPhoto(
         object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 Thread {
-                    processCapturedImage(
-                        input = config,
+                    processCapturedImageForProxy(
+                        input = ProxyProcessInput(
+                            image = image,
+                            previewView = config.previewView,
+                            frameRect = config.frameRect
+                        ),
+                        context = config.context,
                         onImageCaptured = onImageCaptured,
                         onError = onError
                     )
@@ -620,36 +596,22 @@ private fun captureIdPhoto(
 }
 
 // ============================================================
-// IMAGE PROCESSING
+// IMAGE PROCESSING — 4 params
 // ============================================================
 
-private fun processCapturedImage(
-    input: CaptureConfig,
-    onImageCaptured: (Bitmap) -> Unit,
-    onError: () -> Unit
-) {
-    val image = input.imageCapture.let { null } // placeholder — see below
-    // NOTE: processCapturedImage now receives CaptureConfig which no longer
-    // carries the ImageProxy directly, because the ImageProxy is delivered
-    // synchronously inside onCaptureSuccess. So the real processing still
-    // happens there. See processCapturedImageForProxy below.
-}
-
 private fun processCapturedImageForProxy(
+    input: ProxyProcessInput,
     context: android.content.Context,
-    image: ImageProxy,
-    previewView: PreviewView,
-    frameRect: Rect?,
     onImageCaptured: (Bitmap) -> Unit,
     onError: () -> Unit
 ) {
     try {
-        val bitmap = image.toBitmap()
+        val bitmap = input.image.toBitmap()
 
         val cropped = cropUsingPreviewView(
             fullBitmap = bitmap,
-            previewView = previewView,
-            frameRect = frameRect
+            previewView = input.previewView,
+            frameRect = input.frameRect
         )
 
         ContextCompat.getMainExecutor(context).execute {
@@ -668,7 +630,7 @@ private fun processCapturedImageForProxy(
             onError()
         }
     } finally {
-        image.close()
+        input.image.close()
     }
 }
 
@@ -699,15 +661,10 @@ private fun cropUsingPreviewView(
     val pvX = pvLocation[0]
     val pvY = pvLocation[1]
 
-    val frameLeftLocal = (frameRect.left - pvX).toFloat()
-    val frameTopLocal = (frameRect.top - pvY).toFloat()
-    val frameRightLocal = (frameRect.right - pvX).toFloat()
-    val frameBottomLocal = (frameRect.bottom - pvY).toFloat()
-
-    val clampedLeft = frameLeftLocal.coerceIn(0f, pvWidth)
-    val clampedTop = frameTopLocal.coerceIn(0f, pvHeight)
-    val clampedRight = frameRightLocal.coerceIn(0f, pvWidth)
-    val clampedBottom = frameBottomLocal.coerceIn(0f, pvHeight)
+    val clampedLeft = (frameRect.left - pvX).toFloat().coerceIn(0f, pvWidth)
+    val clampedTop = (frameRect.top - pvY).toFloat().coerceIn(0f, pvHeight)
+    val clampedRight = (frameRect.right - pvX).toFloat().coerceIn(0f, pvWidth)
+    val clampedBottom = (frameRect.bottom - pvY).toFloat().coerceIn(0f, pvHeight)
 
     val frameWidthLocal = clampedRight - clampedLeft
     val frameHeightLocal = clampedBottom - clampedTop
@@ -719,22 +676,14 @@ private fun cropUsingPreviewView(
 
     val bmpW = fullBitmap.width.toFloat()
     val bmpH = fullBitmap.height.toFloat()
-
     val scale = maxOf(bmpW / pvWidth, bmpH / pvHeight)
+    val offsetX = (bmpW - pvWidth * scale) / 2f
+    val offsetY = (bmpH - pvHeight * scale) / 2f
 
-    val visibleW = pvWidth * scale
-    val visibleH = pvHeight * scale
-    val offsetX = (bmpW - visibleW) / 2f
-    val offsetY = (bmpH - visibleH) / 2f
-
-    val cropLeft = (clampedLeft * scale + offsetX).toInt()
-        .coerceIn(0, fullBitmap.width - 1)
-    val cropTop = (clampedTop * scale + offsetY).toInt()
-        .coerceIn(0, fullBitmap.height - 1)
-    val cropRight = (clampedRight * scale + offsetX).toInt()
-        .coerceIn(1, fullBitmap.width)
-    val cropBottom = (clampedBottom * scale + offsetY).toInt()
-        .coerceIn(1, fullBitmap.height)
+    val cropLeft = (clampedLeft * scale + offsetX).toInt().coerceIn(0, fullBitmap.width - 1)
+    val cropTop = (clampedTop * scale + offsetY).toInt().coerceIn(0, fullBitmap.height - 1)
+    val cropRight = (clampedRight * scale + offsetX).toInt().coerceIn(1, fullBitmap.width)
+    val cropBottom = (clampedBottom * scale + offsetY).toInt().coerceIn(1, fullBitmap.height)
 
     val cropWidth = cropRight - cropLeft
     val cropHeight = cropBottom - cropTop

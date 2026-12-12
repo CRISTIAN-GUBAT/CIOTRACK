@@ -260,113 +260,28 @@ class ReceiptPrinter(private val context: Context) {
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun connectToDeviceInternal(deviceAddress: String): Result<Boolean> {
+        disconnect()
+
+        validateConnectionPrerequisites(deviceAddress)?.let { return Result.failure(it) }
+
+        val bluetoothAdapter = getBluetoothAdapter()
+            ?: return Result.failure(
+                PrinterConnectionException(
+                    "Bluetooth is not supported on this device",
+                    PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
+                )
+            )
+
+        val device = resolveRemoteDevice(bluetoothAdapter, deviceAddress)
+            ?: return Result.failure(
+                PrinterConnectionException(
+                    "Invalid device address",
+                    PrinterErrorReason.UNKNOWN
+                )
+            )
+
         return try {
-            disconnect()
-
-            if (!hasBluetoothPermission()) {
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth permission not granted",
-                        PrinterErrorReason.PERMISSION_DENIED
-                    )
-                )
-            }
-
-            val bluetoothAdapter = getBluetoothAdapter()
-            if (bluetoothAdapter == null) {
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth is not supported on this device",
-                        PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
-                    )
-                )
-            }
-
-            if (!bluetoothAdapter.isEnabled) {
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Bluetooth is OFF. Please turn on Bluetooth.",
-                        PrinterErrorReason.BLUETOOTH_OFF
-                    )
-                )
-            }
-
-            val isPaired = try {
-                bluetoothAdapter.bondedDevices?.any { it.address == deviceAddress } == true
-            } catch (e: SecurityException) {
-                false
-            }
-
-            if (!isPaired) {
-                Log.w(TAG, "Device $deviceAddress is no longer in paired list")
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Printer not found. Please make sure the printer is turned ON and paired.",
-                        PrinterErrorReason.DEVICE_NOT_PAIRED
-                    )
-                )
-            }
-
-            val device = try {
-                bluetoothAdapter.getRemoteDevice(deviceAddress)
-            } catch (e: Throwable) {
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Invalid device address: ${e.message}",
-                        PrinterErrorReason.UNKNOWN
-                    )
-                )
-            }
-
-            val deviceName = try { device.name } catch (e: SecurityException) { "Unknown" }
-            Log.d(TAG, "Connecting to device: $deviceName ($deviceAddress)")
-
-            bluetoothSocket = try {
-                device.createRfcommSocketToServiceRecord(
-                    UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-                )
-            } catch (e: Throwable) {
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Failed to create socket: ${e.message}",
-                        PrinterErrorReason.UNKNOWN
-                    )
-                )
-            }
-
-            try {
-                cancelDiscoveryIfAllowed(bluetoothAdapter)
-            } catch (e: Throwable) {
-                Log.w(TAG, "Could not cancel discovery (non-fatal): ${e.message}")
-            }
-
-            try {
-                bluetoothSocket?.connect()
-            } catch (e: IOException) {
-                bluetoothSocket?.close()
-                bluetoothSocket = null
-
-                Log.e(TAG, "Connection failed: ${e.message}")
-
-                return Result.failure(
-                    PrinterConnectionException(
-                        "Cannot connect to printer. Please make sure the printer is turned ON, in range, and not connected to another device.",
-                        PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE
-                    )
-                )
-            }
-
-            outputStream = bluetoothSocket?.outputStream
-            isConnected = true
-            connectedDeviceAddress = deviceAddress
-
-            saveLastDevice(deviceAddress, deviceName)
-
-            Log.d(TAG, "Successfully connected to printer")
-
-            initPrinter()
-
-            Result.success(true)
+            openSocketAndFinalize(bluetoothAdapter, device, deviceAddress)
         } catch (e: IOException) {
             Log.e(TAG, "Connection error: ${e.message}")
             isConnected = false
@@ -395,6 +310,122 @@ class ReceiptPrinter(private val context: Context) {
                 )
             )
         }
+    }
+
+    /**
+     * Runs the pre-connection checks (permissions, Bluetooth enabled, device paired).
+     * Returns a [PrinterConnectionException] if any check fails, or null if all pass.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun validateConnectionPrerequisites(deviceAddress: String): PrinterConnectionException? {
+        if (!hasBluetoothPermission()) {
+            return PrinterConnectionException(
+                "Bluetooth permission not granted",
+                PrinterErrorReason.PERMISSION_DENIED
+            )
+        }
+
+        val bluetoothAdapter = getBluetoothAdapter()
+            ?: return PrinterConnectionException(
+                "Bluetooth is not supported on this device",
+                PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
+            )
+
+        if (!bluetoothAdapter.isEnabled) {
+            return PrinterConnectionException(
+                "Bluetooth is OFF. Please turn on Bluetooth.",
+                PrinterErrorReason.BLUETOOTH_OFF
+            )
+        }
+
+        val isPaired = try {
+            bluetoothAdapter.bondedDevices?.any { it.address == deviceAddress } == true
+        } catch (e: SecurityException) {
+            false
+        }
+
+        if (!isPaired) {
+            Log.w(TAG, "Device $deviceAddress is no longer in paired list")
+            return PrinterConnectionException(
+                "Printer not found. Please make sure the printer is turned ON and paired.",
+                PrinterErrorReason.DEVICE_NOT_PAIRED
+            )
+        }
+
+        return null
+    }
+
+    /**
+     * Resolves a [BluetoothDevice] from its address, returning null on any failure.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun resolveRemoteDevice(
+        bluetoothAdapter: BluetoothAdapter,
+        deviceAddress: String
+    ): BluetoothDevice? {
+        return try {
+            bluetoothAdapter.getRemoteDevice(deviceAddress)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Invalid device address: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Creates the RFCOMM socket, connects, sets up the output stream and initializes the printer.
+     * Throws on connection failure so the caller can map the exception to a typed result.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun openSocketAndFinalize(
+        bluetoothAdapter: BluetoothAdapter,
+        device: BluetoothDevice,
+        deviceAddress: String
+    ): Result<Boolean> {
+        val deviceName = try { device.name } catch (e: SecurityException) { "Unknown" }
+        Log.d(TAG, "Connecting to device: $deviceName ($deviceAddress)")
+
+        bluetoothSocket = try {
+            device.createRfcommSocketToServiceRecord(
+                UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+            )
+        } catch (e: Throwable) {
+            return Result.failure(
+                PrinterConnectionException(
+                    "Failed to create socket: ${e.message}",
+                    PrinterErrorReason.UNKNOWN
+                )
+            )
+        }
+
+        try {
+            cancelDiscoveryIfAllowed(bluetoothAdapter)
+        } catch (e: Throwable) {
+            Log.w(TAG, "Could not cancel discovery (non-fatal): ${e.message}")
+        }
+
+        try {
+            bluetoothSocket?.connect()
+        } catch (e: IOException) {
+            bluetoothSocket?.close()
+            bluetoothSocket = null
+            Log.e(TAG, "Connection failed: ${e.message}")
+            return Result.failure(
+                PrinterConnectionException(
+                    "Cannot connect to printer. Please make sure the printer is turned ON, in range, and not connected to another device.",
+                    PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE
+                )
+            )
+        }
+
+        outputStream = bluetoothSocket?.outputStream
+        isConnected = true
+        connectedDeviceAddress = deviceAddress
+        saveLastDevice(deviceAddress, deviceName)
+
+        Log.d(TAG, "Successfully connected to printer")
+        initPrinter()
+
+        return Result.success(true)
     }
 
     suspend fun connectToLastDevice(): Result<Boolean> =
