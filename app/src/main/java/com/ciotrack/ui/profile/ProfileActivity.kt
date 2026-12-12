@@ -369,6 +369,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun performLogout() {
         isLoggingOut = true
 
@@ -378,6 +379,9 @@ class ProfileActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // signOut() is a best-effort call; the user must always land on
+                // the login screen regardless of whether the server-side logout
+                // succeeded (e.g. offline, expired token). Log and continue.
                 Log.e("ProfileActivity", "Sign out error: ${e.message}", e)
             }
             user = null
