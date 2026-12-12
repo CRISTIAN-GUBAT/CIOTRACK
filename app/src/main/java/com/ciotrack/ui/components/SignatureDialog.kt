@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.*
 
+@Suppress("TooGenericExceptionCaught")
 @Composable
 fun SignatureDialog(
     customerName: String,

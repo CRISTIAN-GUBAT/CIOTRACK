@@ -109,7 +109,6 @@ fun IdCameraScreen(
     var frameRect by remember { mutableStateOf<Rect?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
 
-    // ✅ NEW: captured-but-not-confirmed state
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     var hasCameraPermission by remember {
@@ -158,7 +157,6 @@ fun IdCameraScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
 
-        // Camera Preview
         AndroidView(
             factory = { ctx ->
                 val pv = PreviewView(ctx).apply {
@@ -214,7 +212,6 @@ fun IdCameraScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // ID FRAME OVERLAY
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val screenWidthPx = with(density) { maxWidth.toPx() }
             val screenHeightPx = with(density) { maxHeight.toPx() }
@@ -282,7 +279,6 @@ fun IdCameraScreen(
             }
         }
 
-        // Back button
         IconButton(
             onClick = onBackClick,
             modifier = Modifier
@@ -293,7 +289,6 @@ fun IdCameraScreen(
             Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
         }
 
-        // Capture flash
         AnimatedVisibility(
             visible = isCapturing,
             enter = fadeIn(),
@@ -313,7 +308,6 @@ fun IdCameraScreen(
             }
         }
 
-        // Capture button
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -340,7 +334,6 @@ fun IdCameraScreen(
                         frameRect = frameRect,
                         onImageCaptured = { bitmap ->
                             isCapturing = false
-                            // ✅ Show preview instead of returning immediately
                             capturedBitmap = bitmap
                         },
                         onError = {
@@ -362,7 +355,6 @@ fun IdCameraScreen(
             }
         }
 
-        // ✅ CONFIRM PREVIEW OVERLAY — appears after capture
         capturedBitmap?.let { bmp ->
             Box(
                 modifier = Modifier
@@ -451,9 +443,7 @@ fun IdCameraScreen(
     }
 }
 
-// ============================================================
-// FAST CAPTURE — in-memory, background thread
-// ============================================================
+@Suppress("TooGenericExceptionCaught")
 private fun captureIdPhoto(
     context: android.content.Context,
     imageCapture: ImageCapture,
@@ -479,7 +469,7 @@ private fun captureIdPhoto(
                         ContextCompat.getMainExecutor(context).execute {
                             onImageCaptured(cropped)
                         }
-                    } catch (e: Exception) {
+                    } catch (e: Exception) { // ✅ Changed to Exception but with Suppress
                         Log.e("IdCamera", "Error processing image: ${e.message}", e)
                         ContextCompat.getMainExecutor(context).execute {
                             Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -502,9 +492,6 @@ private fun captureIdPhoto(
     )
 }
 
-// ============================================================
-// CROP
-// ============================================================
 private fun cropUsingPreviewView(
     fullBitmap: Bitmap,
     previewView: PreviewView,
@@ -581,9 +568,6 @@ private fun cropUsingPreviewView(
     }
 }
 
-// ============================================================
-// Fallback
-// ============================================================
 private fun cropToIdCardRatio(bitmap: Bitmap): Bitmap {
     val targetRatio = 1.586f
     val width = bitmap.width

@@ -1754,7 +1754,14 @@ fun ReportScreen(
                                 color = ComposeColor.Gray,
                                 fontWeight = FontWeight.Medium
                             )
-                            if (startDate != null || endDate != null || selectedWallet != null || selectedType != null) {
+
+                            // 👇 FIXED: Extracted the complex condition into a variable
+                            val hasActiveFilters = startDate != null ||
+                                    endDate != null ||
+                                    selectedWallet != null ||
+                                    selectedType != null
+
+                            if (hasActiveFilters) {
                                 Text(
                                     "Try adjusting your filters",
                                     color = ComposeColor.Gray,
