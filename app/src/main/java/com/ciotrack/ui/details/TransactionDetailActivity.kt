@@ -45,6 +45,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.theme.CIOTRACKTheme
 import com.ciotrack.utils.ReceiptPrinter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -139,18 +140,13 @@ class TransactionDetailActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK) {
             val path = result.data?.getStringExtra("id_picture_path")
             if (!path.isNullOrEmpty()) {
-                try {
-                    val bitmap = BitmapFactory.decodeFile(path)
-                    if (bitmap != null) {
-                        pendingIdBitmap = bitmap
-                        showIdPreviewDialog = true
-                        File(path).delete()
-                    } else {
-                        Toast.makeText(this, "Failed to load ID picture", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    Log.e("TransactionDetail", "Error processing ID picture: ${e.message}")
-                    Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                val bitmap = BitmapFactory.decodeFile(path)
+                if (bitmap != null) {
+                    pendingIdBitmap = bitmap
+                    showIdPreviewDialog = true
+                    File(path).delete()
+                } else {
+                    Toast.makeText(this, "Failed to load ID picture", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -397,14 +393,10 @@ class TransactionDetailActivity : ComponentActivity() {
         idPictureLocked = hasIdPicture
 
         lifecycleScope.launch {
-            try {
-                val user = repository.getCurrentUser()
-                storeName = user?.storeName?.takeIf { it.isNotEmpty() }
-                    ?: user?.fullName?.takeIf { it.isNotEmpty() }
-                            ?: "MyStore"
-            } catch (e: Exception) {
-                storeName = "MyStore"
-            }
+            val user = repository.getCurrentUser()
+            storeName = user?.storeName?.takeIf { it.isNotEmpty() }
+                ?: user?.fullName?.takeIf { it.isNotEmpty() }
+                        ?: "MyStore"
         }
 
         setContent {
@@ -664,9 +656,11 @@ class TransactionDetailActivity : ComponentActivity() {
                     ).show()
                 }
             }
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Direct print error: ${e.message}")
-            Toast.makeText(this, "Print error: ${e.message}", Toast.LENGTH_SHORT).show()
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Security exception during direct print: ${e.message}")
+            Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
+            isPrinting = false
+        } finally {
             isPrinting = false
         }
     }
@@ -722,14 +716,12 @@ class TransactionDetailActivity : ComponentActivity() {
 
             if (printResult.isSuccess) {
                 Toast.makeText(this, "Receipt printed successfully", Toast.LENGTH_SHORT).show()
-                try {
-                    repository.updatePrintedAt(transactionId)
-                } catch (e: Exception) {
-                    Log.e("TransactionDetail", "Failed to update printed_at: ${e.message}")
-                }
+                repository.updatePrintedAt(transactionId)
             }
 
             printResult
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("TransactionDetail", "Connect and print error: ${e.message}")
             Result.failure(e)
@@ -805,11 +797,7 @@ class TransactionDetailActivity : ComponentActivity() {
             val printResult = receiptPrinter.printReceipt(transaction, storeName, bitmapToPrint)
             if (printResult.isSuccess) {
                 Toast.makeText(this, "Receipt printed successfully", Toast.LENGTH_SHORT).show()
-                try {
-                    repository.updatePrintedAt(transactionId)
-                } catch (e: Exception) {
-                    Log.e("TransactionDetail", "Failed to update printed_at: ${e.message}")
-                }
+                repository.updatePrintedAt(transactionId)
             } else {
                 Toast.makeText(
                     this,
@@ -819,6 +807,8 @@ class TransactionDetailActivity : ComponentActivity() {
             }
         } catch (_: SecurityException) {
             Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Toast.makeText(this, "Print error: ${e.message}", Toast.LENGTH_SHORT).show()
         } finally {
@@ -831,8 +821,8 @@ class TransactionDetailActivity : ComponentActivity() {
         super.onDestroy()
         try {
             receiptPrinter.disconnect()
-        } catch (e: Exception) {
-            Log.e("TransactionDetail", "Error disconnecting printer: ${e.message}")
+        } catch (e: SecurityException) {
+            Log.e("TransactionDetail", "Security exception disconnecting printer: ${e.message}")
         }
     }
 }
@@ -969,48 +959,48 @@ fun formatDateTime(dateTime: String): String {
         return ""
     }
 
-    try {
-        val displayDateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
-        displayDateFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
+    val displayDateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
+    displayDateFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
 
-        var cleanedDateTime = dateTime
-            .replace("TT", "T")
-            .trim()
+    var cleanedDateTime = dateTime
+        .replace("TT", "T")
+        .trim()
 
-        cleanedDateTime = cleanedDateTime
-            .replace("Z", "")
-            .replace("+00:00", "")
-            .replace("+00", "")
-            .replace("+08:00", "")
-            .replace("+08", "")
-            .replace(Regex("\\+\\d{2}:\\d{2}"), "")
-            .replace(Regex("\\+\\d{2}"), "")
-            .trim()
+    cleanedDateTime = cleanedDateTime
+        .replace("Z", "")
+        .replace("+00:00", "")
+        .replace("+00", "")
+        .replace("+08:00", "")
+        .replace("+08", "")
+        .replace(Regex("\\+\\d{2}:\\d{2}"), "")
+        .replace(Regex("\\+\\d{2}"), "")
+        .trim()
 
-        val timePattern = Regex("T(\\d{1,2}):(\\d{2}):(\\d{2})")
-        cleanedDateTime = timePattern.replace(cleanedDateTime) { matchResult ->
-            val hour = matchResult.groupValues[1].padStart(2, '0')
-            val minute = matchResult.groupValues[2]
-            val second = matchResult.groupValues[3]
-            "T$hour:$minute:$second"
-        }
+    val timePattern = Regex("T(\\d{1,2}):(\\d{2}):(\\d{2})")
+    cleanedDateTime = timePattern.replace(cleanedDateTime) { matchResult ->
+        val hour = matchResult.groupValues[1].padStart(2, '0')
+        val minute = matchResult.groupValues[2]
+        val second = matchResult.groupValues[3]
+        "T$hour:$minute:$second"
+    }
 
-        if (cleanedDateTime.isEmpty() || cleanedDateTime.length < 10) {
-            return ""
-        }
-
-        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-        isoFormat.timeZone = TimeZone.getTimeZone("UTC")
-
-        val parsedDate = isoFormat.parse(cleanedDateTime)
-
-        return if (parsedDate != null) {
-            displayDateFormat.format(parsedDate)
-        } else {
-            ""
-        }
-    } catch (e: Exception) {
+    if (cleanedDateTime.isEmpty() || cleanedDateTime.length < 10) {
         return ""
+    }
+
+    val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+    isoFormat.timeZone = TimeZone.getTimeZone("UTC")
+
+    val parsedDate = try {
+        isoFormat.parse(cleanedDateTime)
+    } catch (_: java.text.ParseException) {
+        null
+    }
+
+    return if (parsedDate != null) {
+        displayDateFormat.format(parsedDate)
+    } else {
+        ""
     }
 }
 
@@ -1333,7 +1323,6 @@ fun TransactionDetailScreen(
 
     val shouldShowPhone = cleanPhone.isNotEmpty() && !hideCustomerPhone
 
-    // ✅ FIX: print is disabled if no signature
     val canPrint = hasSignature && !isPrinting
 
     Scaffold(
@@ -1506,8 +1495,6 @@ fun TransactionDetailScreen(
                             )
                         }
 
-                        // ✅ FIX: show fee section if there is a fee OR any discount info
-                        // (100% discount → serviceFee = 0 but hasDiscount = true)
                         if (serviceFee > 0 || hasDiscount) {
                             Spacer(modifier = Modifier.height(4.dp))
 
@@ -1705,9 +1692,6 @@ fun TransactionDetailScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // ============================================================
-                // SIGNATURE CARD — RED indicator when missing (required)
-                // ============================================================
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -1884,7 +1868,6 @@ fun TransactionDetailScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // ✅ Print button DISABLED if signature missing
                 Button(
                     onClick = onPrintClick,
                     modifier = Modifier.fillMaxWidth().height(56.dp),

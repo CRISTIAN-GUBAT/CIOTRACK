@@ -207,21 +207,17 @@ class TransactionHistoryActivity : ComponentActivity() {
     private suspend fun navigateToTransactionDetail(transaction: TransactionResponse) {
         var accountNumber = transaction.account_id
 
-        try {
-            if (accountNumberCache.containsKey(transaction.account_id)) {
-                accountNumber = accountNumberCache[transaction.account_id] ?: transaction.account_id
-            } else {
-                val accountsResult = repository.getEWalletAccounts()
-                if (accountsResult.isSuccess) {
-                    val accounts = accountsResult.getOrNull()
-                    accounts?.find { it.id == transaction.account_id }?.let { account ->
-                        accountNumber = account.accountNumber
-                        accountNumberCache[transaction.account_id] = account.accountNumber
-                    }
+        if (accountNumberCache.containsKey(transaction.account_id)) {
+            accountNumber = accountNumberCache[transaction.account_id] ?: transaction.account_id
+        } else {
+            val accountsResult = repository.getEWalletAccounts()
+            if (accountsResult.isSuccess) {
+                val accounts = accountsResult.getOrNull()
+                accounts?.find { it.id == transaction.account_id }?.let { account ->
+                    accountNumber = account.accountNumber
+                    accountNumberCache[transaction.account_id] = account.accountNumber
                 }
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-            Log.e("TransactionHistory", "Error fetching account number: ${e.message}")
         }
 
         val intent = Intent(this, TransactionDetailActivity::class.java).apply {
@@ -325,12 +321,11 @@ class TransactionHistoryActivity : ComponentActivity() {
                     if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
                 }
                 return fmt.parse(raw)?.time ?: continue
-            } catch (_: Exception) { /* next */ }
+            } catch (_: java.text.ParseException) { /* next */ }
         }
         return 0L
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadTransactions() {
         isLoading = true
 
@@ -338,7 +333,6 @@ class TransactionHistoryActivity : ComponentActivity() {
             val user = repository.getCurrentUser()
             if (user == null) {
                 Log.e("TransactionHistory", "User not authenticated during load")
-                isLoading = false
                 isAuthenticated = false
                 Toast.makeText(
                     this,
@@ -372,16 +366,9 @@ class TransactionHistoryActivity : ComponentActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-            Log.e("TransactionHistory", "Exception loading transactions: ${e.message}", e)
-            Toast.makeText(
-                this,
-                "Error loading transactions: ${e.message}",
-                Toast.LENGTH_SHORT
-            ).show()
+        } finally {
+            isLoading = false
         }
-
-        isLoading = false
     }
 }
 

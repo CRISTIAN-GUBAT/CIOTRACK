@@ -314,54 +314,42 @@ class FeeSetupActivity : ComponentActivity() {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadFeeTiers() {
         isLoading = true
         errorMessage = null
-        try {
-            Log.d("FeeSetupActivity", "Loading fee tiers...")
-            val result = repository.getFeeTiers()
-            if (result.isSuccess) {
-                val tiers = result.getOrNull() ?: emptyList()
-                feeTiers = tiers.sortedBy { it.minAmount }
-                Log.d("FeeSetupActivity", "Loaded ${feeTiers.size} fee tiers")
+        Log.d("FeeSetupActivity", "Loading fee tiers...")
+        val result = repository.getFeeTiers()
+        if (result.isSuccess) {
+            val tiers = result.getOrNull() ?: emptyList()
+            feeTiers = tiers.sortedBy { it.minAmount }
+            Log.d("FeeSetupActivity", "Loaded ${feeTiers.size} fee tiers")
 
-                if (pendingEditTierId != null && editingTier == null) {
-                    val matched = feeTiers.find { it.id == pendingEditTierId }
-                    if (matched != null) {
-                        editingTier = matched
-                    } else {
-                        showEditDialog = false
-                    }
-                    pendingEditTierId = null
+            if (pendingEditTierId != null && editingTier == null) {
+                val matched = feeTiers.find { it.id == pendingEditTierId }
+                if (matched != null) {
+                    editingTier = matched
+                } else {
+                    showEditDialog = false
                 }
-
-                if (pendingDeleteTierId != null && deletingTier == null) {
-                    val matched = feeTiers.find { it.id == pendingDeleteTierId }
-                    if (matched != null) {
-                        deletingTier = matched
-                    } else {
-                        showDeleteDialog = false
-                    }
-                    pendingDeleteTierId = null
-                }
-
-            } else {
-                val error = result.exceptionOrNull()
-                Log.e("FeeSetupActivity", "Failed to load fee tiers: ${error?.message}")
-                errorMessage = "Error: ${error?.message ?: "Unknown error"}"
-                Toast.makeText(
-                    this,
-                    "Failed to load fee tiers: ${error?.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                pendingEditTierId = null
             }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-            Log.e("FeeSetupActivity", "Error loading fee tiers: ${e.message}", e)
-            errorMessage = "Error: ${e.message}"
+
+            if (pendingDeleteTierId != null && deletingTier == null) {
+                val matched = feeTiers.find { it.id == pendingDeleteTierId }
+                if (matched != null) {
+                    deletingTier = matched
+                } else {
+                    showDeleteDialog = false
+                }
+                pendingDeleteTierId = null
+            }
+        } else {
+            val error = result.exceptionOrNull()
+            Log.e("FeeSetupActivity", "Failed to load fee tiers: ${error?.message}")
+            errorMessage = "Error: ${error?.message ?: "Unknown error"}"
             Toast.makeText(
                 this,
-                "Error loading fee tiers: ${e.message}",
+                "Failed to load fee tiers: ${error?.message}",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -440,42 +428,31 @@ class FeeSetupActivity : ComponentActivity() {
         isSaving = true
 
         lifecycleScope.launch {
-            try {
-                val result = repository.saveFeeTier(min, max, fee, discount)
-                if (result.isSuccess) {
-                    Toast.makeText(
-                        this@FeeSetupActivity,
-                        "Fee tier added successfully!",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    showAddDialog = false
-                    minAmount = ""
-                    maxAmount = ""
-                    feeAmount = ""
-                    discountPercent = ""
-                    discountEnabled = false
-                    errorMessage = null
-                    isSaving = false
-                    loadFeeTiers()
-                } else {
-                    val error = result.exceptionOrNull()
-                    val errorMsg = error?.message ?: "Unknown error"
-                    errorMessage = errorMsg
-                    isSaving = false
-                    Toast.makeText(
-                        this@FeeSetupActivity,
-                        "Failed: $errorMsg",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                Log.e("FeeSetupActivity", "Exception adding fee tier: ${e.message}", e)
-                errorMessage = e.message ?: "Unknown error"
+            val result = repository.saveFeeTier(min, max, fee, discount)
+            if (result.isSuccess) {
+                Toast.makeText(
+                    this@FeeSetupActivity,
+                    "Fee tier added successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
+                showAddDialog = false
+                minAmount = ""
+                maxAmount = ""
+                feeAmount = ""
+                discountPercent = ""
+                discountEnabled = false
+                errorMessage = null
+                isSaving = false
+                loadFeeTiers()
+            } else {
+                val error = result.exceptionOrNull()
+                val errorMsg = error?.message ?: "Unknown error"
+                errorMessage = errorMsg
                 isSaving = false
                 Toast.makeText(
                     this@FeeSetupActivity,
-                    "Error: ${e.message}",
-                    Toast.LENGTH_SHORT
+                    "Failed: $errorMsg",
+                    Toast.LENGTH_LONG
                 ).show()
             }
         }
@@ -541,50 +518,40 @@ class FeeSetupActivity : ComponentActivity() {
         isSaving = true
 
         lifecycleScope.launch {
-            try {
-                val result = repository.updateFeeTier(tier.id, min, max, fee, discount)
-                if (result.isSuccess) {
-                    Toast.makeText(
-                        this@FeeSetupActivity,
-                        "Fee tier updated successfully!",
-                        Toast.LENGTH_SHORT
-                    ).show()
+            val result = repository.updateFeeTier(tier.id, min, max, fee, discount)
+            if (result.isSuccess) {
+                Toast.makeText(
+                    this@FeeSetupActivity,
+                    "Fee tier updated successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
 
-                    val updatedTier = tier.copy(
-                        minAmount = min,
-                        maxAmount = max,
-                        feeAmount = fee,
-                        discountPercent = discount
-                    )
-                    val updatedList = feeTiers.map {
-                        if (it.id == tier.id) updatedTier else it
-                    }
-                    feeTiers = updatedList.sortedBy { it.minAmount }
-
-                    showEditDialog = false
-                    editingTier = null
-                    minAmount = ""
-                    maxAmount = ""
-                    feeAmount = ""
-                    discountPercent = ""
-                    discountEnabled = false
-                    errorMessage = null
-                    isSaving = false
-                } else {
-                    val error = result.exceptionOrNull()
-                    isSaving = false
-                    Toast.makeText(
-                        this@FeeSetupActivity,
-                        "Failed to update: ${error?.message}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                val updatedTier = tier.copy(
+                    minAmount = min,
+                    maxAmount = max,
+                    feeAmount = fee,
+                    discountPercent = discount
+                )
+                val updatedList = feeTiers.map {
+                    if (it.id == tier.id) updatedTier else it
                 }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                Log.e("FeeSetupActivity", "Exception updating fee tier: ${e.message}", e)
+                feeTiers = updatedList.sortedBy { it.minAmount }
+
+                showEditDialog = false
+                editingTier = null
+                minAmount = ""
+                maxAmount = ""
+                feeAmount = ""
+                discountPercent = ""
+                discountEnabled = false
+                errorMessage = null
+                isSaving = false
+            } else {
+                val error = result.exceptionOrNull()
                 isSaving = false
                 Toast.makeText(
                     this@FeeSetupActivity,
-                    "Error: ${e.message}",
+                    "Failed to update: ${error?.message}",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -620,13 +587,6 @@ class FeeSetupActivity : ComponentActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                Log.e("FeeSetupActivity", "Exception deleting fee tier: ${e.message}", e)
-                Toast.makeText(
-                    this@FeeSetupActivity,
-                    "Error: ${e.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
             } finally {
                 isLoading = false
                 deletingTier = null
@@ -634,19 +594,14 @@ class FeeSetupActivity : ComponentActivity() {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun parseDoubleSafe(value: String): Double? {
-        return try {
-            val cleaned = value.replace("₱", "").replace(" ", "").trim()
-            val normalized = when {
-                cleaned.contains(",") && cleaned.contains(".") -> cleaned.replace(",", "")
-                cleaned.contains(",") && !cleaned.contains(".") -> cleaned.replace(",", ".")
-                else -> cleaned
-            }
-            normalized.toDoubleOrNull()
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-            null
+        val cleaned = value.replace("₱", "").replace(" ", "").trim()
+        val normalized = when {
+            cleaned.contains(",") && cleaned.contains(".") -> cleaned.replace(",", "")
+            cleaned.contains(",") && !cleaned.contains(".") -> cleaned.replace(",", ".")
+            else -> cleaned
         }
+        return normalized.toDoubleOrNull()
     }
 
     override fun onResume() {

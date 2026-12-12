@@ -35,6 +35,7 @@ import com.ciotrack.data.models.User
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.auth.LoginActivity
 import com.ciotrack.ui.theme.CIOTRACKTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -68,7 +69,6 @@ class AdminProfileActivity : ComponentActivity() {
             }
 
             if (currentUser != null) {
-                // ✅ Guard: only admins should see this screen
                 val role = repository.getUserRoleFromDatabase(currentUser.id)
                 if (role != "admin") {
                     Toast.makeText(
@@ -134,26 +134,20 @@ class AdminProfileActivity : ComponentActivity() {
         isLoading = true
         errorMessage = null
 
-        try {
-            val profile = repository.getUserProfileFromDatabase(currentUser.id)
-            user = if (profile != null) {
-                User(
-                    id = currentUser.id,
-                    username = profile.username,
-                    fullName = profile.fullName,
-                    storeName = profile.storeName,
-                    email = profile.email,
-                    role = profile.role,
-                    createdAt = profile.createdAt,
-                    lastLogin = currentUser.lastLogin
-                )
-            } else {
-                currentUser
-            }
-        } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-            Log.e("AdminProfileActivity", "Error loading profile: ${e.message}", e)
-            errorMessage = "Error loading profile: ${e.message}"
-            Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
+        val profile = repository.getUserProfileFromDatabase(currentUser.id)
+        user = if (profile != null) {
+            User(
+                id = currentUser.id,
+                username = profile.username,
+                fullName = profile.fullName,
+                storeName = profile.storeName,
+                email = profile.email,
+                role = profile.role,
+                createdAt = profile.createdAt,
+                lastLogin = currentUser.lastLogin
+            )
+        } else {
+            currentUser
         }
 
         isLoading = false
@@ -222,15 +216,9 @@ class AdminProfileActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                Log.e("AdminProfileActivity", "Exception: ${e.message}", e)
-                Toast.makeText(
-                    this@AdminProfileActivity,
-                    mapPasswordError(e),
-                    Toast.LENGTH_LONG
-                ).show()
+            } finally {
+                isLoading = false
             }
-            isLoading = false
         }
     }
 
@@ -266,16 +254,13 @@ class AdminProfileActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 repository.signOut()
-                user = null
-                navigateToLogin()
-            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                Toast.makeText(
-                    this@AdminProfileActivity,
-                    "Error during logout: ${e.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
-                isLoggingOut = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AdminProfileActivity", "Sign out error: ${e.message}", e)
             }
+            user = null
+            navigateToLogin()
         }
     }
 
@@ -434,7 +419,6 @@ fun AdminProfileScreen(
                     .padding(paddingValues)
                     .background(backgroundColor)
             ) {
-                // ===== Header (purple theme for admin) =====
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -484,7 +468,6 @@ fun AdminProfileScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        // Admin badge
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color.White.copy(alpha = 0.2f)
@@ -525,7 +508,6 @@ fun AdminProfileScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // ===== Admin Information =====
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -575,7 +557,7 @@ fun AdminProfileScreen(
                                         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                                             .parse(currentUser.createdAt) ?: Date()
                                     )
-                                } catch (_: Exception) {
+                                } catch (_: java.text.ParseException) {
                                     currentUser.createdAt.take(10)
                                 },
                                 iconColor = Color(0xFFFF8F00)
@@ -583,7 +565,6 @@ fun AdminProfileScreen(
                         }
                     }
 
-                    // ===== Account Security =====
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),

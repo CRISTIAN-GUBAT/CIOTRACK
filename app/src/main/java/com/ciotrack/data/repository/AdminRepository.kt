@@ -28,6 +28,7 @@ class AdminRepository(private val context: Context) {
     private val supabaseClient: SupabaseClient = SupabaseClientManager.getClient()
     private val httpClient = HttpClient()
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun getAccessToken(): String? {
         return try {
             val session = supabaseClient.auth.currentSessionOrNull()

@@ -548,6 +548,7 @@ class OCRProcessor {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun processImageDetailed(bitmap: Bitmap, walletType: String): OCRResult =
         suspendCancellableCoroutine { continuation ->
             try {

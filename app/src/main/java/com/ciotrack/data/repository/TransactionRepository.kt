@@ -180,6 +180,7 @@ class TransactionRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun signIn(username: String, password: String): Result<User> {
         return try {
             Log.d(TAG, "signIn: Attempting login for username='$username'")

@@ -39,6 +39,7 @@ import com.ciotrack.ui.capture.CaptureActivity
 import com.ciotrack.ui.dashboard.DashboardActivity
 import com.ciotrack.ui.history.TransactionHistoryActivity
 import com.ciotrack.ui.theme.CIOTRACKTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -190,41 +191,34 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadUserProfile(currentUser: User) {
         isLoading = true
         errorMessage = null
 
-        try {
-            val profile = repository.getUserProfileFromDatabase(currentUser.id)
+        val profile = repository.getUserProfileFromDatabase(currentUser.id)
 
-            if (profile != null) {
-                user = User(
-                    id = currentUser.id,
-                    username = profile.username,
-                    fullName = profile.fullName,
-                    storeName = profile.storeName,
-                    email = profile.email,
-                    role = profile.role,
-                    createdAt = profile.createdAt,
-                    lastLogin = currentUser.lastLogin
-                )
-            } else {
-                user = User(
-                    id = currentUser.id,
-                    username = currentUser.username,
-                    fullName = currentUser.fullName,
-                    storeName = currentUser.storeName,
-                    email = currentUser.email,
-                    role = currentUser.role,
-                    createdAt = currentUser.createdAt,
-                    lastLogin = currentUser.lastLogin
-                )
-            }
-        } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
-            Log.e("ProfileActivity", "Error loading profile: ${e.message}", e)
-            errorMessage = "Error loading profile: ${e.message}"
-            Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
+        user = if (profile != null) {
+            User(
+                id = currentUser.id,
+                username = profile.username,
+                fullName = profile.fullName,
+                storeName = profile.storeName,
+                email = profile.email,
+                role = profile.role,
+                createdAt = profile.createdAt,
+                lastLogin = currentUser.lastLogin
+            )
+        } else {
+            User(
+                id = currentUser.id,
+                username = currentUser.username,
+                fullName = currentUser.fullName,
+                storeName = currentUser.storeName,
+                email = currentUser.email,
+                role = currentUser.role,
+                createdAt = currentUser.createdAt,
+                lastLogin = currentUser.lastLogin
+            )
         }
 
         isLoading = false
@@ -288,32 +282,23 @@ class ProfileActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             isLoading = true
-            try {
-                val result = repository.changePassword(currentPassword, newPassword)
-                if (result.isSuccess) {
-                    Toast.makeText(
-                        this@ProfileActivity,
-                        "Password updated successfully!",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    showPasswordDialog = false
-                    currentPassword = ""
-                    newPassword = ""
-                    confirmPassword = ""
-                } else {
-                    val error = result.exceptionOrNull()
-                    Log.e("ProfileActivity", "Change password error: ${error?.message}", error)
-                    Toast.makeText(
-                        this@ProfileActivity,
-                        mapPasswordError(error),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
-                Log.e("ProfileActivity", "Exception: ${e.message}", e)
+            val result = repository.changePassword(currentPassword, newPassword)
+            if (result.isSuccess) {
                 Toast.makeText(
                     this@ProfileActivity,
-                    mapPasswordError(e),
+                    "Password updated successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
+                showPasswordDialog = false
+                currentPassword = ""
+                newPassword = ""
+                confirmPassword = ""
+            } else {
+                val error = result.exceptionOrNull()
+                Log.e("ProfileActivity", "Change password error: ${error?.message}", error)
+                Toast.makeText(
+                    this@ProfileActivity,
+                    mapPasswordError(error),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -347,7 +332,6 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun updateProfileName() {
         if (newName.isEmpty()) {
             Toast.makeText(this, "Name cannot be empty.", Toast.LENGTH_SHORT).show()
@@ -356,61 +340,48 @@ class ProfileActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             isLoading = true
-            try {
-                val currentUser = user
-                if (currentUser != null) {
-                    val result = repository.updateProfileName(currentUser.id, newName)
-                    if (result.isSuccess) {
-                        Toast.makeText(
-                            this@ProfileActivity,
-                            "Name updated successfully!",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        showEditNameDialog = false
+            val currentUser = user
+            if (currentUser != null) {
+                val result = repository.updateProfileName(currentUser.id, newName)
+                if (result.isSuccess) {
+                    Toast.makeText(
+                        this@ProfileActivity,
+                        "Name updated successfully!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    showEditNameDialog = false
 
-                        val refreshedUser = repository.getCurrentUser()
-                        if (refreshedUser != null) {
-                            loadUserProfile(refreshedUser)
-                        }
-
-                        setResult(RESULT_OK)
-                    } else {
-                        Toast.makeText(
-                            this@ProfileActivity,
-                            "Failed to update name. Please try again.",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                    val refreshedUser = repository.getCurrentUser()
+                    if (refreshedUser != null) {
+                        loadUserProfile(refreshedUser)
                     }
+
+                    setResult(RESULT_OK)
+                } else {
+                    Toast.makeText(
+                        this@ProfileActivity,
+                        "Failed to update name. Please try again.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
-                Log.e("ProfileActivity", "Update name error: ${e.message}", e)
-                Toast.makeText(
-                    this@ProfileActivity,
-                    "Something went wrong. Please try again.",
-                    Toast.LENGTH_SHORT
-                ).show()
             }
             isLoading = false
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun performLogout() {
         isLoggingOut = true
 
         lifecycleScope.launch {
             try {
                 repository.signOut()
-                user = null
-                navigateToLogin()
-            } catch (e: Throwable) { // ✅ Changed from Exception to Throwable
-                Toast.makeText(
-                    this@ProfileActivity,
-                    "Error during logout: ${e.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
-                isLoggingOut = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ProfileActivity", "Sign out error: ${e.message}", e)
             }
+            user = null
+            navigateToLogin()
         }
     }
 
@@ -750,7 +721,7 @@ fun ProfileScreen(
                                         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                                             .parse(currentUser.createdAt) ?: Date()
                                     )
-                                } catch (_: Throwable) { // ✅ Changed from Exception to Throwable
+                                } catch (_: java.text.ParseException) {
                                     currentUser.createdAt.take(10)
                                 },
                                 iconColor = Color(0xFFFF8F00)
