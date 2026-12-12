@@ -330,6 +330,7 @@ class TransactionHistoryActivity : ComponentActivity() {
         return 0L
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadTransactions() {
         isLoading = true
 

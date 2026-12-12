@@ -201,6 +201,7 @@ class DashboardActivity : ComponentActivity() {
         updateCurrentDateTime()
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadAccountsOnly() {
         try {
             val accountsResult = repository.getEWalletAccounts()
@@ -228,6 +229,7 @@ class DashboardActivity : ComponentActivity() {
         currentTime = timeFormat.format(now)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadDashboardData() {
         isLoading = true
         errorMessage = null

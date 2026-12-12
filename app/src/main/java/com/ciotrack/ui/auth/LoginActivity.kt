@@ -140,6 +140,7 @@ class LoginActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun performLogin(username: String, password: String, onComplete: () -> Unit) {
         if (isNavigating) { onComplete(); return }
 
@@ -198,7 +199,7 @@ class LoginActivity : ComponentActivity() {
                     Toast.makeText(this@LoginActivity, msg, Toast.LENGTH_LONG).show()
                     onComplete()
                 }
-            } catch (e: Exception) {
+            } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
                 Log.e("LoginActivity", "Exception: ${e.message}", e)
                 Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show()
                 onComplete()

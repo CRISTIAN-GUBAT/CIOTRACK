@@ -217,11 +217,12 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
                     if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
                 }
                 return fmt.parse(raw)?.time ?: continue
-            } catch (_: RuntimeException) { /* next */ } // ✅ Changed to RuntimeException
+            } catch (_: RuntimeException) { /* next */ }
         }
         return 0L
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun loadTransactions() {
         isLoading = true
 

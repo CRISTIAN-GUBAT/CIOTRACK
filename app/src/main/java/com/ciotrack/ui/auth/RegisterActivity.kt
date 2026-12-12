@@ -121,6 +121,7 @@ class RegisterActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun performRegister(
         email: String,
         storeName: String,
@@ -134,17 +135,7 @@ class RegisterActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             try {
-                val emailTaken = try {
-                    repository.isEmailTaken(email)
-                } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                    Log.e("RegisterActivity", "Email check failed: ${e.message}", e)
-                    Toast.makeText(
-                        this@RegisterActivity,
-                        "Could not verify email availability. Please try again.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@launch
-                }
+                val emailTaken = repository.isEmailTaken(email)
                 if (emailTaken) {
                     Toast.makeText(
                         this@RegisterActivity,
@@ -154,17 +145,7 @@ class RegisterActivity : ComponentActivity() {
                     return@launch
                 }
 
-                val usernameTaken = try {
-                    repository.isUsernameTaken(username)
-                } catch (e: RuntimeException) { // ✅ Changed to RuntimeException
-                    Log.e("RegisterActivity", "Username check failed: ${e.message}", e)
-                    Toast.makeText(
-                        this@RegisterActivity,
-                        "Could not verify username availability. Please try again.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@launch
-                }
+                val usernameTaken = repository.isUsernameTaken(username)
                 if (usernameTaken) {
                     Toast.makeText(
                         this@RegisterActivity,

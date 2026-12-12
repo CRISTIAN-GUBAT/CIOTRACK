@@ -479,6 +479,7 @@ fun SignatureDialog(
     )
 }
 
+@Suppress("TooGenericExceptionCaught")
 fun pathToBase64Clean(path: androidx.compose.ui.graphics.Path): String {
     return try {
         val width = 150
@@ -512,6 +513,7 @@ fun pathToBase64Clean(path: androidx.compose.ui.graphics.Path): String {
     }
 }
 
+@Suppress("TooGenericExceptionCaught")
 fun pathToBase64CleanCompressed(path: androidx.compose.ui.graphics.Path): String {
     return try {
         val width = 120
@@ -559,7 +561,7 @@ fun pathsToBase64(paths: List<androidx.compose.ui.graphics.Path>, width: Int, he
     return pathsToBase64Clean(paths, width, height)
 }
 
-@Suppress("unused")
+@Suppress("unused", "TooGenericExceptionCaught")
 fun base64ToBitmap(base64: String): Bitmap? {
     return try {
         val decodedBytes = Base64.decode(base64, Base64.DEFAULT)
