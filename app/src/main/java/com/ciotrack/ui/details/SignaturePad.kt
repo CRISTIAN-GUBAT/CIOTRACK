@@ -313,10 +313,6 @@ private data class PixelBounds(
     val maxY: Int
 )
 
-/**
- * Finds the bounding box of all non-white pixels in the bitmap.
- * Returns null when the bitmap is completely white (no ink drawn).
- */
 private fun findInkBoundsInBitmap(bitmap: Bitmap): PixelBounds? {
     var minX = bitmap.width
     var maxX = 0
@@ -336,10 +332,6 @@ private fun findInkBoundsInBitmap(bitmap: Bitmap): PixelBounds? {
     return if (hasPixel) PixelBounds(minX, minY, maxX, maxY) else null
 }
 
-/**
- * Scans a single row of the bitmap and returns the (minX, maxX) of
- * non-white pixels in that row, or null when the whole row is white.
- */
 private fun findInkRangeInRow(
     bitmap: Bitmap,
     y: Int,
