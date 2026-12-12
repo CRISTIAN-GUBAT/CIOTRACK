@@ -46,6 +46,7 @@ class AdminRepository(private val context: Context) {
     // USERS
     // ============================================================
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getAllUsers(): Result<List<UserProfile>> {
         return try {
             Log.d(TAG, "getAllUsers: Fetching all users...")
@@ -77,6 +78,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getActiveUsers(): Result<List<UserProfile>> {
         return try {
             Log.d(TAG, "getActiveUsers: Fetching active users...")
@@ -112,6 +114,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getAllEWalletAccounts(): Result<List<EWalletAccount>> {
         return try {
             Log.d(TAG, "getAllEWalletAccounts: Fetching all e-wallet accounts...")
@@ -138,6 +141,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getEWalletAccountsForUser(userId: String): Result<List<EWalletAccount>> {
         return try {
             Log.d(TAG, "getEWalletAccountsForUser: Fetching accounts for user: $userId")
@@ -168,6 +172,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun archiveUser(userId: String): Result<Boolean> {
         return try {
             Log.d(TAG, "archiveUser: Archiving user: $userId")
@@ -189,6 +194,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun unarchiveUser(userId: String): Result<Boolean> {
         return try {
             Log.d(TAG, "unarchiveUser: Unarchiving user: $userId")
@@ -210,6 +216,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getRegisteredUsersCount(): Result<Int> {
         return try {
             val response = supabaseClient.from("profiles")
@@ -225,6 +232,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getActiveUsersCount(): Result<Int> {
         return try {
             val response = supabaseClient.from("profiles")
@@ -248,6 +256,7 @@ class AdminRepository(private val context: Context) {
     // STATUS CHECKS
     // ============================================================
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun isUserArchived(userId: String): Result<Boolean> {
         return try {
             val response = supabaseClient.from("profiles")
@@ -272,6 +281,7 @@ class AdminRepository(private val context: Context) {
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun isUserAdmin(userId: String): Result<Boolean> {
         return try {
             val response = supabaseClient.from("profiles")
@@ -300,6 +310,7 @@ class AdminRepository(private val context: Context) {
     // TRANSACTIONS
     // ============================================================
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun getAllTransactionsForAdmin(): Result<List<TransactionResponse>> {
         return try {
             Log.d(TAG, "getAllTransactionsForAdmin: Fetching all transactions...")

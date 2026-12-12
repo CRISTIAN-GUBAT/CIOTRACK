@@ -62,6 +62,7 @@ class TransactionRepository(private val context: Context) {
     // ============ AUTHENTICATION (EMAIL + OTP FLOW) =============
     // ============================================================
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun signUp(
         email: String,
         username: String,

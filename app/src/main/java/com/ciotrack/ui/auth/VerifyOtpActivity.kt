@@ -70,7 +70,6 @@ class VerifyOtpActivity : ComponentActivity() {
         mode: String,
         setLoading: (Boolean) -> Unit
     ) {
-        // ✅ 8-digit validation
         if (otp.length != 8) {
             Toast.makeText(this, "Please enter the 8-digit OTP", Toast.LENGTH_SHORT).show()
             return
@@ -80,52 +79,13 @@ class VerifyOtpActivity : ComponentActivity() {
             setLoading(true)
             try {
                 if (mode == "signup") {
-                    val result = repository.verifySignupOtp(email, otp)
-                    if (result.isSuccess) {
-                        Toast.makeText(
-                            this@VerifyOtpActivity,
-                            "Email verified! Please log in.",
-                            Toast.LENGTH_LONG
-                        ).show()
-
-                        startActivity(
-                            Intent(this@VerifyOtpActivity, LoginActivity::class.java).apply {
-                                putExtra("registered_username", username)
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                            }
-                        )
-                        finish()
-                    } else {
-                        Toast.makeText(
-                            this@VerifyOtpActivity,
-                            result.exceptionOrNull()?.message ?: "Verification failed",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
+                    handleSignupVerify(email, username, otp)
                 } else {
-                    // reset mode
-                    val result = repository.verifyPasswordResetOtp(email, otp)
-                    if (result.isSuccess) {
-                        startActivity(
-                            Intent(this@VerifyOtpActivity, ResetPasswordActivity::class.java)
-                                .apply { putExtra("email", email) }
-                        )
-                        finish()
-                    } else {
-                        Toast.makeText(
-                            this@VerifyOtpActivity,
-                            result.exceptionOrNull()?.message ?: "Verification failed",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
+                    handleResetVerify(email, otp)
                 }
             } catch (e: CancellationException) {
-                // Activity destroyed / coroutine cancelled — let it propagate
                 throw e
             } catch (e: Exception) {
-                // The repository methods return Result for expected failures, so this
-                // branch is only reached for unexpected runtime errors. Log the full
-                // exception but show a generic message to the user (never leak internals).
                 Log.e("VerifyOtpActivity", "Unexpected verify error", e)
                 Toast.makeText(
                     this@VerifyOtpActivity,
@@ -136,6 +96,47 @@ class VerifyOtpActivity : ComponentActivity() {
                 setLoading(false)
             }
         }
+    }
+
+    private suspend fun handleSignupVerify(email: String, username: String, otp: String) {
+        val result = repository.verifySignupOtp(email, otp)
+        if (result.isSuccess) {
+            Toast.makeText(
+                this@VerifyOtpActivity,
+                "Email verified! Please log in.",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(
+                Intent(this@VerifyOtpActivity, LoginActivity::class.java).apply {
+                    putExtra("registered_username", username)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+            )
+            finish()
+        } else {
+            showVerificationError(result.exceptionOrNull())
+        }
+    }
+
+    private suspend fun handleResetVerify(email: String, otp: String) {
+        val result = repository.verifyPasswordResetOtp(email, otp)
+        if (result.isSuccess) {
+            startActivity(
+                Intent(this@VerifyOtpActivity, ResetPasswordActivity::class.java)
+                    .apply { putExtra("email", email) }
+            )
+            finish()
+        } else {
+            showVerificationError(result.exceptionOrNull())
+        }
+    }
+
+    private fun showVerificationError(error: Throwable?) {
+        Toast.makeText(
+            this@VerifyOtpActivity,
+            error?.message ?: "Verification failed",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun performResend(email: String, mode: String) {
@@ -221,7 +222,6 @@ fun VerifyOtpScreen(
 
             OutlinedTextField(
                 value = otp,
-                // ✅ Limit sa 8 digits
                 onValueChange = { otp = it.filter { c -> c.isDigit() }.take(8) },
                 label = { Text("8-digit code") },
                 modifier = Modifier.fillMaxWidth(),
@@ -243,7 +243,6 @@ fun VerifyOtpScreen(
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
-                // ✅ Enable lang kapag 8 digits
                 enabled = !isLoading && otp.length == 8
             ) {
                 if (isLoading) {
