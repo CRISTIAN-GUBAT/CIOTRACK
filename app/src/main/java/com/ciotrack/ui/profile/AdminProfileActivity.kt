@@ -48,7 +48,6 @@ private val ALLOWED_SPECIAL_CHARS = "!@#$%^&()_+-=[]{};':\",./<>?|\\`~"
 // BUNDLED CALLBACKS + STATE
 // ============================================================
 
-/** Bundles all 8 callback params of AdminProfileScreen — fixes 8-param warning. */
 data class AdminProfileCallbacks(
     val onBackClick: () -> Unit,
     val onChangePassword: () -> Unit,
@@ -56,7 +55,6 @@ data class AdminProfileCallbacks(
     val onRetry: () -> Unit
 )
 
-/** Bundles all UI state flags of AdminProfileScreen. */
 data class AdminProfileState(
     val user: User?,
     val isLoading: Boolean,
@@ -64,7 +62,6 @@ data class AdminProfileState(
     val errorMessage: String?
 )
 
-/** Bundles all 9 params of AdminChangePasswordDialog — fixes 9-param warning. */
 data class ChangePasswordDialogState(
     val currentPassword: String,
     val newPassword: String,
@@ -79,13 +76,25 @@ data class ChangePasswordDialogCallbacks(
     val onDismiss: () -> Unit
 )
 
-/** Bundles all 6 params of AdminActionItem — fixes 6-param warning. */
 private data class AdminActionConfig(
     val icon: ImageVector,
     val iconColor: Color,
     val title: String,
     val subtitle: String,
     val isDanger: Boolean = false
+)
+
+// ✅ FIXED: bundles AdminPasswordField's 6 params into 2 objects
+private data class AdminPasswordFieldConfig(
+    val value: String,
+    val label: String,
+    val visible: Boolean,
+    val supportingText: (@Composable () -> Unit)? = null
+)
+
+private data class AdminPasswordFieldCallbacks(
+    val onValueChange: (String) -> Unit,
+    val onToggleVisible: () -> Unit
 )
 
 // ============================================================
@@ -147,7 +156,6 @@ class AdminProfileActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIXED: onCreate reduced to ~15 LOC by extracting loadInitialUser
     private fun loadInitialUser() {
         lifecycleScope.launch {
             var currentUser = repository.getCurrentUser()
@@ -196,7 +204,6 @@ class AdminProfileActivity : ComponentActivity() {
         isLoading = false
     }
 
-    // ✅ FIXED: changePassword reduced to ~20 LOC by extracting validatePassword + submitChangePassword
     private fun changePassword() {
         val form = passwordForm
         val validationError = validatePasswordForm(form)
@@ -293,7 +300,7 @@ class AdminProfileActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN — 2 params (state + callbacks)
+// MAIN SCREEN
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -302,8 +309,6 @@ fun AdminProfileScreen(
     state: AdminProfileState,
     callbacks: AdminProfileCallbacks
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { AdminProfileTopBar(callbacks.onBackClick) }
@@ -572,7 +577,6 @@ private fun AdminInfoRow(icon: ImageVector, label: String, value: String, iconCo
     }
 }
 
-// ✅ FIXED: takes 2 params (config + onClick) instead of 6
 @Composable
 private fun AdminActionItem(config: AdminActionConfig, onClick: () -> Unit) {
     val errorColor = MaterialTheme.colorScheme.error
@@ -603,7 +607,7 @@ private fun AdminActionItem(config: AdminActionConfig, onClick: () -> Unit) {
 }
 
 // ============================================================
-// CHANGE PASSWORD DIALOG — 3 params (state + callbacks + isLoading)
+// CHANGE PASSWORD DIALOG
 // ============================================================
 
 @Composable
@@ -627,46 +631,58 @@ private fun AdminChangePasswordDialog(
         title = { ChangePasswordDialogHeader() },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // ✅ FIXED: AdminPasswordField now takes 2 params
                 AdminPasswordField(
-                    value = state.currentPassword,
-                    label = "Current Password",
-                    visible = currentVisible,
-                    onValueChange = callbacks.onCurrentPasswordChange,
-                    onToggleVisible = { currentVisible = !currentVisible },
-                    supportingText = null
+                    config = AdminPasswordFieldConfig(
+                        value = state.currentPassword,
+                        label = "Current Password",
+                        visible = currentVisible
+                    ),
+                    callbacks = AdminPasswordFieldCallbacks(
+                        onValueChange = callbacks.onCurrentPasswordChange,
+                        onToggleVisible = { currentVisible = !currentVisible }
+                    )
                 )
                 AdminPasswordField(
-                    value = state.newPassword,
-                    label = "New Password (8+ chars, letter + number + symbol)",
-                    visible = newVisible,
-                    onValueChange = { input -> if (!input.contains('*')) callbacks.onNewPasswordChange(input) },
-                    onToggleVisible = { newVisible = !newVisible },
-                    supportingText = if (state.newPassword.isNotEmpty()) {
-                        {
-                            Text(
-                                passwordHint(state.newPassword),
-                                color = if (isNewValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    } else null
+                    config = AdminPasswordFieldConfig(
+                        value = state.newPassword,
+                        label = "New Password (8+ chars, letter + number + symbol)",
+                        visible = newVisible,
+                        supportingText = if (state.newPassword.isNotEmpty()) {
+                            {
+                                Text(
+                                    passwordHint(state.newPassword),
+                                    color = if (isNewValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        } else null
+                    ),
+                    callbacks = AdminPasswordFieldCallbacks(
+                        onValueChange = { input -> if (!input.contains('*')) callbacks.onNewPasswordChange(input) },
+                        onToggleVisible = { newVisible = !newVisible }
+                    )
                 )
                 AdminPasswordField(
-                    value = state.confirmPassword,
-                    label = "Confirm New Password",
-                    visible = confirmVisible,
-                    onValueChange = { input -> if (!input.contains('*')) callbacks.onConfirmPasswordChange(input) },
-                    onToggleVisible = { confirmVisible = !confirmVisible },
-                    supportingText = if (state.confirmPassword.isNotEmpty() && state.newPassword.isNotEmpty()) {
-                        {
-                            val match = state.newPassword == state.confirmPassword
-                            Text(
-                                if (match) "Passwords match." else "Passwords do not match.",
-                                color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    } else null
+                    config = AdminPasswordFieldConfig(
+                        value = state.confirmPassword,
+                        label = "Confirm New Password",
+                        visible = confirmVisible,
+                        supportingText = if (state.confirmPassword.isNotEmpty() && state.newPassword.isNotEmpty()) {
+                            {
+                                val match = state.newPassword == state.confirmPassword
+                                Text(
+                                    if (match) "Passwords match." else "Passwords do not match.",
+                                    color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        } else null
+                    ),
+                    callbacks = AdminPasswordFieldCallbacks(
+                        onValueChange = { input -> if (!input.contains('*')) callbacks.onConfirmPasswordChange(input) },
+                        onToggleVisible = { confirmVisible = !confirmVisible }
+                    )
                 )
             }
         },
@@ -708,33 +724,30 @@ private fun ChangePasswordDialogHeader() {
     }
 }
 
+// ✅ FIXED: 2 params (config + callbacks) instead of 6
 @Composable
 private fun AdminPasswordField(
-    value: String,
-    label: String,
-    visible: Boolean,
-    onValueChange: (String) -> Unit,
-    onToggleVisible: () -> Unit,
-    supportingText: (@Composable () -> Unit)?
+    config: AdminPasswordFieldConfig,
+    callbacks: AdminPasswordFieldCallbacks
 ) {
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        value = config.value,
+        onValueChange = callbacks.onValueChange,
+        label = { Text(config.label) },
+        visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         trailingIcon = {
-            IconButton(onClick = onToggleVisible) {
+            IconButton(onClick = callbacks.onToggleVisible) {
                 Icon(
-                    if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    if (visible) "Hide password" else "Show password",
+                    if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    if (config.visible) "Hide password" else "Show password",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        supportingText = supportingText
+        supportingText = config.supportingText
     )
 }
 

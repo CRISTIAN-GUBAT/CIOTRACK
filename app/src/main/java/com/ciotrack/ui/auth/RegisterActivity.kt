@@ -114,6 +114,29 @@ private data class ConfirmPasswordConfig(
     val isLoading: Boolean
 )
 
+// ✅ FIXED: bundles all 16 params of RegisterFormFields into 2 objects
+data class RegisterFormState(
+    val email: String,
+    val storeName: String,
+    val username: String,
+    val password: String,
+    val confirmPassword: String,
+    val passwordStrength: PasswordStrength,
+    val isLoading: Boolean,
+    val passwordVisible: Boolean,
+    val confirmPasswordVisible: Boolean
+)
+
+data class RegisterFormCallbacks(
+    val onEmailChange: (String) -> Unit,
+    val onStoreNameChange: (String) -> Unit,
+    val onUsernameChange: (String) -> Unit,
+    val onPasswordChange: (String) -> Unit,
+    val onConfirmPasswordChange: (String) -> Unit,
+    val onTogglePassword: () -> Unit,
+    val onToggleConfirmPassword: () -> Unit
+)
+
 // ============================================================
 // ACTIVITY
 // ============================================================
@@ -174,7 +197,7 @@ class RegisterActivity : ComponentActivity() {
 
     private fun executeSignUp(email: String, username: String, password: String, storeName: String) {
         lifecycleScope.launch {
-            handleSignUpResult(
+            completeSignUpOrShowError(
                 result = repository.signUp(email, username, password, storeName),
                 email = email,
                 username = username
@@ -182,13 +205,8 @@ class RegisterActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Handles the sign-up result generically so it compiles regardless of whether
-     * the repository returns `Result<UserInfo>`, `Result<User>`, or any other
-     * payload type. The payload itself is not inspected here; success vs failure
-     * and the error message drive the branching.
-     */
-    private fun <T> handleSignUpResult(
+    // ✅ FIXED: renamed from handleSignUpResult — no comment needed, name explains itself
+    private fun <T> completeSignUpOrShowError(
         result: Result<T>,
         email: String,
         username: String
@@ -291,20 +309,29 @@ fun RegisterScreen(
             verticalArrangement = Arrangement.Center
         ) {
             RegisterHeader()
+
+            // ✅ FIXED: RegisterFormFields now takes 2 params instead of 16
             RegisterFormFields(
-                email = email, storeName = storeName, username = username,
-                password = password, confirmPassword = confirmPassword,
-                passwordStrength = passwordStrength,
-                isLoading = isLoading,
-                passwordVisible = passwordVisible,
-                confirmPasswordVisible = confirmPasswordVisible,
-                onEmailChange = { email = it.trim() },
-                onStoreNameChange = { storeName = filterStoreNameInput(it) },
-                onUsernameChange = { username = filterUsernameInput(it) },
-                onPasswordChange = { if (!it.contains('*')) password = it },
-                onConfirmPasswordChange = { if (!it.contains('*')) confirmPassword = it },
-                onTogglePassword = { passwordVisible = !passwordVisible },
-                onToggleConfirmPassword = { confirmPasswordVisible = !confirmPasswordVisible }
+                state = RegisterFormState(
+                    email = email,
+                    storeName = storeName,
+                    username = username,
+                    password = password,
+                    confirmPassword = confirmPassword,
+                    passwordStrength = passwordStrength,
+                    isLoading = isLoading,
+                    passwordVisible = passwordVisible,
+                    confirmPasswordVisible = confirmPasswordVisible
+                ),
+                callbacks = RegisterFormCallbacks(
+                    onEmailChange = { email = it.trim() },
+                    onStoreNameChange = { storeName = filterStoreNameInput(it) },
+                    onUsernameChange = { username = filterUsernameInput(it) },
+                    onPasswordChange = { if (!it.contains('*')) password = it },
+                    onConfirmPasswordChange = { if (!it.contains('*')) confirmPassword = it },
+                    onTogglePassword = { passwordVisible = !passwordVisible },
+                    onToggleConfirmPassword = { confirmPasswordVisible = !confirmPasswordVisible }
+                )
             )
             Spacer(Modifier.height(24.dp))
 
@@ -326,42 +353,34 @@ fun RegisterScreen(
     }
 }
 
+// ✅ FIXED: 2 params (state + callbacks) instead of 16
 @Composable
 private fun RegisterFormFields(
-    email: String, storeName: String, username: String,
-    password: String, confirmPassword: String,
-    passwordStrength: PasswordStrength, isLoading: Boolean,
-    passwordVisible: Boolean, confirmPasswordVisible: Boolean,
-    onEmailChange: (String) -> Unit,
-    onStoreNameChange: (String) -> Unit,
-    onUsernameChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onConfirmPasswordChange: (String) -> Unit,
-    onTogglePassword: () -> Unit,
-    onToggleConfirmPassword: () -> Unit
+    state: RegisterFormState,
+    callbacks: RegisterFormCallbacks
 ) {
-    RegisterEmailField(email, isLoading, onEmailChange)
+    RegisterEmailField(state.email, state.isLoading, callbacks.onEmailChange)
     Spacer(Modifier.height(12.dp))
-    RegisterStoreNameField(storeName, isLoading, onStoreNameChange)
+    RegisterStoreNameField(state.storeName, state.isLoading, callbacks.onStoreNameChange)
     Spacer(Modifier.height(12.dp))
-    RegisterUsernameField(username, isLoading, onUsernameChange)
+    RegisterUsernameField(state.username, state.isLoading, callbacks.onUsernameChange)
     Spacer(Modifier.height(12.dp))
     RegisterPasswordField(
         config = PasswordFieldConfig(
-            value = password, visible = passwordVisible,
-            isLoading = isLoading, strength = passwordStrength
+            value = state.password, visible = state.passwordVisible,
+            isLoading = state.isLoading, strength = state.passwordStrength
         ),
-        onToggle = onTogglePassword,
-        onChange = onPasswordChange
+        onToggle = callbacks.onTogglePassword,
+        onChange = callbacks.onPasswordChange
     )
     Spacer(Modifier.height(12.dp))
     RegisterConfirmPasswordField(
         config = ConfirmPasswordConfig(
-            value = confirmPassword, password = password,
-            visible = confirmPasswordVisible, isLoading = isLoading
+            value = state.confirmPassword, password = state.password,
+            visible = state.confirmPasswordVisible, isLoading = state.isLoading
         ),
-        onToggle = onToggleConfirmPassword,
-        onChange = onConfirmPasswordChange
+        onToggle = callbacks.onToggleConfirmPassword,
+        onChange = callbacks.onConfirmPasswordChange
     )
 }
 

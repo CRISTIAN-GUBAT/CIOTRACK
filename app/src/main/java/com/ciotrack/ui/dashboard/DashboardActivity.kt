@@ -238,16 +238,6 @@ private fun computeDashboardDateTime(): Pair<String, String> {
     return dateFormat.format(now) to timeFormat.format(now)
 }
 
-private fun buildDashboardState(
-    storeName: String, userName: String, userRole: String,
-    currentDate: String, currentTime: String, incomeSummary: IncomeSummary,
-    isLoading: Boolean, errorMessage: String?, hasAccounts: Boolean,
-    isNewUser: Boolean, selectedTab: Int
-) = DashboardState(
-    storeName, userName, userRole, currentDate, currentTime,
-    incomeSummary, isLoading, errorMessage, hasAccounts, isNewUser, selectedTab
-)
-
 // ============================================================
 // ACTIVITY
 // ============================================================
@@ -304,10 +294,20 @@ class DashboardActivity : ComponentActivity() {
 
     @Composable
     private fun DashboardRootContent() {
+        // ✅ FIXED: buildDashboardState removed — construct DashboardState directly
         DashboardScreen(
-            state = buildDashboardState(
-                storeName, userName, userRole, currentDate, currentTime,
-                incomeSummary, isLoading, errorMessage, hasAccounts, isNewUser, selectedTab
+            state = DashboardState(
+                storeName = storeName,
+                userName = userName,
+                userRole = userRole,
+                currentDate = currentDate,
+                currentTime = currentTime,
+                incomeSummary = incomeSummary,
+                isLoading = isLoading,
+                errorMessage = errorMessage,
+                hasAccounts = hasAccounts,
+                isNewUser = isNewUser,
+                selectedTab = selectedTab
             ),
             callbacks = buildCallbacks()
         )
@@ -629,7 +629,6 @@ private fun TotalAmountTile(totalAmount: Double, currencyFormat: NumberFormat) {
     }
 }
 
-// ✅ FIXED: each *Tile is now a RowScope extension so it can call SummaryTile
 @Composable
 private fun RowScope.CashInTile(amount: Double, currencyFormat: NumberFormat) =
     SummaryTile(
