@@ -25,7 +25,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,7 +43,7 @@ import java.util.*
 // FORM STATE
 // ============================================================
 
-private data class FeeTierForm(
+data class FeeTierForm(
     val minAmount: String = "",
     val maxAmount: String = "",
     val feeAmount: String = "",
@@ -52,7 +51,7 @@ private data class FeeTierForm(
     val discountEnabled: Boolean = false
 )
 
-private data class FeeTierFormData(
+data class FeeTierFormData(
     val minAmount: Double,
     val maxAmount: Double,
     val feeAmount: Double,
@@ -366,13 +365,20 @@ class FeeSetupActivity : ComponentActivity() {
         }
         if (!isAuthenticated) return ValidationResult.Failure("Please login first")
 
-        val overlapping = feeTiers.any { tier ->
-            if (excludeTierId != null && tier.id == excludeTierId) return@any false
-            (min >= tier.minAmount && min <= tier.maxAmount) ||
+        var overlapping = false
+        for (tier in feeTiers) {
+            if (excludeTierId != null && tier.id == excludeTierId) continue
+            val overlaps = (min >= tier.minAmount && min <= tier.maxAmount) ||
                     (max >= tier.minAmount && max <= tier.maxAmount) ||
                     (min <= tier.minAmount && max >= tier.maxAmount)
+            if (overlaps) {
+                overlapping = true
+                break
+            }
         }
-        if (overlapping) return ValidationResult.Failure("This range overlaps with an existing tier")
+        if (overlapping) {
+            return ValidationResult.Failure("This range overlaps with an existing tier")
+        }
 
         return ValidationResult.Success(
             FeeTierFormData(minAmount = min, maxAmount = max, feeAmount = fee, discountPercent = discount)

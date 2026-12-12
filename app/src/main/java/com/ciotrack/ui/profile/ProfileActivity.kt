@@ -26,9 +26,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.models.User
@@ -42,10 +44,34 @@ import com.ciotrack.ui.theme.CIOTRACKTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.*
 
 private val ALLOWED_SPECIAL_CHARS = "!@#$%^&()_+-=[]{};':\",./<>?|\\`~"
+
+// ============================================================
+// BUNDLED CALLBACKS & FORM STATE
+// ============================================================
+
+data class ProfileScreenCallbacks(
+    val onBackClick: () -> Unit,
+    val onChangePassword: () -> Unit,
+    val onEditName: () -> Unit,
+    val onLogout: () -> Unit,
+    val onRetry: () -> Unit,
+    val onTabSelected: (Int) -> Unit
+)
+
+data class ChangePasswordForm(
+    val currentPassword: String = "",
+    val newPassword: String = "",
+    val confirmPassword: String = ""
+)
+
+// ============================================================
+// ACTIVITY
+// ============================================================
 
 class ProfileActivity : ComponentActivity() {
 
@@ -55,12 +81,9 @@ class ProfileActivity : ComponentActivity() {
     private var showPasswordDialog by mutableStateOf(false)
     private var showEditNameDialog by mutableStateOf(false)
     private var newName by mutableStateOf("")
-    private var currentPassword by mutableStateOf("")
-    private var newPassword by mutableStateOf("")
-    private var confirmPassword by mutableStateOf("")
+    private var passwordForm by mutableStateOf(ChangePasswordForm())
     private var isLoggingOut by mutableStateOf(false)
     private var errorMessage by mutableStateOf<String?>(null)
-
     private var selectedTab by mutableStateOf(4)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,105 +113,87 @@ class ProfileActivity : ComponentActivity() {
 
         setContent {
             CIOTRACKTheme {
-                ProfileScreen(
-                    user = user,
-                    isLoading = isLoading,
-                    isLoggingOut = isLoggingOut,
-                    errorMessage = errorMessage,
-                    onBackClick = {
-                        setResult(RESULT_OK)
-                        finish()
-                    },
-                    onChangePassword = {
-                        showPasswordDialog = true
-                    },
-                    onEditName = {
-                        newName = user?.fullName ?: ""
-                        showEditNameDialog = true
-                    },
-                    onLogout = {
-                        performLogout()
-                    },
-                    onRetry = {
-                        lifecycleScope.launch {
-                            val currentUser = repository.getCurrentUser()
-                            if (currentUser != null) {
-                                loadUserProfile(currentUser)
-                            }
-                        }
-                    },
-                    selectedTab = selectedTab,
-                    onTabSelected = { tab ->
-                        if (tab == selectedTab) return@ProfileScreen
-                        selectedTab = tab
-                        when (tab) {
-                            0 -> {
-                                val i = Intent(this@ProfileActivity, DashboardActivity::class.java)
-                                i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                startActivity(i)
-                                @Suppress("DEPRECATION")
-                                overridePendingTransition(0, 0)
-                            }
-                            1 -> {
-                                val i = Intent(this@ProfileActivity, CaptureActivity::class.java)
-                                i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                startActivity(i)
-                                @Suppress("DEPRECATION")
-                                overridePendingTransition(0, 0)
-                            }
-                            2 -> {
-                                val i = Intent(this@ProfileActivity, TransactionHistoryActivity::class.java)
-                                i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                startActivity(i)
-                                @Suppress("DEPRECATION")
-                                overridePendingTransition(0, 0)
-                            }
-                            3 -> {
-                                val i = Intent(this@ProfileActivity, AccountManagementActivity::class.java)
-                                i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                startActivity(i)
-                                @Suppress("DEPRECATION")
-                                overridePendingTransition(0, 0)
-                            }
-                        }
-                    }
-                )
-
-                if (showPasswordDialog) {
-                    ChangePasswordDialog(
-                        currentPassword = currentPassword,
-                        onCurrentPasswordChange = { currentPassword = it },
-                        newPassword = newPassword,
-                        onNewPasswordChange = { newPassword = it },
-                        confirmPassword = confirmPassword,
-                        onConfirmPasswordChange = { confirmPassword = it },
-                        onConfirm = { changePassword() },
-                        onDismiss = {
-                            showPasswordDialog = false
-                            currentPassword = ""
-                            newPassword = ""
-                            confirmPassword = ""
-                        },
-                        isLoading = isLoading
-                    )
-                }
-
-                if (showEditNameDialog) {
-                    val isStoreOwner = user?.role == "store_owner"
-                    EditNameDialog(
-                        name = newName,
-                        onNameChange = { newName = it },
-                        onConfirm = { updateProfileName() },
-                        onDismiss = {
-                            showEditNameDialog = false
-                            newName = user?.fullName ?: ""
-                        },
-                        isLoading = isLoading,
-                        isStoreName = isStoreOwner
-                    )
-                }
+                ProfileRootContent()
             }
         }
+    }
+
+    @Composable
+    private fun ProfileRootContent() {
+        val callbacks = ProfileScreenCallbacks(
+            onBackClick = {
+                setResult(RESULT_OK)
+                finish()
+            },
+            onChangePassword = { showPasswordDialog = true },
+            onEditName = {
+                newName = user?.fullName ?: ""
+                showEditNameDialog = true
+            },
+            onLogout = { performLogout() },
+            onRetry = {
+                lifecycleScope.launch {
+                    val currentUser = repository.getCurrentUser()
+                    if (currentUser != null) loadUserProfile(currentUser)
+                }
+            },
+            onTabSelected = { tab -> handleTabSelection(tab) }
+        )
+
+        ProfileScreen(
+            user = user,
+            isLoading = isLoading,
+            isLoggingOut = isLoggingOut,
+            errorMessage = errorMessage,
+            selectedTab = selectedTab,
+            callbacks = callbacks
+        )
+
+        if (showPasswordDialog) {
+            ChangePasswordDialog(
+                form = passwordForm,
+                onFormChange = { passwordForm = it },
+                onConfirm = { changePassword() },
+                onDismiss = {
+                    showPasswordDialog = false
+                    passwordForm = ChangePasswordForm()
+                },
+                isLoading = isLoading
+            )
+        }
+
+        if (showEditNameDialog) {
+            EditNameDialog(
+                name = newName,
+                onNameChange = { newName = it },
+                onConfirm = { updateProfileName() },
+                onDismiss = {
+                    showEditNameDialog = false
+                    newName = user?.fullName ?: ""
+                },
+                isLoading = isLoading,
+                isStoreName = user?.role == "store_owner"
+            )
+        }
+    }
+
+    private fun handleTabSelection(tab: Int) {
+        if (tab == selectedTab) return
+        selectedTab = tab
+        when (tab) {
+            0 -> navigateTo(DashboardActivity::class.java)
+            1 -> navigateTo(CaptureActivity::class.java)
+            2 -> navigateTo(TransactionHistoryActivity::class.java)
+            3 -> navigateTo(AccountManagementActivity::class.java)
+        }
+    }
+
+    private fun navigateTo(activityClass: Class<*>) {
+        val intent = Intent(this, activityClass)
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        startActivity(intent)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     private suspend fun loadUserProfile(currentUser: User) {
@@ -209,100 +214,55 @@ class ProfileActivity : ComponentActivity() {
                 lastLogin = currentUser.lastLogin
             )
         } else {
-            User(
-                id = currentUser.id,
-                username = currentUser.username,
-                fullName = currentUser.fullName,
-                storeName = currentUser.storeName,
-                email = currentUser.email,
-                role = currentUser.role,
-                createdAt = currentUser.createdAt,
-                lastLogin = currentUser.lastLogin
-            )
+            currentUser
         }
 
         isLoading = false
     }
 
     private fun changePassword() {
-        if (currentPassword.isEmpty() || newPassword.isEmpty() || confirmPassword.isEmpty()) {
+        val form = passwordForm
+        if (form.currentPassword.isEmpty() || form.newPassword.isEmpty() || form.confirmPassword.isEmpty()) {
             Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        if (newPassword.contains('*')) {
-            Toast.makeText(
-                this,
-                "Password cannot contain the '*' character.",
-                Toast.LENGTH_LONG
-            ).show()
+        val validationError = validateNewPassword(form.newPassword)
+        if (validationError != null) {
+            Toast.makeText(this, validationError, Toast.LENGTH_LONG).show()
             return
         }
 
-        if (newPassword.length < 8) {
-            Toast.makeText(
-                this,
-                "Password must be at least 8 characters.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (newPassword.none { it.isLetter() }) {
-            Toast.makeText(
-                this,
-                "Password must contain at least 1 letter.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (newPassword.none { it.isDigit() }) {
-            Toast.makeText(
-                this,
-                "Password must contain at least 1 number.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (newPassword.none { it in ALLOWED_SPECIAL_CHARS }) {
-            Toast.makeText(
-                this,
-                "Password must contain at least 1 special character (!@#\$%^& etc.).",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (newPassword != confirmPassword) {
+        if (form.newPassword != form.confirmPassword) {
             Toast.makeText(this, "Passwords do not match.", Toast.LENGTH_SHORT).show()
             return
         }
 
         lifecycleScope.launch {
             isLoading = true
-            val result = repository.changePassword(currentPassword, newPassword)
+            val result = repository.changePassword(form.currentPassword, form.newPassword)
             if (result.isSuccess) {
-                Toast.makeText(
-                    this@ProfileActivity,
-                    "Password updated successfully!",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this@ProfileActivity, "Password updated successfully!", Toast.LENGTH_SHORT).show()
                 showPasswordDialog = false
-                currentPassword = ""
-                newPassword = ""
-                confirmPassword = ""
+                passwordForm = ChangePasswordForm()
             } else {
                 val error = result.exceptionOrNull()
                 Log.e("ProfileActivity", "Change password error: ${error?.message}", error)
-                Toast.makeText(
-                    this@ProfileActivity,
-                    mapPasswordError(error),
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this@ProfileActivity, mapPasswordError(error), Toast.LENGTH_LONG).show()
             }
             isLoading = false
+        }
+    }
+
+    private fun validateNewPassword(newPassword: String): String? {
+        return when {
+            newPassword.contains('*') -> "Password cannot contain the '*' character."
+            newPassword.length < 8 -> "Password must be at least 8 characters."
+            newPassword.none { it.isLetter() } -> "Password must contain at least 1 letter."
+            newPassword.none { it.isDigit() } -> "Password must contain at least 1 number."
+            newPassword.none { it in ALLOWED_SPECIAL_CHARS } ->
+                "Password must contain at least 1 special character (!@#\$%^& etc.)."
+            else -> null
         }
     }
 
@@ -315,20 +275,15 @@ class ProfileActivity : ComponentActivity() {
                 "Current password is incorrect."
             lower.contains("invalid") && lower.contains("password") ->
                 "Current password is incorrect."
-            lower.contains("same password") ||
-                    lower.contains("must be different") ->
+            lower.contains("same password") || lower.contains("must be different") ->
                 "New password must be different from the current one."
             lower.contains("weak password") ->
                 "Password is too weak. Use a stronger password."
-            lower.contains("rate limit") ||
-                    lower.contains("too many") ->
+            lower.contains("rate limit") || lower.contains("too many") ->
                 "Too many attempts. Please try again later."
-            lower.contains("network") ||
-                    lower.contains("timeout") ||
-                    lower.contains("connection") ->
+            lower.contains("network") || lower.contains("timeout") || lower.contains("connection") ->
                 "No internet connection. Please check your network."
-            else ->
-                "Failed to update password. Please try again."
+            else -> "Failed to update password. Please try again."
         }
     }
 
@@ -344,25 +299,15 @@ class ProfileActivity : ComponentActivity() {
             if (currentUser != null) {
                 val result = repository.updateProfileName(currentUser.id, newName)
                 if (result.isSuccess) {
-                    Toast.makeText(
-                        this@ProfileActivity,
-                        "Name updated successfully!",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@ProfileActivity, "Name updated successfully!", Toast.LENGTH_SHORT).show()
                     showEditNameDialog = false
 
                     val refreshedUser = repository.getCurrentUser()
-                    if (refreshedUser != null) {
-                        loadUserProfile(refreshedUser)
-                    }
+                    if (refreshedUser != null) loadUserProfile(refreshedUser)
 
                     setResult(RESULT_OK)
                 } else {
-                    Toast.makeText(
-                        this@ProfileActivity,
-                        "Failed to update name. Please try again.",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@ProfileActivity, "Failed to update name. Please try again.", Toast.LENGTH_SHORT).show()
                 }
             }
             isLoading = false
@@ -379,9 +324,6 @@ class ProfileActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // signOut() is a best-effort call; the user must always land on
-                // the login screen regardless of whether the server-side logout
-                // succeeded (e.g. offline, expired token). Log and continue.
                 Log.e("ProfileActivity", "Sign out error: ${e.message}", e)
             }
             user = null
@@ -408,6 +350,10 @@ class ProfileActivity : ComponentActivity() {
     }
 }
 
+// ============================================================
+// PROFILE SCREEN — orchestrator only
+// ============================================================
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -415,18 +361,174 @@ fun ProfileScreen(
     isLoading: Boolean,
     isLoggingOut: Boolean,
     errorMessage: String?,
-    onBackClick: () -> Unit,
-    onChangePassword: () -> Unit,
-    onEditName: () -> Unit,
-    onLogout: () -> Unit,
-    onRetry: () -> Unit,
     selectedTab: Int,
-    onTabSelected: (Int) -> Unit
+    callbacks: ProfileScreenCallbacks
 ) {
+    val isAdmin = user?.role == "admin"
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { ProfileTopBar(callbacks.onBackClick) },
+        bottomBar = {
+            if (!isAdmin) {
+                ProfileBottomNav(selectedTab, callbacks.onTabSelected)
+            }
+        }
+    ) { paddingValues ->
+        ProfileScreenContent(
+            user = user,
+            isLoading = isLoading,
+            isLoggingOut = isLoggingOut,
+            errorMessage = errorMessage,
+            paddingValues = paddingValues,
+            callbacks = callbacks
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileTopBar(onBackClick: () -> Unit) {
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    TopAppBar(
+        title = { Text("My Profile", fontWeight = FontWeight.Bold, color = onPrimaryColor) },
+        navigationIcon = {
+            IconButton(onClick = onBackClick) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = onPrimaryColor)
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
+    )
+}
+
+@Composable
+private fun ProfileBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
+            label = { Text("Dashboard") },
+            selected = selectedTab == 0,
+            onClick = { onTabSelected(0) }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Add, contentDescription = "Capture") },
+            label = { Text("Capture") },
+            selected = selectedTab == 1,
+            onClick = { onTabSelected(1) }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "History") },
+            label = { Text("History") },
+            selected = selectedTab == 2,
+            onClick = { onTabSelected(2) }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.AccountBox, contentDescription = "Accounts") },
+            label = { Text("Accounts") },
+            selected = selectedTab == 3,
+            onClick = { onTabSelected(3) }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
+            label = { Text("Profile") },
+            selected = selectedTab == 4,
+            onClick = { onTabSelected(4) }
+        )
+    }
+}
+
+@Composable
+private fun ProfileScreenContent(
+    user: User?,
+    isLoading: Boolean,
+    isLoggingOut: Boolean,
+    errorMessage: String?,
+    paddingValues: PaddingValues,
+    callbacks: ProfileScreenCallbacks
+) {
+    val modifier = Modifier
+        .fillMaxSize()
+        .padding(paddingValues)
+        .background(MaterialTheme.colorScheme.background)
+
+    when {
+        isLoggingOut -> ProfileCenteredState(modifier, "Logging out...")
+        isLoading -> ProfileCenteredState(modifier, "Loading profile...")
+        errorMessage != null -> ProfileErrorState(modifier, errorMessage, callbacks.onRetry)
+        user != null -> ProfileBody(user, modifier, callbacks)
+        else -> ProfileCenteredState(modifier, "Loading...")
+    }
+}
+
+@Composable
+private fun ProfileCenteredState(modifier: Modifier, message: String) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ProfileErrorState(modifier: Modifier, errorMessage: String, onRetry: () -> Unit) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Text(
+                "Error Loading Profile",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                errorMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Button(
+                onClick = onRetry,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Retry")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileBody(user: User, modifier: Modifier, callbacks: ProfileScreenCallbacks) {
+    Column(modifier = modifier) {
+        ProfileHeader(user)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ProfileInfoCard(user, callbacks.onEditName)
+            ProfileSecurityCard(callbacks.onChangePassword, callbacks.onLogout)
+            ProfileFooter()
+        }
+    }
+}
+
+@Composable
+private fun ProfileHeader(user: User) {
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val timeFormat = remember { SimpleDateFormat("hh:mma", Locale.US) }
-    val currentUser = user
-
     val currentDateTime = remember { mutableStateOf(Date()) }
 
     LaunchedEffect(Unit) {
@@ -435,13 +537,6 @@ fun ProfileScreen(
             currentDateTime.value = Date()
         }
     }
-
-    val backgroundColor = MaterialTheme.colorScheme.background
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val gradientBrush = Brush.horizontalGradient(
@@ -452,420 +547,206 @@ fun ProfileScreen(
         }
     )
 
-    val isAdmin = currentUser?.role == "admin"
-
-    Scaffold(
-        containerColor = backgroundColor,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "My Profile",
-                        fontWeight = FontWeight.Bold,
-                        color = onPrimaryColor
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = onPrimaryColor
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = primaryColor
-                )
+    Box(modifier = Modifier.fillMaxWidth().height(180.dp).background(gradientBrush)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            ProfileAvatar(user.fullName)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = user.fullName,
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold
             )
-        },
-        bottomBar = {
-            if (!isAdmin) {
-                NavigationBar(
-                    containerColor = surfaceColor
-                ) {
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
-                        label = { Text("Dashboard") },
-                        selected = selectedTab == 0,
-                        onClick = { onTabSelected(0) }
-                    )
-
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Add, contentDescription = "Capture") },
-                        label = { Text("Capture") },
-                        selected = selectedTab == 1,
-                        onClick = { onTabSelected(1) }
-                    )
-
-                    NavigationBarItem(
-                        icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "History") },
-                        label = { Text("History") },
-                        selected = selectedTab == 2,
-                        onClick = { onTabSelected(2) }
-                    )
-
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.AccountBox, contentDescription = "Accounts") },
-                        label = { Text("Accounts") },
-                        selected = selectedTab == 3,
-                        onClick = { onTabSelected(3) }
-                    )
-
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                        label = { Text("Profile") },
-                        selected = selectedTab == 4,
-                        onClick = { onTabSelected(4) }
-                    )
-                }
-            }
-        }
-    ) { paddingValues ->
-        if (isLoggingOut) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(backgroundColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = primaryColor)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Logging out...", color = onSurfaceVariant)
-                }
-            }
-        } else if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(backgroundColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = primaryColor)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Loading profile...", color = onSurfaceVariant)
-                }
-            }
-        } else if (errorMessage != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(backgroundColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(32.dp)
-                ) {
-                    Text(
-                        "Error Loading Profile",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = onSurfaceColor
-                    )
-                    Text(
-                        errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Button(
-                        onClick = onRetry,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = primaryColor,
-                            contentColor = onPrimaryColor
-                        )
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Retry")
-                    }
-                }
-            }
-        } else if (currentUser != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(backgroundColor)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .background(gradientBrush)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(100.dp)
-                                .shadow(elevation = 16.dp, shape = CircleShape, clip = false)
-                                .border(width = 4.dp, color = Color.White.copy(alpha = 0.3f), shape = CircleShape)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFFFF6B6B), Color(0xFFFFB74D))
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = currentUser.fullName
-                                    .split(" ")
-                                    .take(2)
-                                    .joinToString("") { it.take(1) }
-                                    .uppercase(),
-                                style = MaterialTheme.typography.displayLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text = currentUser.fullName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${dateFormat.format(currentDateTime.value)} at ${timeFormat.format(currentDateTime.value)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        colors = CardDefaults.cardColors(containerColor = surfaceColor)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "Personal Information",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onSurfaceColor
-                                )
-                                IconButton(
-                                    onClick = onEditName,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Edit,
-                                        contentDescription = "Edit",
-                                        tint = primaryColor,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            InfoRow(
-                                icon = Icons.Default.Person,
-                                label = "Username",
-                                value = currentUser.username,
-                                iconColor = primaryColor
-                            )
-
-                            InfoRow(
-                                icon = Icons.Default.Email,
-                                label = "Email",
-                                value = currentUser.email.ifEmpty { "No email set" },
-                                iconColor = Color(0xFF1E88E5)
-                            )
-
-                            InfoRow(
-                                icon = Icons.Default.Store,
-                                label = "Store Name",
-                                value = currentUser.storeName.ifEmpty { currentUser.fullName },
-                                iconColor = Color(0xFF43A047)
-                            )
-
-                            InfoRow(
-                                icon = Icons.Default.DateRange,
-                                label = "Member Since",
-                                value = try {
-                                    dateFormat.format(
-                                        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-                                            .parse(currentUser.createdAt) ?: Date()
-                                    )
-                                } catch (_: java.text.ParseException) {
-                                    currentUser.createdAt.take(10)
-                                },
-                                iconColor = Color(0xFFFF8F00)
-                            )
-                        }
-                    }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        colors = CardDefaults.cardColors(containerColor = surfaceColor)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            Text(
-                                "Account Security",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = onSurfaceColor
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            ActionItem(
-                                icon = Icons.Default.Lock,
-                                iconColor = Color(0xFFF57C00),
-                                title = "Change Password",
-                                subtitle = "Update your account password",
-                                onClick = onChangePassword
-                            )
-
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-
-                            ActionItem(
-                                icon = Icons.AutoMirrored.Filled.Logout,
-                                iconColor = MaterialTheme.colorScheme.error,
-                                title = "Logout",
-                                subtitle = "Sign out of your account",
-                                onClick = onLogout,
-                                isDanger = true
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "CIOTRACK v1.0.0",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(backgroundColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = primaryColor)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Loading...", color = onSurfaceVariant)
-                }
-            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${dateFormat.format(currentDateTime.value)} at ${timeFormat.format(currentDateTime.value)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.8f),
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
 
-private fun Color.luminance(): Float {
-    return (0.299f * red + 0.587f * green + 0.114f * blue)
+@Composable
+private fun ProfileAvatar(fullName: String) {
+    Box(
+        modifier = Modifier
+            .size(100.dp)
+            .shadow(elevation = 16.dp, shape = CircleShape, clip = false)
+            .border(width = 4.dp, color = Color.White.copy(alpha = 0.3f), shape = CircleShape)
+            .clip(CircleShape)
+            .background(
+                Brush.horizontalGradient(colors = listOf(Color(0xFFFF6B6B), Color(0xFFFFB74D)))
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = fullName.split(" ").take(2).joinToString("") { it.take(1) }.uppercase(),
+            style = MaterialTheme.typography.displayLarge,
+            color = Color.White,
+            fontWeight = FontWeight.Bold
+        )
+    }
 }
 
 @Composable
-fun InfoRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    value: String,
-    iconColor: Color
-) {
+private fun ProfileInfoCard(user: User, onEditName: () -> Unit) {
+    val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Personal Information",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onEditName, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Edit",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            InfoRow(
+                icon = Icons.Default.Person,
+                label = "Username",
+                value = user.username,
+                iconColor = MaterialTheme.colorScheme.primary
+            )
+            InfoRow(
+                icon = Icons.Default.Email,
+                label = "Email",
+                value = user.email.ifEmpty { "No email set" },
+                iconColor = Color(0xFF1E88E5)
+            )
+            InfoRow(
+                icon = Icons.Default.Store,
+                label = "Store Name",
+                value = user.storeName.ifEmpty { user.fullName },
+                iconColor = Color(0xFF43A047)
+            )
+            InfoRow(
+                icon = Icons.Default.DateRange,
+                label = "Member Since",
+                value = formatMemberSince(user.createdAt, dateFormat),
+                iconColor = Color(0xFFFF8F00)
+            )
+        }
+    }
+}
+
+private fun formatMemberSince(createdAt: String, dateFormat: SimpleDateFormat): String {
+    return try {
+        dateFormat.format(
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(createdAt) ?: Date()
+        )
+    } catch (_: ParseException) {
+        createdAt.take(10)
+    }
+}
+
+@Composable
+private fun ProfileSecurityCard(onChangePassword: () -> Unit, onLogout: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                "Account Security",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            ActionItem(
+                icon = Icons.Default.Lock,
+                iconColor = Color(0xFFF57C00),
+                title = "Change Password",
+                subtitle = "Update your account password",
+                onClick = onChangePassword
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            ActionItem(
+                icon = Icons.AutoMirrored.Filled.Logout,
+                iconColor = MaterialTheme.colorScheme.error,
+                title = "Logout",
+                subtitle = "Sign out of your account",
+                onClick = onLogout,
+                isDanger = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileFooter() {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(
+            "CIOTRACK v1.0.0",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+// ============================================================
+// SHARED ROW COMPOSABLES
+// ============================================================
+
+@Composable
+fun InfoRow(icon: ImageVector, label: String, value: String, iconColor: Color) {
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = CircleShape,
-            color = iconColor.copy(alpha = 0.15f),
-            modifier = Modifier.size(40.dp)
-        ) {
+        Surface(shape = CircleShape, color = iconColor.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(22.dp)
-                )
+                Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(22.dp))
             }
         }
-
         Spacer(modifier = Modifier.width(12.dp))
-
         Column {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodySmall,
-                color = onSurfaceVariant,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = onSurfaceColor,
-                fontWeight = FontWeight.Normal
-            )
+            Text(label, style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant, fontWeight = FontWeight.Medium)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = onSurfaceColor, fontWeight = FontWeight.Normal)
         }
     }
 }
 
 @Composable
 fun ActionItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     iconColor: Color,
     title: String,
     subtitle: String,
@@ -877,18 +758,11 @@ fun ActionItem(
     val errorColor = MaterialTheme.colorScheme.error
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = CircleShape,
-            color = iconColor.copy(alpha = 0.15f),
-            modifier = Modifier.size(44.dp)
-        ) {
+        Surface(shape = CircleShape, color = iconColor.copy(alpha = 0.15f), modifier = Modifier.size(44.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     icon,
@@ -898,25 +772,16 @@ fun ActionItem(
                 )
             }
         }
-
         Spacer(modifier = Modifier.width(12.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = if (isDanger) errorColor else onSurfaceColor
             )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = onSurfaceVariant
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
         }
-
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
@@ -926,207 +791,220 @@ fun ActionItem(
     }
 }
 
+private fun Color.luminance(): Float {
+    return (0.299f * red + 0.587f * green + 0.114f * blue)
+}
+
+// ============================================================
+// CHANGE PASSWORD DIALOG — orchestrator only
+// ============================================================
+
 @Composable
 fun ChangePasswordDialog(
-    currentPassword: String,
-    onCurrentPasswordChange: (String) -> Unit,
-    newPassword: String,
-    onNewPasswordChange: (String) -> Unit,
-    confirmPassword: String,
-    onConfirmPasswordChange: (String) -> Unit,
+    form: ChangePasswordForm,
+    onFormChange: (ChangePasswordForm) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     isLoading: Boolean
 ) {
-    var currentPasswordVisible by remember { mutableStateOf(false) }
-    var newPasswordVisible by remember { mutableStateOf(false) }
-    var confirmPasswordVisible by remember { mutableStateOf(false) }
-
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val outlineColor = MaterialTheme.colorScheme.outline
-
-    val isNewPasswordValid = remember(newPassword) {
-        newPassword.length >= 8 &&
-                newPassword.any { it.isLetter() } &&
-                newPassword.any { it.isDigit() } &&
-                newPassword.any { it in ALLOWED_SPECIAL_CHARS } &&
-                !newPassword.contains('*')
-    }
-
+    val isNewPasswordValid = remember(form.newPassword) { isNewPasswordStrong(form.newPassword) }
     val canSubmit = !isLoading &&
-            currentPassword.isNotBlank() &&
+            form.currentPassword.isNotBlank() &&
             isNewPasswordValid &&
-            newPassword == confirmPassword
+            form.newPassword == form.confirmPassword
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = surfaceColor,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0xFFF57C00).copy(alpha = 0.15f),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = Color(0xFFF57C00)
-                        )
-                    }
-                }
-                Text(
-                    "Change Password",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = onSurfaceColor
-                )
-            }
-        },
+        title = { ChangePasswordDialogHeader() },
         text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = currentPassword,
-                    onValueChange = onCurrentPasswordChange,
-                    label = { Text("Current Password") },
-                    visualTransformation = if (currentPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = primaryColor,
-                        unfocusedBorderColor = outlineColor
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { currentPasswordVisible = !currentPasswordVisible }) {
-                            Icon(
-                                imageVector = if (currentPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = if (currentPasswordVisible) "Hide password" else "Show password",
-                                tint = onSurfaceVariant
-                            )
-                        }
-                    }
-                )
-
-                OutlinedTextField(
-                    value = newPassword,
-                    onValueChange = { input ->
-                        if (!input.contains('*')) {
-                            onNewPasswordChange(input)
-                        }
-                    },
-                    label = { Text("New Password (8+ chars, letter + number + symbol)") },
-                    visualTransformation = if (newPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = primaryColor,
-                        unfocusedBorderColor = outlineColor
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { newPasswordVisible = !newPasswordVisible }) {
-                            Icon(
-                                imageVector = if (newPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = if (newPasswordVisible) "Hide password" else "Show password",
-                                tint = onSurfaceVariant
-                            )
-                        }
-                    },
-                    supportingText = if (newPassword.isNotEmpty()) {
-                        {
-                            Text(
-                                when {
-                                    newPassword.contains('*') -> "Cannot contain *"
-                                    newPassword.length < 8 -> "At least 8 characters"
-                                    newPassword.none { it.isLetter() } -> "Add a letter"
-                                    newPassword.none { it.isDigit() } -> "Add a number"
-                                    newPassword.none { it in ALLOWED_SPECIAL_CHARS } -> "Add a special character"
-                                    else -> "Password is strong ✅"
-                                },
-                                color = if (isNewPasswordValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    } else null
-                )
-
-                OutlinedTextField(
-                    value = confirmPassword,
-                    onValueChange = { input ->
-                        if (!input.contains('*')) {
-                            onConfirmPasswordChange(input)
-                        }
-                    },
-                    label = { Text("Confirm New Password") },
-                    visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = primaryColor,
-                        unfocusedBorderColor = outlineColor
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
-                            Icon(
-                                imageVector = if (confirmPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = if (confirmPasswordVisible) "Hide password" else "Show password",
-                                tint = onSurfaceVariant
-                            )
-                        }
-                    },
-                    supportingText = if (confirmPassword.isNotEmpty() && newPassword.isNotEmpty()) {
-                        {
-                            val match = newPassword == confirmPassword
-                            Text(
-                                if (match) "Passwords match." else "Passwords do not match.",
-                                color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    } else null
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CurrentPasswordField(form, onFormChange)
+                NewPasswordField(form, onFormChange, isNewPasswordValid)
+                ConfirmPasswordField(form, onFormChange)
             }
         },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                enabled = canSubmit,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = primaryColor,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.width(120.dp)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Text("Update")
-                }
-            }
+            ChangePasswordConfirmButton(canSubmit, isLoading, onConfirm)
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = onSurfaceVariant)
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
 }
+
+@Composable
+private fun ChangePasswordDialogHeader() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Color(0xFFF57C00).copy(alpha = 0.15f),
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFFF57C00))
+            }
+        }
+        Text(
+            "Change Password",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun CurrentPasswordField(
+    form: ChangePasswordForm,
+    onFormChange: (ChangePasswordForm) -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+    PasswordField(
+        value = form.currentPassword,
+        onValueChange = { onFormChange(form.copy(currentPassword = it)) },
+        label = "Current Password",
+        visible = visible,
+        onToggleVisible = { visible = !visible }
+    )
+}
+
+@Composable
+private fun NewPasswordField(
+    form: ChangePasswordForm,
+    onFormChange: (ChangePasswordForm) -> Unit,
+    isNewPasswordValid: Boolean
+) {
+    var visible by remember { mutableStateOf(false) }
+    PasswordField(
+        value = form.newPassword,
+        onValueChange = { input ->
+            if (!input.contains('*')) onFormChange(form.copy(newPassword = input))
+        },
+        label = "New Password (8+ chars, letter + number + symbol)",
+        visible = visible,
+        onToggleVisible = { visible = !visible },
+        supportingText = if (form.newPassword.isNotEmpty()) {
+            {
+                Text(
+                    newPasswordHint(form.newPassword),
+                    color = if (isNewPasswordValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        } else null
+    )
+}
+
+@Composable
+private fun ConfirmPasswordField(
+    form: ChangePasswordForm,
+    onFormChange: (ChangePasswordForm) -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+    PasswordField(
+        value = form.confirmPassword,
+        onValueChange = { input ->
+            if (!input.contains('*')) onFormChange(form.copy(confirmPassword = input))
+        },
+        label = "Confirm New Password",
+        visible = visible,
+        onToggleVisible = { visible = !visible },
+        supportingText = if (form.confirmPassword.isNotEmpty() && form.newPassword.isNotEmpty()) {
+            {
+                val match = form.newPassword == form.confirmPassword
+                Text(
+                    if (match) "Passwords match." else "Passwords do not match.",
+                    color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        } else null
+    )
+}
+
+@Composable
+private fun PasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    visible: Boolean,
+    onToggleVisible: () -> Unit,
+    supportingText: (@Composable () -> Unit)? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+        ),
+        trailingIcon = {
+            IconButton(onClick = onToggleVisible) {
+                Icon(
+                    imageVector = if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    contentDescription = if (visible) "Hide password" else "Show password",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        supportingText = supportingText
+    )
+}
+
+@Composable
+private fun ChangePasswordConfirmButton(canSubmit: Boolean, isLoading: Boolean, onConfirm: () -> Unit) {
+    Button(
+        onClick = onConfirm,
+        enabled = canSubmit,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        modifier = Modifier.width(120.dp)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+        } else {
+            Text("Update")
+        }
+    }
+}
+
+private fun isNewPasswordStrong(newPassword: String): Boolean {
+    return newPassword.length >= 8 &&
+            newPassword.any { it.isLetter() } &&
+            newPassword.any { it.isDigit() } &&
+            newPassword.any { it in ALLOWED_SPECIAL_CHARS } &&
+            !newPassword.contains('*')
+}
+
+private fun newPasswordHint(newPassword: String): String {
+    return when {
+        newPassword.contains('*') -> "Cannot contain *"
+        newPassword.length < 8 -> "At least 8 characters"
+        newPassword.none { it.isLetter() } -> "Add a letter"
+        newPassword.none { it.isDigit() } -> "Add a number"
+        newPassword.none { it in ALLOWED_SPECIAL_CHARS } -> "Add a special character"
+        else -> "Password is strong ✅"
+    }
+}
+
+// ============================================================
+// EDIT NAME DIALOG — orchestrator only
+// ============================================================
 
 @Composable
 fun EditNameDialog(
@@ -1137,85 +1015,76 @@ fun EditNameDialog(
     isLoading: Boolean,
     isStoreName: Boolean = false
 ) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val outlineColor = MaterialTheme.colorScheme.outline
-
-    val dialogTitle = if (isStoreName) "Edit Store Name" else "Edit Name"
-    val fieldLabel = if (isStoreName) "Store Name" else "Name"
-    val headerIcon = if (isStoreName) Icons.Default.Store else Icons.Default.Edit
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = surfaceColor,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = primaryColor.copy(alpha = 0.15f),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            headerIcon,
-                            contentDescription = null,
-                            tint = primaryColor
-                        )
-                    }
-                }
-                Text(
-                    dialogTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = onSurfaceColor
-                )
-            }
-        },
+        title = { EditNameDialogHeader(isStoreName) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = onNameChange,
-                label = { Text(fieldLabel) },
+                label = { Text(if (isStoreName) "Store Name" else "Name") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = primaryColor,
-                    unfocusedBorderColor = outlineColor
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 )
             )
         },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                enabled = !isLoading && name.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = primaryColor,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.width(100.dp)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Text("Save")
-                }
-            }
+            EditNameConfirmButton(name, isLoading, onConfirm)
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = onSurfaceVariant)
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
+}
+
+@Composable
+private fun EditNameDialogHeader(isStoreName: Boolean) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val headerIcon = if (isStoreName) Icons.Default.Store else Icons.Default.Edit
+    val dialogTitle = if (isStoreName) "Edit Store Name" else "Edit Name"
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(shape = CircleShape, color = primaryColor.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(headerIcon, contentDescription = null, tint = primaryColor)
+            }
+        }
+        Text(
+            dialogTitle,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun EditNameConfirmButton(name: String, isLoading: Boolean, onConfirm: () -> Unit) {
+    Button(
+        onClick = onConfirm,
+        enabled = !isLoading && name.isNotBlank(),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        modifier = Modifier.width(100.dp)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+        } else {
+            Text("Save")
+        }
+    }
 }
