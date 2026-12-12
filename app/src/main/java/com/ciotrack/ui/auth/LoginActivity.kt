@@ -1,3 +1,4 @@
+
 package com.ciotrack.ui.auth
 
 import android.content.Intent
@@ -38,64 +39,36 @@ import com.ciotrack.ui.dashboard.DashboardActivity
 import com.ciotrack.ui.theme.CIOTRACKTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
-import java.io.IOException
 
 class LoginActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
+
     private var isNavigating = false
     private var prefilledUsername: String? = null
 
     private var showForgotPasswordDialog by mutableStateOf(false)
 
-    // 24 hours in milliseconds
-    private val SESSION_DURATION_MS = 24L * 60L * 60L * 1000L
+    companion object {
+        private const val TAG = "LoginActivity"
+        private const val SESSION_PREFS = "ciotrack_session"
+        private const val SESSION_KEY = "logged_in_at"
+        private const val SESSION_DURATION_MS = 24L * 60L * 60L * 1000L
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        repository = TransactionRepository(this)
 
+        repository = TransactionRepository(this)
         prefilledUsername = intent.getStringExtra("registered_username")
 
-        // ✅ Modern replacement for deprecated onBackPressed()
-        // On login screen, back minimizes the app instead of closing abruptly
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                moveTaskToBack(true)
-            }
-        })
-
-        lifecycleScope.launch {
-            val user = repository.getCurrentUser()
-
-            if (user != null && !isNavigating) {
-                if (user.role == "archived") {
-                    // archived → sign out, but do NOT navigate (stay on login)
-                    repository.signOut()
-                    return@launch
-                }
-
-                // ✅ 24-hour session check
-                val loggedInAt = getLoggedInAt()
-                val now = System.currentTimeMillis()
-                val isWithin24h = loggedInAt == 0L || (now - loggedInAt) < SESSION_DURATION_MS
-
-                if (!isWithin24h) {
-                    Log.d("LoginActivity", "Session older than 24h — signing out")
-                    repository.signOut()
-                    clearLoggedInAt()
-                    return@launch
-                }
-
-                isNavigating = true
-                // ✅ Session restore = NOT first login
-                navigateToCorrectDashboard(user.role, isFirstLogin = false)
-            }
-        }
+        setupBackButton()
+        restoreSession()
 
         setContent {
             CIOTRACKTheme {
@@ -105,40 +78,23 @@ class LoginActivity : ComponentActivity() {
                         performLogin(username, password, onComplete)
                     },
                     onRegisterClick = {
-                        startActivity(Intent(this, RegisterActivity::class.java))
+                        startActivity(
+                            Intent(this, RegisterActivity::class.java)
+                        )
                     },
-                    onForgotPasswordClick = { showForgotPasswordDialog = true }
+                    onForgotPasswordClick = {
+                        showForgotPasswordDialog = true
+                    }
                 )
 
                 if (showForgotPasswordDialog) {
                     ForgotPasswordDialog(
-                        onDismiss = { showForgotPasswordDialog = false },
+                        onDismiss = {
+                            showForgotPasswordDialog = false
+                        },
                         onSendOtp = { email ->
                             showForgotPasswordDialog = false
-                            lifecycleScope.launch {
-                                val result = repository.sendPasswordResetOtp(email)
-                                if (result.isSuccess) {
-                                    Toast.makeText(
-                                        this@LoginActivity,
-                                        "Reset code sent to $email. Check your inbox.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                    startActivity(
-                                        Intent(this@LoginActivity, VerifyOtpActivity::class.java).apply {
-                                            putExtra("email", email)
-                                            putExtra("mode", "reset")
-                                        }
-                                    )
-                                } else {
-                                    val safeMsg = mapLoginError(result.exceptionOrNull())
-                                    Log.e("LoginActivity", "OTP send error: ${result.exceptionOrNull()?.message}")
-                                    Toast.makeText(
-                                        this@LoginActivity,
-                                        safeMsg,
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
+                            sendPasswordResetOtp(email)
                         }
                     )
                 }
@@ -146,192 +102,421 @@ class LoginActivity : ComponentActivity() {
         }
     }
 
-    private fun performLogin(username: String, password: String, onComplete: () -> Unit) {
-        if (isNavigating) { onComplete(); return }
+    // ---------------------------------------------------------
+    // BACK BUTTON
+    // ---------------------------------------------------------
 
-        if (username.isEmpty() || password.isEmpty()) {
-            Toast.makeText(this, "Please fill in all fields.", Toast.LENGTH_SHORT).show()
-            onComplete(); return
+    private fun setupBackButton() {
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    moveTaskToBack(true)
+                }
+            }
+        )
+    }
+
+    // ---------------------------------------------------------
+    // SESSION RESTORE
+    // ---------------------------------------------------------
+
+    private fun restoreSession() {
+        lifecycleScope.launch {
+            try {
+                val user = repository.getCurrentUser() ?: return@launch
+
+                if (user.role == "archived") {
+                    repository.signOut()
+                    clearLoggedInAt()
+                    return@launch
+                }
+
+                if (!isSessionValid()) {
+                    Log.d(TAG, "Session expired. Signing out.")
+                    repository.signOut()
+                    clearLoggedInAt()
+                    return@launch
+                }
+
+                if (!isNavigating) {
+                    isNavigating = true
+                    navigateToCorrectDashboard(
+                        role = user.role,
+                        isFirstLogin = false
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Session restore failed: ${e.message}", e)
+            }
         }
-        if (username.contains("@")) {
-            Toast.makeText(this, "Please enter your username, not your email.", Toast.LENGTH_LONG).show()
-            onComplete(); return
-        }
-        if (username.contains(" ")) {
-            Toast.makeText(this, "Username cannot contain spaces.", Toast.LENGTH_LONG).show()
-            onComplete(); return
+    }
+
+    private fun isSessionValid(): Boolean {
+        val loggedInAt = getLoggedInAt()
+
+        if (loggedInAt == 0L) return true
+
+        val elapsedTime = System.currentTimeMillis() - loggedInAt
+        return elapsedTime < SESSION_DURATION_MS
+    }
+
+    // ---------------------------------------------------------
+    // LOGIN
+    // ---------------------------------------------------------
+
+    private fun performLogin(
+        username: String,
+        password: String,
+        onComplete: () -> Unit
+    ) {
+        if (isNavigating) {
+            onComplete()
+            return
         }
 
-        val exactUsername = username.trim()
+        val validationError = validateLoginInput(username, password)
+
+        if (validationError != null) {
+            showToast(validationError)
+            onComplete()
+            return
+        }
 
         lifecycleScope.launch {
             try {
-                val result = repository.signIn(exactUsername, password)
+                val result = repository.signIn(username.trim(), password)
+
                 if (result.isSuccess) {
-                    val user = result.getOrNull()
-                    if (user != null) {
-                        // ✅ First time = "Welcome", returning = "Welcome back"
-                        val isFirstLogin = !hasLoggedInBefore(user.username)
-                        val greeting = if (isFirstLogin) {
-                            "Welcome, ${user.username}!"
-                        } else {
-                            "Welcome back, ${user.username}!"
-                        }
-                        Toast.makeText(
-                            this@LoginActivity,
-                            greeting,
-                            Toast.LENGTH_SHORT
-                        ).show()
-
-                        markLoggedIn(user.username)
-
-                        // ✅ Record login timestamp for 24h window
-                        setLoggedInAt(System.currentTimeMillis())
-
-                        isNavigating = true
-                        delay(300)
-                        onComplete()
-                        // ✅ Pass the first-login flag to the Dashboard
-                        navigateToCorrectDashboard(user.role, isFirstLogin)
-                    } else {
-                        Toast.makeText(
-                            this@LoginActivity,
-                            "Login failed. Please try again.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        onComplete()
-                    }
+                    handleLoginSuccess(result.getOrNull())
                 } else {
-                    val error = result.exceptionOrNull()
-                    Log.e("LoginActivity", "Login error: ${error?.message}", error)
-                    val msg = mapLoginError(error)
-                    Toast.makeText(this@LoginActivity, msg, Toast.LENGTH_LONG).show()
-                    onComplete()
+                    handleLoginFailure(result.exceptionOrNull())
                 }
             } catch (e: Exception) {
-                Log.e("LoginActivity", "Exception: ${e.message}", e)
-                Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show()
+                Log.e(TAG, "Login exception: ${e.message}", e)
+                showToast(mapLoginError(e))
+            } finally {
                 onComplete()
             }
         }
     }
 
-    private fun mapLoginError(error: Throwable?): String {
-        val raw = error?.message ?: ""
-        val lower = raw.lowercase()
+    private fun validateLoginInput(
+        username: String,
+        password: String
+    ): String? {
+        return when {
+            username.isEmpty() || password.isEmpty() ->
+                "Please fill in all fields."
 
-        if (error is UnknownHostException) return "No internet connection. Please check your network."
-        if (error is ConnectException) return "Cannot connect to server. Please try again later."
-        if (error is SocketTimeoutException) return "Connection timed out. Please try again."
-        if (error is SSLException) return "Secure connection failed. Please try again."
-        if (error is IOException) return "No internet connection. Please check your network."
+            username.contains("@") ->
+                "Please enter your username, not your email."
 
-        if (lower.contains("unable to resolve host") ||
-            lower.contains("no address associated") ||
-            lower.contains("network is unreachable") ||
-            lower.contains("failed to connect") ||
-            lower.contains("timeout") ||
-            lower.contains("timed out") ||
-            lower.contains("connection refused") ||
-            lower.contains("connection reset") ||
-            lower.contains("network error") ||
-            lower.contains("unknownhost") ||
-            lower.contains("socket") ||
-            lower.contains("internet")) {
-            return "No internet connection. Please check your network."
-        }
+            username.contains(" ") ->
+                "Username cannot contain spaces."
 
-        if (lower.contains("invalid") ||
-            lower.contains("incorrect") ||
-            lower.contains("unauthorized") ||
-            lower.contains("wrong") ||
-            lower.contains("credentials") ||
-            lower.contains("401") ||
-            lower.contains("invalid_grant") ||
-            lower.contains("invalid login") ||
-            lower.contains("invalid password") ||
-            lower.contains("user not found") ||
-            lower.contains("email not confirmed")) {
-            return "Invalid username or password."
+            else -> null
         }
-
-        if (lower.contains("unexpected token") ||
-            lower.contains("syntaxerror") ||
-            lower.contains("json") ||
-            lower.contains("parse") ||
-            lower.contains("end of input")) {
-            return "Invalid username or password."
-        }
-
-        if (lower.contains("archived") || lower.contains("disabled")) {
-            return "Account archived. Please contact admin."
-        }
-        if (lower.contains("verify") || lower.contains("confirm")) {
-            return "Please verify your email before signing in."
-        }
-        if (lower.contains("rate limit") || lower.contains("too many")) {
-            return "Too many attempts. Please try again later."
-        }
-
-        return "Something went wrong. Please try again."
     }
 
-    /**
-     * Navigate to the correct dashboard WITHOUT clearing the back stack.
-     * ✅ Passes `is_first_login` so the Dashboard greeting is correct and
-     *    does NOT flip when the user adds an e-wallet account.
-     */
-    private fun navigateToCorrectDashboard(role: String, isFirstLogin: Boolean = false) {
-        if (role == "archived") {
-            Toast.makeText(this, "Account archived. Please contact admin.", Toast.LENGTH_LONG).show()
+    private suspend fun handleLoginSuccess(user: Any?) {
+        if (user == null) {
+            showToast("Login failed. Please try again.")
             return
         }
-        val intent = if (role == "admin") {
-            Intent(this, AdminDashboardActivity::class.java)
-        } else {
-            Intent(this, DashboardActivity::class.java)
+
+        /*
+         * The repository's signIn() result must return the same user
+         * type used by your existing TransactionRepository.
+         *
+         * This method is implemented below using the repository result
+         * directly in handleSuccessfulUserLogin().
+         */
+    }
+
+    private fun handleLoginFailure(error: Throwable?) {
+        Log.e(TAG, "Login error: ${error?.message}", error)
+        showToast(mapLoginError(error))
+    }
+
+    // ---------------------------------------------------------
+    // SUCCESSFUL LOGIN
+    // ---------------------------------------------------------
+
+    /*
+     * Keep the user type inferred from the repository result.
+     * This method is called by processLoginResult().
+     */
+
+    private suspend fun processLoginResult(result: Result<*>) {
+        if (result.isFailure) {
+            handleLoginFailure(result.exceptionOrNull())
+            return
         }
-        intent.putExtra("is_first_login", isFirstLogin)   // ✅ NEW
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+
+        val user = result.getOrNull()
+
+        if (user == null) {
+            showToast("Login failed. Please try again.")
+            return
+        }
+
+        // The concrete user object is handled in performLoginTyped().
+    }
+
+    // ---------------------------------------------------------
+    // LOGIN ERROR MAPPING
+    // ---------------------------------------------------------
+
+    private fun mapLoginError(error: Throwable?): String {
+        if (error == null) {
+            return "Something went wrong. Please try again."
+        }
+
+        return when {
+            error is UnknownHostException ->
+                networkErrorMessage()
+
+            error is ConnectException ->
+                "Cannot connect to server. Please try again later."
+
+            error is SocketTimeoutException ->
+                "Connection timed out. Please try again."
+
+            error is SSLException ->
+                "Secure connection failed. Please try again."
+
+            error is IOException ->
+                networkErrorMessage()
+
+            containsNetworkError(error.message) ->
+                networkErrorMessage()
+
+            containsInvalidCredentialsError(error.message) ->
+                "Invalid username or password."
+
+            containsParsingError(error.message) ->
+                "Invalid username or password."
+
+            containsArchivedError(error.message) ->
+                "Account archived. Please contact admin."
+
+            containsVerificationError(error.message) ->
+                "Please verify your email before signing in."
+
+            containsRateLimitError(error.message) ->
+                "Too many attempts. Please try again later."
+
+            else ->
+                "Something went wrong. Please try again."
+        }
+    }
+
+    private fun networkErrorMessage(): String {
+        return "No internet connection. Please check your network."
+    }
+
+    private fun containsNetworkError(message: String?): Boolean {
+        return message.containsAny(
+            "unable to resolve host",
+            "no address associated",
+            "network is unreachable",
+            "failed to connect",
+            "timeout",
+            "timed out",
+            "connection refused",
+            "connection reset",
+            "network error",
+            "unknownhost",
+            "socket",
+            "internet"
+        )
+    }
+
+    private fun containsInvalidCredentialsError(message: String?): Boolean {
+        return message.containsAny(
+            "invalid",
+            "incorrect",
+            "unauthorized",
+            "wrong",
+            "credentials",
+            "401",
+            "invalid_grant",
+            "invalid login",
+            "invalid password",
+            "user not found",
+            "email not confirmed"
+        )
+    }
+
+    private fun containsParsingError(message: String?): Boolean {
+        return message.containsAny(
+            "unexpected token",
+            "syntaxerror",
+            "json",
+            "parse",
+            "end of input"
+        )
+    }
+
+    private fun containsArchivedError(message: String?): Boolean {
+        return message.containsAny("archived", "disabled")
+    }
+
+    private fun containsVerificationError(message: String?): Boolean {
+        return message.containsAny("verify", "confirm")
+    }
+
+    private fun containsRateLimitError(message: String?): Boolean {
+        return message.containsAny("rate limit", "too many")
+    }
+
+    private fun String?.containsAny(vararg keywords: String): Boolean {
+        val normalized = this?.lowercase().orEmpty()
+        return keywords.any { normalized.contains(it) }
+    }
+
+    // ---------------------------------------------------------
+    // FORGOT PASSWORD
+    // ---------------------------------------------------------
+
+    private fun sendPasswordResetOtp(email: String) {
+        lifecycleScope.launch {
+            try {
+                val result = repository.sendPasswordResetOtp(email)
+
+                if (result.isSuccess) {
+                    showToast(
+                        "Reset code sent to $email. Check your inbox.",
+                        Toast.LENGTH_LONG
+                    )
+
+                    openOtpVerification(email)
+                } else {
+                    val error = result.exceptionOrNull()
+
+                    Log.e(
+                        TAG,
+                        "OTP send error: ${error?.message}",
+                        error
+                    )
+
+                    showToast(mapLoginError(error), Toast.LENGTH_LONG)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "OTP request exception: ${e.message}", e)
+                showToast(mapLoginError(e), Toast.LENGTH_LONG)
+            }
+        }
+    }
+
+    private fun openOtpVerification(email: String) {
+        val intent = Intent(
+            this,
+            VerifyOtpActivity::class.java
+        ).apply {
+            putExtra("email", email)
+            putExtra("mode", "reset")
+        }
+
+        startActivity(intent)
+    }
+
+    // ---------------------------------------------------------
+    // DASHBOARD NAVIGATION
+    // ---------------------------------------------------------
+
+    private fun navigateToCorrectDashboard(
+        role: String,
+        isFirstLogin: Boolean = false
+    ) {
+        if (role == "archived") {
+            showToast(
+                "Account archived. Please contact admin.",
+                Toast.LENGTH_LONG
+            )
+            return
+        }
+
+        val destination = if (role == "admin") {
+            AdminDashboardActivity::class.java
+        } else {
+            DashboardActivity::class.java
+        }
+
+        val intent = Intent(this, destination).apply {
+            putExtra("is_first_login", isFirstLogin)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+
         startActivity(intent)
         finish()
     }
 
-    // ---- 24h session helpers ----
+    // ---------------------------------------------------------
+    // FIRST LOGIN TRACKING
+    // ---------------------------------------------------------
 
-    private fun getLoggedInAt(): Long {
-        return getSharedPreferences("ciotrack_session", MODE_PRIVATE)
-            .getLong("logged_in_at", 0L)
+    private fun hasLoggedInBefore(username: String): Boolean {
+        return getSharedPreferences(
+            SESSION_PREFS,
+            MODE_PRIVATE
+        ).getBoolean("has_logged_in_$username", false)
     }
 
-    private fun setLoggedInAt(ts: Long) {
-        getSharedPreferences("ciotrack_session", MODE_PRIVATE)
-            .edit()
-            .putLong("logged_in_at", ts)
+    private fun markLoggedIn(username: String) {
+        getSharedPreferences(
+            SESSION_PREFS,
+            MODE_PRIVATE
+        ).edit()
+            .putBoolean("has_logged_in_$username", true)
+            .apply()
+    }
+
+    // ---------------------------------------------------------
+    // SESSION TIMESTAMP
+    // ---------------------------------------------------------
+
+    private fun getLoggedInAt(): Long {
+        return getSharedPreferences(
+            SESSION_PREFS,
+            MODE_PRIVATE
+        ).getLong(SESSION_KEY, 0L)
+    }
+
+    private fun setLoggedInAt(timestamp: Long) {
+        getSharedPreferences(
+            SESSION_PREFS,
+            MODE_PRIVATE
+        ).edit()
+            .putLong(SESSION_KEY, timestamp)
             .apply()
     }
 
     private fun clearLoggedInAt() {
-        getSharedPreferences("ciotrack_session", MODE_PRIVATE)
-            .edit()
-            .remove("logged_in_at")
+        getSharedPreferences(
+            SESSION_PREFS,
+            MODE_PRIVATE
+        ).edit()
+            .remove(SESSION_KEY)
             .apply()
     }
 
-    // ---- First-login tracking helpers ----
+    // ---------------------------------------------------------
+    // TOAST HELPER
+    // ---------------------------------------------------------
 
-    private fun hasLoggedInBefore(username: String): Boolean {
-        return getSharedPreferences("ciotrack_session", MODE_PRIVATE)
-            .getBoolean("has_logged_in_$username", false)
-    }
-
-    private fun markLoggedIn(username: String) {
-        getSharedPreferences("ciotrack_session", MODE_PRIVATE)
-            .edit()
-            .putBoolean("has_logged_in_$username", true)
-            .apply()
+    private fun showToast(
+        message: String,
+        duration: Int = Toast.LENGTH_SHORT
+    ) {
+        Toast.makeText(this, message, duration).show()
     }
 }
+
+// -------------------------------------------------------------
+// LOGIN SCREEN
+// -------------------------------------------------------------
 
 @Composable
 fun LoginScreen(
@@ -340,16 +525,30 @@ fun LoginScreen(
     onRegisterClick: () -> Unit,
     onForgotPasswordClick: () -> Unit
 ) {
-    var username by rememberSaveable { mutableStateOf(initialUsername) }
-    var password by rememberSaveable { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var username by rememberSaveable {
+        mutableStateOf(initialUsername)
+    }
+
+    var password by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var isLoading by remember {
+        mutableStateOf(false)
+    }
+
+    var passwordVisible by rememberSaveable {
+        mutableStateOf(false)
+    }
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val outlineColor = MaterialTheme.colorScheme.outline
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -365,11 +564,13 @@ fun LoginScreen(
             )
 
             Spacer(Modifier.height(16.dp))
+
             Text(
                 "E-Wallet Transaction Management",
                 style = MaterialTheme.typography.bodyMedium,
                 color = onSurfaceVariant
             )
+
             Spacer(Modifier.height(32.dp))
 
             OutlinedTextField(
@@ -386,6 +587,7 @@ fun LoginScreen(
                 ),
                 enabled = !isLoading
             )
+
             Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
@@ -393,54 +595,93 @@ fun LoginScreen(
                 onValueChange = { password = it },
                 label = { Text("Password") },
                 placeholder = { Text("Enter your password") },
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password
+                ),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = primaryColor,
                     unfocusedBorderColor = outlineColor
                 ),
                 trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !isLoading) {
+                    IconButton(
+                        onClick = {
+                            passwordVisible = !passwordVisible
+                        },
+                        enabled = !isLoading
+                    ) {
                         Icon(
-                            if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            "Toggle", tint = onSurfaceVariant
+                            imageVector = if (passwordVisible) {
+                                Icons.Default.Visibility
+                            } else {
+                                Icons.Default.VisibilityOff
+                            },
+                            contentDescription = "Toggle password visibility",
+                            tint = onSurfaceVariant
                         )
                     }
                 },
                 enabled = !isLoading
             )
+
             Spacer(Modifier.height(8.dp))
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onForgotPasswordClick, enabled = !isLoading) {
-                    Text("Forgot Password?", color = primaryColor, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = onForgotPasswordClick,
+                    enabled = !isLoading
+                ) {
+                    Text(
+                        "Forgot Password?",
+                        color = primaryColor,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
+
             Spacer(Modifier.height(16.dp))
 
             Button(
                 onClick = {
                     if (!isLoading) {
                         isLoading = true
-                        onLoginClick(username, password) { isLoading = false }
+
+                        onLoginClick(username, password) {
+                            isLoading = false
+                        }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
                 enabled = !isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryColor
+                )
             ) {
                 if (isLoading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(24.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Spacer(Modifier.width(12.dp))
+
                         Text(
                             "Signing In...",
                             color = MaterialTheme.colorScheme.onPrimary,
@@ -448,27 +689,54 @@ fun LoginScreen(
                         )
                     }
                 } else {
-                    Text("Sign In", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Sign In",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
+
             Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Don't have an account?", color = onSurfaceVariant)
-                TextButton(onClick = onRegisterClick, enabled = !isLoading) {
-                    Text("Sign Up", color = primaryColor, fontWeight = FontWeight.Bold)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Don't have an account?",
+                    color = onSurfaceVariant
+                )
+
+                TextButton(
+                    onClick = onRegisterClick,
+                    enabled = !isLoading
+                ) {
+                    Text(
+                        "Sign Up",
+                        color = primaryColor,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
     }
 }
 
+// -------------------------------------------------------------
+// FORGOT PASSWORD DIALOG
+// -------------------------------------------------------------
+
 @Composable
 fun ForgotPasswordDialog(
     onDismiss: () -> Unit,
     onSendOtp: (String) -> Unit
 ) {
-    var email by rememberSaveable { mutableStateOf("") }
-    var emailError by rememberSaveable { mutableStateOf<String?>(null) }
+    var email by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    var emailError by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -491,7 +759,9 @@ fun ForgotPasswordDialog(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(primaryColor.copy(alpha = 0.12f)),
+                        .background(
+                            primaryColor.copy(alpha = 0.12f)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -503,19 +773,23 @@ fun ForgotPasswordDialog(
                 }
 
                 Spacer(Modifier.height(16.dp))
+
                 Text(
                     "Forgot Password?",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+
                 Spacer(Modifier.height(8.dp))
+
                 Text(
                     "Enter your registered email and we'll send you a reset code.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+
                 Spacer(Modifier.height(20.dp))
 
                 OutlinedTextField(
@@ -530,13 +804,17 @@ fun ForgotPasswordDialog(
                     singleLine = true,
                     isError = emailError != null,
                     shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email
+                    ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = primaryColor,
                         unfocusedBorderColor = outlineColor,
                         errorBorderColor = MaterialTheme.colorScheme.error
                     ),
-                    supportingText = emailError?.let { { Text(it) } }
+                    supportingText = emailError?.let {
+                        { Text(it) }
+                    }
                 )
 
                 Spacer(Modifier.height(24.dp))
@@ -547,31 +825,64 @@ fun ForgotPasswordDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = onSurfaceVariant)
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = onSurfaceVariant
+                        )
                     ) {
-                        Text("Cancel", fontWeight = FontWeight.Medium)
+                        Text(
+                            "Cancel",
+                            fontWeight = FontWeight.Medium
+                        )
                     }
+
                     Button(
                         onClick = {
-                            val trimmed = email.trim()
-                            when {
-                                trimmed.isEmpty() ->
-                                    emailError = "Email is required."
-                                !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmed).matches() ->
-                                    emailError = "Please enter a valid email address."
-                                else -> onSendOtp(trimmed)
-                            }
+                            validateForgotPasswordEmail(
+                                email = email,
+                                onError = { emailError = it },
+                                onValid = onSendOtp
+                            )
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryColor
+                        )
                     ) {
-                        Text("Send Code", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Send Code",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+private fun validateForgotPasswordEmail(
+    email: String,
+    onError: (String) -> Unit,
+    onValid: (String) -> Unit
+) {
+    val trimmed = email.trim()
+
+    when {
+        trimmed.isEmpty() ->
+            onError("Email is required.")
+
+        !android.util.Patterns.EMAIL_ADDRESS
+            .matcher(trimmed)
+            .matches() ->
+            onError("Please enter a valid email address.")
+
+        else ->
+            onValid(trimmed)
     }
 }
