@@ -191,51 +191,54 @@ private object IncomeSummaryCalculator {
 }
 
 // ============================================================
-// FILE-SCOPE HELPERS
+// LOADER (extracted from Activity)
 // ============================================================
 
-private suspend fun loadUserProfileFields(
-    repo: TransactionRepository,
-    user: User
-): Triple<String, String, String> {
-    val profile = repo.getUserProfileFromDatabase(user.id)
-    val name = profile?.fullName ?: user.fullName
-    val store = profile?.storeName?.takeIf { it.isNotEmpty() }
-        ?: user.storeName.takeIf { it.isNotEmpty() }
-        ?: user.fullName
-    val role = profile?.role ?: user.role
-    return Triple(name, store, role)
-}
+private object DashboardLoader {
 
-private suspend fun loadAccountsFlag(repo: TransactionRepository): Boolean {
-    val result = repo.getEWalletAccounts()
-    return result.isSuccess && !result.getOrNull().isNullOrEmpty()
-}
-
-private suspend fun loadDashboardResult(repo: TransactionRepository): DashboardLoadResult {
-    val accountsResult = repo.getEWalletAccounts()
-    if (!accountsResult.isSuccess) return DashboardLoadResult(IncomeSummary(), false, null)
-    val accounts = accountsResult.getOrNull()
-    if (accounts.isNullOrEmpty()) return DashboardLoadResult(IncomeSummary(), false, null)
-
-    val rawTx = repo.getTransactions()
-    if (!rawTx.isSuccess) {
-        return DashboardLoadResult(
-            IncomeSummary(), true,
-            rawTx.exceptionOrNull()?.message ?: "Failed to load data"
-        )
+    suspend fun loadUserProfileFields(
+        repo: TransactionRepository,
+        user: User
+    ): Triple<String, String, String> {
+        val profile = repo.getUserProfileFromDatabase(user.id)
+        val name = profile?.fullName ?: user.fullName
+        val store = profile?.storeName?.takeIf { it.isNotEmpty() }
+            ?: user.storeName.takeIf { it.isNotEmpty() }
+            ?: user.fullName
+        val role = profile?.role ?: user.role
+        return Triple(name, store, role)
     }
-    val txs = rawTx.getOrNull() ?: emptyList()
-    val summary = if (txs.isEmpty()) IncomeSummary() else IncomeSummaryCalculator.calculate(txs)
-    return DashboardLoadResult(summary, true, null)
-}
 
-private fun computeDashboardDateTime(): Pair<String, String> {
-    val dateFormat = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
-    val timeFormat = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
-    timeFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
-    val now = Date()
-    return dateFormat.format(now) to timeFormat.format(now)
+    suspend fun loadAccountsFlag(repo: TransactionRepository): Boolean {
+        val result = repo.getEWalletAccounts()
+        return result.isSuccess && !result.getOrNull().isNullOrEmpty()
+    }
+
+    suspend fun loadDashboardResult(repo: TransactionRepository): DashboardLoadResult {
+        val accountsResult = repo.getEWalletAccounts()
+        if (!accountsResult.isSuccess) return DashboardLoadResult(IncomeSummary(), false, null)
+        val accounts = accountsResult.getOrNull()
+        if (accounts.isNullOrEmpty()) return DashboardLoadResult(IncomeSummary(), false, null)
+
+        val rawTx = repo.getTransactions()
+        if (!rawTx.isSuccess) {
+            return DashboardLoadResult(
+                IncomeSummary(), true,
+                rawTx.exceptionOrNull()?.message ?: "Failed to load data"
+            )
+        }
+        val txs = rawTx.getOrNull() ?: emptyList()
+        val summary = if (txs.isEmpty()) IncomeSummary() else IncomeSummaryCalculator.calculate(txs)
+        return DashboardLoadResult(summary, true, null)
+    }
+
+    fun computeDateTime(): Pair<String, String> {
+        val dateFormat = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
+        val timeFormat = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
+        timeFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
+        val now = Date()
+        return dateFormat.format(now) to timeFormat.format(now)
+    }
 }
 
 // ============================================================
@@ -294,24 +297,22 @@ class DashboardActivity : ComponentActivity() {
 
     @Composable
     private fun DashboardRootContent() {
-        // ✅ FIXED: buildDashboardState removed — construct DashboardState directly
-        DashboardScreen(
-            state = DashboardState(
-                storeName = storeName,
-                userName = userName,
-                userRole = userRole,
-                currentDate = currentDate,
-                currentTime = currentTime,
-                incomeSummary = incomeSummary,
-                isLoading = isLoading,
-                errorMessage = errorMessage,
-                hasAccounts = hasAccounts,
-                isNewUser = isNewUser,
-                selectedTab = selectedTab
-            ),
-            callbacks = buildCallbacks()
-        )
+        DashboardScreen(state = buildState(), callbacks = buildCallbacks())
     }
+
+    private fun buildState() = DashboardState(
+        storeName = storeName,
+        userName = userName,
+        userRole = userRole,
+        currentDate = currentDate,
+        currentTime = currentTime,
+        incomeSummary = incomeSummary,
+        isLoading = isLoading,
+        errorMessage = errorMessage,
+        hasAccounts = hasAccounts,
+        isNewUser = isNewUser,
+        selectedTab = selectedTab
+    )
 
     private fun buildCallbacks() = DashboardCallbacks(
         onTabSelected = { selectedTab = it },
@@ -333,7 +334,7 @@ class DashboardActivity : ComponentActivity() {
     }
 
     private suspend fun loadUserData(user: User) {
-        val (un, sn, role) = loadUserProfileFields(repository, user)
+        val (un, sn, role) = DashboardLoader.loadUserProfileFields(repository, user)
         userName = un
         storeName = sn
         userRole = role
@@ -356,15 +357,15 @@ class DashboardActivity : ComponentActivity() {
             return
         }
 
-        val (un, sn, role2) = loadUserProfileFields(repository, user)
+        val (un, sn, role2) = DashboardLoader.loadUserProfileFields(repository, user)
         userName = un; storeName = sn; userRole = role2
-        hasAccounts = loadAccountsFlag(repository)
-        applyDashboardResult(loadDashboardResult(repository))
+        hasAccounts = DashboardLoader.loadAccountsFlag(repository)
+        applyDashboardResult(DashboardLoader.loadDashboardResult(repository))
         updateCurrentDateTime()
     }
 
     private fun updateCurrentDateTime() {
-        val (date, time) = computeDashboardDateTime()
+        val (date, time) = DashboardLoader.computeDateTime()
         currentDate = date
         currentTime = time
     }
@@ -373,7 +374,7 @@ class DashboardActivity : ComponentActivity() {
         isLoading = true
         errorMessage = null
         try {
-            applyDashboardResult(loadDashboardResult(repository))
+            applyDashboardResult(DashboardLoader.loadDashboardResult(repository))
         } finally {
             isLoading = false
             updateCurrentDateTime()

@@ -20,635 +20,78 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
-class ReceiptPrinter(private val context: Context) {
+// ============================================================
+// ERROR TYPES
+// ============================================================
 
-    companion object {
-        private const val TAG = "ReceiptPrinter"
-        private const val LINE_WIDTH = 32
-        private const val PREFS_NAME = "ReceiptPrinterPrefs"
-        private const val KEY_LAST_DEVICE_ADDRESS = "last_device_address"
-        private const val KEY_LAST_DEVICE_NAME = "last_device_name"
+class PrinterConnectionException(
+    message: String,
+    val reason: PrinterErrorReason
+) : Exception(message)
 
-        private const val ESC = 0x1B
-        private const val GS = 0x1D
-        private const val LF = 0x0A
+enum class PrinterErrorReason {
+    BLUETOOTH_NOT_SUPPORTED,
+    BLUETOOTH_OFF,
+    PERMISSION_DENIED,
+    DEVICE_NOT_PAIRED,
+    PRINTER_OFF_OR_UNREACHABLE,
+    CONNECTION_FAILED,
+    UNKNOWN
+}
 
-        private fun cmd(vararg bytes: Int): ByteArray = bytes.map { it.toByte() }.toByteArray()
+// ============================================================
+// ESC/POS COMMAND CONSTANTS
+// ============================================================
 
-        private val RESET = cmd(ESC, 0x40)
-        private val BOLD_ON = cmd(ESC, 0x45, 0x01)
-        private val BOLD_OFF = cmd(ESC, 0x45, 0x00)
-        private val ALIGN_CENTER = cmd(ESC, 0x61, 0x01)
-        private val ALIGN_LEFT = cmd(ESC, 0x61, 0x00)
-        private val ALIGN_RIGHT = cmd(ESC, 0x61, 0x02)
-        private val FONT_SIZE_NORMAL = cmd(GS, 0x21, 0x00)
-        private val FONT_SIZE_DOUBLE = cmd(GS, 0x21, 0x11)
-        private val CUT_PAPER = cmd(GS, 0x56, 0x01)
-        private val LINE_FEED = cmd(LF)
-        private val SELECT_CHARACTER_TABLE = cmd(ESC, 0x74, 0x10)
-    }
+internal object EscPos {
+    const val LINE_WIDTH = 32
+    private const val ESC = 0x1B
+    private const val GS = 0x1D
+    private const val LF = 0x0A
 
-    private var bluetoothSocket: BluetoothSocket? = null
-    private var outputStream: OutputStream? = null
-    private var isConnected = false
-    private var connectedDeviceAddress: String? = null
+    fun cmd(vararg bytes: Int): ByteArray = bytes.map { it.toByte() }.toByteArray()
 
-    class PrinterConnectionException(
-        message: String,
-        val reason: PrinterErrorReason
-    ) : Exception(message)
+    val RESET = cmd(ESC, 0x40)
+    val BOLD_ON = cmd(ESC, 0x45, 0x01)
+    val BOLD_OFF = cmd(ESC, 0x45, 0x00)
+    val ALIGN_CENTER = cmd(ESC, 0x61, 0x01)
+    val ALIGN_LEFT = cmd(ESC, 0x61, 0x00)
+    val ALIGN_RIGHT = cmd(ESC, 0x61, 0x02)
+    val FONT_SIZE_NORMAL = cmd(GS, 0x21, 0x00)
+    val FONT_SIZE_DOUBLE = cmd(GS, 0x21, 0x11)
+    val CUT_PAPER = cmd(GS, 0x56, 0x01)
+    val LINE_FEED = cmd(LF)
+    val SELECT_CHARACTER_TABLE = cmd(ESC, 0x74, 0x10)
+}
 
-    enum class PrinterErrorReason {
-        BLUETOOTH_NOT_SUPPORTED,
-        BLUETOOTH_OFF,
-        PERMISSION_DENIED,
-        DEVICE_NOT_PAIRED,
-        PRINTER_OFF_OR_UNREACHABLE,
-        CONNECTION_FAILED,
-        UNKNOWN
-    }
+// ============================================================
+// PERMISSIONS / BLUETOOTH STATE
+// ============================================================
 
-    // ============================================================
-    // SHARED PRECONDITIONS
-    // ============================================================
+private class BluetoothPermissionChecker(private val context: Context) {
 
-    private fun getPrinterNotReadyError(): PrinterConnectionException? {
-        if (!isBluetoothSupported()) {
-            return PrinterConnectionException(
-                "Bluetooth is not supported on this device",
-                PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
-            )
-        }
-        if (!isBluetoothEnabled()) {
-            return PrinterConnectionException(
-                "Bluetooth is OFF. Please turn on Bluetooth to print.",
-                PrinterErrorReason.BLUETOOTH_OFF
-            )
-        }
-        if (!isConnected || bluetoothSocket == null) {
-            return PrinterConnectionException(
-                "Not connected to printer. Please connect first.",
-                PrinterErrorReason.CONNECTION_FAILED
-            )
-        }
-        return null
-    }
-
-    // ============================================================
-    // DEVICE PREFERENCES
-    // ============================================================
-
-    @Suppress("TooGenericExceptionCaught")
-    fun saveLastDevice(address: String, name: String) {
-        try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit()
-                .putString(KEY_LAST_DEVICE_ADDRESS, address)
-                .putString(KEY_LAST_DEVICE_NAME, name)
-                .apply()
-            Log.d(TAG, "Saved last device: $name ($address)")
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error saving last device: ${e.message}")
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    fun getLastDeviceAddress(): String? {
-        return try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.getString(KEY_LAST_DEVICE_ADDRESS, null)
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error getting last device address: ${e.message}")
-            null
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    fun getLastDeviceName(): String? {
-        return try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.getString(KEY_LAST_DEVICE_NAME, null)
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error getting last device name: ${e.message}")
-            null
-        }
-    }
-
-    fun hasSavedPrinter(): Boolean {
-        return !getLastDeviceAddress().isNullOrEmpty()
-    }
-
-    // ============================================================
-    // BLUETOOTH STATE
-    // ============================================================
-
-    fun isBluetoothSupported(): Boolean {
-        return getBluetoothAdapter() != null
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    fun isBluetoothEnabled(): Boolean {
-        return try {
-            val adapter = getBluetoothAdapter()
-            adapter?.isEnabled == true
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Security exception checking Bluetooth state: ${e.message}")
-            false
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error checking Bluetooth state: ${e.message}")
-            false
-        }
-    }
-
-    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    @Suppress("TooGenericExceptionCaught")
-    fun isDeviceStillPaired(deviceAddress: String): Boolean {
-        if (!hasBluetoothPermission()) return false
-
-        return try {
-            val adapter = getBluetoothAdapter() ?: return false
-            if (!adapter.isEnabled) return false
-
-            adapter.bondedDevices?.any { it.address == deviceAddress } == true
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error checking paired status: ${e.message}")
-            false
-        }
-    }
-
-    fun getBluetoothStateMessage(): String {
-        return when {
-            !isBluetoothSupported() -> "Bluetooth is not supported on this device"
-            !isBluetoothEnabled() -> "Bluetooth is OFF. Please turn on Bluetooth to print."
-            !hasBluetoothPermission() -> "Bluetooth permission not granted"
-            else -> "Bluetooth is ready"
-        }
-    }
-
-    fun canPrint(): Boolean {
-        return isBluetoothSupported() && isBluetoothEnabled() && hasBluetoothPermission()
-    }
-
-    // ============================================================
-    // PERMISSIONS
-    // ============================================================
-
-    private fun hasBluetoothConnectPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    fun hasConnect(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        } else {
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
-        }
-    }
+        else context.checkSelfPermission(Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
 
-    private fun hasBluetoothScanPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    fun hasScan(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-        } else {
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
-        }
-    }
+        else context.checkSelfPermission(Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
 
-    private fun hasBluetoothPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
-                    context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-        } else {
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED &&
-                    context.checkSelfPermission(Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
-        }
-    }
+    fun hasAll(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            hasConnect() && hasScan()
+        else hasConnect() && hasScan()
+}
 
-    @Suppress("DEPRECATION", "TooGenericExceptionCaught")
-    private fun getBluetoothAdapter(): BluetoothAdapter? {
-        return try {
-            BluetoothAdapter.getDefaultAdapter()
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Security exception getting Bluetooth adapter: ${e.message}")
-            null
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error getting Bluetooth adapter: ${e.message}")
-            null
-        }
-    }
+// ============================================================
+// DATE PARSER (extracted)
+// ============================================================
 
-    fun getPairedDevices(): List<BluetoothDevice> {
-        if (!hasBluetoothConnectPermission()) {
-            Log.e(TAG, "Bluetooth CONNECT permission not granted")
-            return emptyList()
-        }
-
-        val adapter = getBluetoothAdapter()
-        return if (adapter != null && adapter.isEnabled) {
-            try {
-                adapter.bondedDevices?.toList() ?: emptyList()
-            } catch (e: SecurityException) {
-                Log.e(TAG, "Security exception getting paired devices: ${e.message}")
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-    }
-
-    // ============================================================
-    // CONNECTION
-    // ============================================================
-
-    suspend fun connectToDevice(deviceAddress: String): Result<Boolean> =
-        withContext(Dispatchers.IO) { connectToDeviceInternal(deviceAddress) }
-
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun connectToDeviceInternal(deviceAddress: String): Result<Boolean> {
-        disconnect()
-
-        getConnectionPrerequisiteError(deviceAddress)?.let { return Result.failure(it) }
-
-        val bluetoothAdapter = getBluetoothAdapter()
-            ?: return Result.failure(
-                PrinterConnectionException(
-                    "Bluetooth is not supported on this device",
-                    PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
-                )
-            )
-
-        val device = findPairedBluetoothDeviceByAddress(bluetoothAdapter, deviceAddress)
-            ?: return Result.failure(
-                PrinterConnectionException(
-                    "Invalid device address",
-                    PrinterErrorReason.UNKNOWN
-                )
-            )
-
-        return try {
-            connectSocketAndInitializePrinter(bluetoothAdapter, device, deviceAddress)
-        } catch (e: IOException) {
-            Log.e(TAG, "Connection error: ${e.message}")
-            isConnected = false
-            Result.failure(
-                PrinterConnectionException(
-                    "Connection error: ${e.message}",
-                    PrinterErrorReason.CONNECTION_FAILED
-                )
-            )
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Security error: ${e.message}")
-            isConnected = false
-            Result.failure(
-                PrinterConnectionException(
-                    "Security error: ${e.message}",
-                    PrinterErrorReason.PERMISSION_DENIED
-                )
-            )
-        } catch (e: Throwable) {
-            Log.e(TAG, "Connection error: ${e.message}")
-            isConnected = false
-            Result.failure(
-                PrinterConnectionException(
-                    "Connection error: ${e.message}",
-                    PrinterErrorReason.UNKNOWN
-                )
-            )
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun getConnectionPrerequisiteError(deviceAddress: String): PrinterConnectionException? {
-        if (!hasBluetoothPermission()) {
-            return PrinterConnectionException(
-                "Bluetooth permission not granted",
-                PrinterErrorReason.PERMISSION_DENIED
-            )
-        }
-
-        val bluetoothAdapter = getBluetoothAdapter()
-            ?: return PrinterConnectionException(
-                "Bluetooth is not supported on this device",
-                PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED
-            )
-
-        if (!bluetoothAdapter.isEnabled) {
-            return PrinterConnectionException(
-                "Bluetooth is OFF. Please turn on Bluetooth.",
-                PrinterErrorReason.BLUETOOTH_OFF
-            )
-        }
-
-        val isPaired = try {
-            bluetoothAdapter.bondedDevices?.any { it.address == deviceAddress } == true
-        } catch (e: SecurityException) {
-            false
-        }
-
-        if (!isPaired) {
-            Log.w(TAG, "Device $deviceAddress is no longer in paired list")
-            return PrinterConnectionException(
-                "Printer not found. Please make sure the printer is turned ON and paired.",
-                PrinterErrorReason.DEVICE_NOT_PAIRED
-            )
-        }
-
-        return null
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun findPairedBluetoothDeviceByAddress(
-        bluetoothAdapter: BluetoothAdapter,
-        deviceAddress: String
-    ): BluetoothDevice? {
-        return try {
-            bluetoothAdapter.getRemoteDevice(deviceAddress)
-        } catch (e: Throwable) {
-            Log.e(TAG, "Invalid device address: ${e.message}")
-            null
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun connectSocketAndInitializePrinter(
-        bluetoothAdapter: BluetoothAdapter,
-        device: BluetoothDevice,
-        deviceAddress: String
-    ): Result<Boolean> {
-        val deviceName = try { device.name } catch (e: SecurityException) { "Unknown" }
-        Log.d(TAG, "Connecting to device: $deviceName ($deviceAddress)")
-
-        bluetoothSocket = try {
-            device.createRfcommSocketToServiceRecord(
-                UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-            )
-        } catch (e: Throwable) {
-            return Result.failure(
-                PrinterConnectionException(
-                    "Failed to create socket: ${e.message}",
-                    PrinterErrorReason.UNKNOWN
-                )
-            )
-        }
-
-        try {
-            cancelDiscoveryIfAllowed(bluetoothAdapter)
-        } catch (e: Throwable) {
-            Log.w(TAG, "Could not cancel discovery (non-fatal): ${e.message}")
-        }
-
-        try {
-            bluetoothSocket?.connect()
-        } catch (e: IOException) {
-            bluetoothSocket?.close()
-            bluetoothSocket = null
-            Log.e(TAG, "Connection failed: ${e.message}")
-            return Result.failure(
-                PrinterConnectionException(
-                    "Cannot connect to printer. Please make sure the printer is turned ON, in range, and not connected to another device.",
-                    PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE
-                )
-            )
-        }
-
-        outputStream = bluetoothSocket?.outputStream
-        isConnected = true
-        connectedDeviceAddress = deviceAddress
-        saveLastDevice(deviceAddress, deviceName)
-
-        Log.d(TAG, "Successfully connected to printer")
-        initPrinter()
-
-        return Result.success(true)
-    }
-
-    suspend fun connectToLastDevice(): Result<Boolean> =
-        withContext(Dispatchers.IO) { connectToLastDeviceInternal() }
-
-    private suspend fun connectToLastDeviceInternal(): Result<Boolean> {
-        val lastAddress = getLastDeviceAddress()
-        if (lastAddress.isNullOrEmpty()) {
-            return Result.failure(
-                PrinterConnectionException(
-                    "No saved printer found. Please select a printer first.",
-                    PrinterErrorReason.DEVICE_NOT_PAIRED
-                )
-            )
-        }
-        return connectToDeviceInternal(lastAddress)
-    }
-
-    @Suppress("MissingPermission", "TooGenericExceptionCaught")
-    private fun cancelDiscoveryIfAllowed(bluetoothAdapter: BluetoothAdapter) {
-        try {
-            val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                hasBluetoothScanPermission()
-            } else {
-                hasBluetoothPermission()
-            }
-
-            if (hasPermission) {
-                bluetoothAdapter.cancelDiscovery()
-                Log.d(TAG, "Discovery cancelled successfully")
-            } else {
-                Log.w(TAG, "Cannot cancel discovery - permission not granted")
-            }
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Security exception during cancelDiscovery: ${e.message}")
-        } catch (e: Throwable) {
-            Log.w(TAG, "Error during cancelDiscovery: ${e.message}")
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun initPrinter() {
-        try {
-            outputStream?.write(RESET)
-            outputStream?.write(SELECT_CHARACTER_TABLE)
-            outputStream?.write(LINE_FEED)
-            outputStream?.flush()
-            Log.d(TAG, "Printer initialized with character encoding and reset")
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error initializing printer: ${e.message}")
-        }
-    }
-
-    // ============================================================
-    // PRINT RECEIPT
-    // ============================================================
-
-    suspend fun printReceipt(
-        transaction: TransactionResponse,
-        storeName: String,
-        signatureBitmap: Bitmap? = null
-    ): Result<Boolean> = withContext(Dispatchers.IO) {
-        printReceiptInternal(transaction, storeName, signatureBitmap)
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun printReceiptInternal(
-        transaction: TransactionResponse,
-        storeName: String,
-        signatureBitmap: Bitmap?
-    ): Result<Boolean> {
-        return try {
-            getPrinterNotReadyError()?.let { return Result.failure(it) }
-
-            val output = outputStream ?: return Result.failure(
-                PrinterConnectionException(
-                    "Output stream is null",
-                    PrinterErrorReason.CONNECTION_FAILED
-                )
-            )
-
-            Log.d(TAG, "Printing receipt for transaction: ${transaction.reference_number}")
-            writeReceiptBody(output, transaction, storeName, signatureBitmap)
-
-            Log.d(TAG, "Receipt printed successfully")
-            Result.success(true)
-        } catch (e: IOException) {
-            Log.e(TAG, "Print error: ${e.message}")
-            isConnected = false
-            Result.failure(
-                PrinterConnectionException(
-                    "Print error - printer disconnected: ${e.message}",
-                    PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE
-                )
-            )
-        } catch (e: Throwable) {
-            Log.e(TAG, "Print error: ${e.message}")
-            Result.failure(
-                PrinterConnectionException(
-                    "Print error: ${e.message}",
-                    PrinterErrorReason.UNKNOWN
-                )
-            )
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun writeReceiptBody(
-        output: OutputStream,
-        transaction: TransactionResponse,
-        storeName: String,
-        signatureBitmap: Bitmap?
-    ) {
-        output.write(RESET)
-        output.write(SELECT_CHARACTER_TABLE)
-        output.flush()
-        delay(50)
-
-        printHeader(output, storeName)
-        output.flush()
-        delay(100)
-
-        printTransactionDetails(output, transaction)
-        output.flush()
-        delay(100)
-
-        printSeparator(output)
-        output.flush()
-        delay(100)
-
-        if (signatureBitmap != null) {
-            printSignatureSection(output, signatureBitmap)
-            output.flush()
-            delay(500)
-        }
-
-        printStoreOwnerInfo(output, transaction, storeName)
-        output.flush()
-        delay(100)
-
-        printFooter(output)
-        output.flush()
-        delay(200)
-    }
-
-    // ============================================================
-    // SECTION PRINTERS
-    // ============================================================
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun printHeader(output: OutputStream, storeName: String) {
-        try {
-            output.write(ALIGN_CENTER)
-            output.write(FONT_SIZE_DOUBLE)
-            output.write(BOLD_ON)
-            val shortName = if (storeName.length > LINE_WIDTH - 4) storeName.take(LINE_WIDTH - 6) + ".." else storeName
-            output.write("$shortName\n".toByteArray())
-            output.write(BOLD_OFF)
-            output.write(FONT_SIZE_NORMAL)
-
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
-            val dateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
-            dateFormat.timeZone = phTimeZone
-            val printDate = dateFormat.format(Date())
-            output.write("Printed: $printDate\n".toByteArray())
-
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error printing header: ${e.message}")
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun printTransactionDetails(output: OutputStream, transaction: TransactionResponse) {
-        try {
-            output.write(ALIGN_LEFT)
-            output.write(FONT_SIZE_NORMAL)
-
-            output.write(BOLD_ON)
-            val type = if (transaction.transaction_type == "cash-in") "CASH IN" else "CASH OUT"
-            output.write("$type\n".toByteArray())
-            output.write(BOLD_OFF)
-
-            output.write("-".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write("Ref: ".toByteArray())
-            output.write(BOLD_ON)
-            val shortRef = if (transaction.reference_number.length > 14) transaction.reference_number.take(14) else transaction.reference_number
-            output.write("$shortRef\n".toByteArray())
-            output.write(BOLD_OFF)
-
-            output.write("Customer: ".toByteArray())
-            output.write(BOLD_ON)
-            val shortName = transaction.customer_name?.take(16) ?: "N/A"
-            output.write("$shortName\n".toByteArray())
-            output.write(BOLD_OFF)
-
-            if (!transaction.customer_phone.isNullOrEmpty()) {
-                val shortPhone = if (transaction.customer_phone.length > 13) transaction.customer_phone.take(13) else transaction.customer_phone
-                output.write("Phone: $shortPhone\n".toByteArray())
-            }
-
-            val receiptDate = parseTransactionDateForPrinting(transaction.date_time)
-            if (receiptDate != null) {
-                output.write("Date: $receiptDate\n".toByteArray())
-            }
-
-            output.write("-".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            printAmountFeeDiscountRows(output, transaction)
-
-            output.write("-".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write(ALIGN_RIGHT)
-            output.write(BOLD_ON)
-            val total = transaction.amount + transaction.service_fee
-            output.write(String.format(Locale.US, "TOTAL: PHP %,.2f\n", total).toByteArray())
-            output.write(BOLD_OFF)
-
-            output.write(LINE_FEED)
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error printing transaction details: ${e.message}")
-        }
-    }
-
-    private fun parseTransactionDateForPrinting(dateTimeStr: String?): String? {
+private object ReceiptDateParser {
+    fun parseForPrinting(dateTimeStr: String?): String? {
         if (dateTimeStr.isNullOrEmpty() ||
             dateTimeStr == "No date available" ||
             dateTimeStr.startsWith("No date")) {
@@ -687,224 +130,235 @@ class ReceiptPrinter(private val context: Context) {
             null
         }
     }
+}
 
-    private fun printAmountFeeDiscountRows(output: OutputStream, transaction: TransactionResponse) {
-        output.write(ALIGN_LEFT)
+// ============================================================
+// SECTION FORMATTER (extracted from ReceiptPrinter)
+// ============================================================
+
+private object ReceiptSectionFormatter {
+
+    fun writeHeader(output: OutputStream, storeName: String) {
+        try {
+            output.write(EscPos.ALIGN_CENTER)
+            output.write(EscPos.FONT_SIZE_DOUBLE)
+            output.write(EscPos.BOLD_ON)
+            val shortName = if (storeName.length > EscPos.LINE_WIDTH - 4)
+                storeName.take(EscPos.LINE_WIDTH - 6) + ".." else storeName
+            output.write("$shortName\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
+            output.write(EscPos.FONT_SIZE_NORMAL)
+
+            output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+
+            val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
+            val dateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
+            dateFormat.timeZone = phTimeZone
+            output.write("Printed: ${dateFormat.format(Date())}\n".toByteArray())
+
+            output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.LINE_FEED)
+        } catch (e: Throwable) {
+            Log.e("ReceiptSectionFormatter", "Error printing header: ${e.message}")
+        }
+    }
+
+    fun writeTransactionDetails(output: OutputStream, transaction: TransactionResponse) {
+        try {
+            output.write(EscPos.ALIGN_LEFT)
+            output.write(EscPos.FONT_SIZE_NORMAL)
+            output.write(EscPos.BOLD_ON)
+            val type = if (transaction.transaction_type == "cash-in") "CASH IN" else "CASH OUT"
+            output.write("$type\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
+            output.write("-".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+
+            output.write("Ref: ".toByteArray())
+            output.write(EscPos.BOLD_ON)
+            output.write("${transaction.reference_number.take(14)}\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
+
+            output.write("Customer: ".toByteArray())
+            output.write(EscPos.BOLD_ON)
+            output.write("${transaction.customer_name?.take(16) ?: "N/A"}\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
+
+            if (!transaction.customer_phone.isNullOrEmpty()) {
+                output.write("Phone: ${transaction.customer_phone.take(13)}\n".toByteArray())
+            }
+
+            ReceiptDateParser.parseForPrinting(transaction.date_time)?.let {
+                output.write("Date: $it\n".toByteArray())
+            }
+
+            output.write("-".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+
+            writeAmountFeeDiscountRows(output, transaction)
+
+            output.write("-".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+
+            output.write(EscPos.ALIGN_RIGHT)
+            output.write(EscPos.BOLD_ON)
+            output.write(String.format(Locale.US, "TOTAL: PHP %,.2f\n",
+                transaction.amount + transaction.service_fee).toByteArray())
+            output.write(EscPos.BOLD_OFF)
+            output.write(EscPos.LINE_FEED)
+        } catch (e: Throwable) {
+            Log.e("ReceiptSectionFormatter", "Error printing details: ${e.message}")
+        }
+    }
+
+    private fun writeAmountFeeDiscountRows(output: OutputStream, transaction: TransactionResponse) {
+        output.write(EscPos.ALIGN_LEFT)
         output.write("Amount: ".toByteArray())
-        output.write(ALIGN_RIGHT)
-        output.write(BOLD_ON)
+        output.write(EscPos.ALIGN_RIGHT)
+        output.write(EscPos.BOLD_ON)
         output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.amount).toByteArray())
-        output.write(BOLD_OFF)
+        output.write(EscPos.BOLD_OFF)
 
         val hasDiscount = transaction.discount_percent > 0 && transaction.original_fee > 0
-
         if (hasDiscount) {
-            output.write(ALIGN_LEFT)
-            output.write("Original Fee: ".toByteArray())
-            output.write(ALIGN_RIGHT)
-            output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.original_fee).toByteArray())
-
-            val discountAmount = (transaction.original_fee - transaction.service_fee).coerceAtLeast(0.0)
-            output.write(ALIGN_LEFT)
-            output.write("Discount: ".toByteArray())
-            output.write(ALIGN_RIGHT)
-            output.write(BOLD_ON)
-            output.write(String.format(Locale.US, "%.0f%% (-PHP %,.2f)\n",
-                transaction.discount_percent, discountAmount).toByteArray())
-            output.write(BOLD_OFF)
-
-            val isFullDiscount = transaction.discount_percent >= 100.0 || transaction.service_fee <= 0.0
-            output.write(ALIGN_LEFT)
-            output.write((if (isFullDiscount) "Fee (100% off): " else "Service Fee: ").toByteArray())
-            output.write(ALIGN_RIGHT)
-            output.write(BOLD_ON)
-            output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
-            output.write(BOLD_OFF)
+            writeDiscountRows(output, transaction)
         } else if (transaction.service_fee > 0) {
-            output.write(ALIGN_LEFT)
+            output.write(EscPos.ALIGN_LEFT)
             output.write("Fee: ".toByteArray())
-            output.write(ALIGN_RIGHT)
+            output.write(EscPos.ALIGN_RIGHT)
             output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun printSeparator(output: OutputStream) {
+    private fun writeDiscountRows(output: OutputStream, transaction: TransactionResponse) {
+        output.write(EscPos.ALIGN_LEFT)
+        output.write("Original Fee: ".toByteArray())
+        output.write(EscPos.ALIGN_RIGHT)
+        output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.original_fee).toByteArray())
+
+        val discountAmount = (transaction.original_fee - transaction.service_fee).coerceAtLeast(0.0)
+        output.write(EscPos.ALIGN_LEFT)
+        output.write("Discount: ".toByteArray())
+        output.write(EscPos.ALIGN_RIGHT)
+        output.write(EscPos.BOLD_ON)
+        output.write(String.format(Locale.US, "%.0f%% (-PHP %,.2f)\n",
+            transaction.discount_percent, discountAmount).toByteArray())
+        output.write(EscPos.BOLD_OFF)
+
+        val isFullDiscount = transaction.discount_percent >= 100.0 || transaction.service_fee <= 0.0
+        output.write(EscPos.ALIGN_LEFT)
+        output.write((if (isFullDiscount) "Fee (100% off): " else "Service Fee: ").toByteArray())
+        output.write(EscPos.ALIGN_RIGHT)
+        output.write(EscPos.BOLD_ON)
+        output.write(String.format(Locale.US, "PHP %,.2f\n", transaction.service_fee).toByteArray())
+        output.write(EscPos.BOLD_OFF)
+    }
+
+    fun writeSeparator(output: OutputStream) {
         try {
-            output.write(ALIGN_CENTER)
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
+            output.write(EscPos.ALIGN_CENTER)
+            output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.LINE_FEED)
         } catch (e: Throwable) {
-            Log.e(TAG, "Error printing separator: ${e.message}")
+            Log.e("ReceiptSectionFormatter", "Error printing separator: ${e.message}")
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun printStoreOwnerInfo(output: OutputStream, transaction: TransactionResponse, storeName: String) {
+    fun writeStoreOwnerInfo(output: OutputStream, transaction: TransactionResponse, storeName: String) {
         try {
-            output.write(ALIGN_CENTER)
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write(ALIGN_LEFT)
-            output.write(FONT_SIZE_NORMAL)
-
-            output.write(BOLD_ON)
+            output.write(EscPos.ALIGN_CENTER)
+            output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.ALIGN_LEFT)
+            output.write(EscPos.FONT_SIZE_NORMAL)
+            output.write(EscPos.BOLD_ON)
             output.write("STORE OWNER\n".toByteArray())
-            output.write(BOLD_OFF)
+            output.write(EscPos.BOLD_OFF)
 
             output.write("Store: ".toByteArray())
-            output.write(BOLD_ON)
-            val shortStore = if (storeName.length > 15) storeName.take(15) + ".." else storeName
-            output.write("$shortStore\n".toByteArray())
-            output.write(BOLD_OFF)
+            output.write(EscPos.BOLD_ON)
+            output.write("${if (storeName.length > 15) storeName.take(15) + ".." else storeName}\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
 
             output.write("Wallet: ".toByteArray())
-            output.write(BOLD_ON)
+            output.write(EscPos.BOLD_ON)
             output.write("${transaction.wallet_type}\n".toByteArray())
-            output.write(BOLD_OFF)
+            output.write(EscPos.BOLD_OFF)
 
             output.write("Account: ".toByteArray())
-            output.write(BOLD_ON)
-            val shortAccount = if (transaction.account_id.length > 12) transaction.account_id.take(12) else transaction.account_id
-            output.write("$shortAccount\n".toByteArray())
-            output.write(BOLD_OFF)
-
-            output.write(LINE_FEED)
+            output.write(EscPos.BOLD_ON)
+            output.write("${if (transaction.account_id.length > 12) transaction.account_id.take(12) else transaction.account_id}\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
+            output.write(EscPos.LINE_FEED)
         } catch (e: Throwable) {
-            Log.e(TAG, "Error printing store owner info: ${e.message}")
+            Log.e("ReceiptSectionFormatter", "Error printing store owner: ${e.message}")
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun printFooter(output: OutputStream) {
+    fun writeFooter(output: OutputStream) {
         try {
-            output.write(ALIGN_CENTER)
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-
-            output.write(FONT_SIZE_NORMAL)
-            output.write(BOLD_ON)
+            output.write(EscPos.ALIGN_CENTER)
+            output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.FONT_SIZE_NORMAL)
+            output.write(EscPos.BOLD_ON)
             output.write("Thank you!\n".toByteArray())
-            output.write(BOLD_OFF)
+            output.write(EscPos.BOLD_OFF)
             output.write("Visit again.\n".toByteArray())
-
-            output.write(LINE_FEED)
-            output.write("=".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
-
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-
-            output.write(CUT_PAPER)
-
-            Log.d(TAG, "Footer printed with cut")
+            output.write(EscPos.LINE_FEED)
+            output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.CUT_PAPER)
         } catch (e: Throwable) {
-            Log.e(TAG, "Error printing footer: ${e.message}")
+            Log.e("ReceiptSectionFormatter", "Error printing footer: ${e.message}")
         }
     }
+}
 
-    // ============================================================
-    // SIGNATURE
-    // ============================================================
+// ============================================================
+// SIGNATURE RASTERIZER (extracted)
+// ============================================================
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun printSignatureSection(output: OutputStream, signatureBitmap: Bitmap) {
-        try {
-            output.write("-".repeat(LINE_WIDTH).toByteArray())
-            output.write(LINE_FEED)
+private object SignatureRasterizer {
 
-            output.write(ALIGN_CENTER)
-            output.write(BOLD_ON)
-            output.write("CUSTOMER SIGNATURE\n".toByteArray())
-            output.write(BOLD_OFF)
-            output.write(LINE_FEED)
-
-            printSignatureImage(output, signatureBitmap)
-
-            output.write(LINE_FEED)
-            output.write(LINE_FEED)
-
-            Log.d(TAG, "Signature printed successfully")
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error printing signature section: ${e.message}")
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun printSignatureImage(output: OutputStream, bitmap: Bitmap) {
-        try {
-            Log.d(TAG, "Original signature bitmap: ${bitmap.width}x${bitmap.height}")
-
-            val finalBitmap = fitSignatureToPrinterWidth(bitmap)
-            Log.d(TAG, "Final bitmap size: ${finalBitmap.width}x${finalBitmap.height}")
-
-            val bwBitmap = thresholdToMonochrome(finalBitmap)
-            val widthBytes = (bwBitmap.width + 7) / 8
-            val height = bwBitmap.height
-
-            Log.d(TAG, "Raster image: $widthBytes bytes wide, $height rows")
-
-            sendRasterImageHeader(output, widthBytes, height)
-            sendRasterImageRows(output, bwBitmap, widthBytes, height)
-
-            output.flush()
-            Thread.sleep(100)
-
-            Log.d(TAG, "Signature image printed: ${bwBitmap.width}x${bwBitmap.height}, ${widthBytes} bytes/row")
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error printing signature image: ${e.message}", e)
-            writeSignatureFailedText(output)
-        }
-    }
-
-    private fun fitSignatureToPrinterWidth(bitmap: Bitmap): Bitmap {
+    fun fitToPrinterWidth(bitmap: Bitmap): Bitmap {
         val maxWidth = 320
         val maxHeight = 150
-
-        var scaledBitmap = bitmap
+        var scaled = bitmap
         if (bitmap.width > maxWidth || bitmap.height > maxHeight) {
             val scale = minOf(maxWidth.toFloat() / bitmap.width, maxHeight.toFloat() / bitmap.height)
-            val newWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
-            val newHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
-            scaledBitmap = Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
+            val newW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+            val newH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+            scaled = Bitmap.createScaledBitmap(bitmap, newW, newH, true)
         }
-
-        val adjustedWidth = ((scaledBitmap.width + 7) / 8) * 8
-        return if (adjustedWidth != scaledBitmap.width) {
-            Bitmap.createScaledBitmap(scaledBitmap, adjustedWidth, scaledBitmap.height, true)
-        } else {
-            scaledBitmap
-        }
+        val adjustedWidth = ((scaled.width + 7) / 8) * 8
+        return if (adjustedWidth != scaled.width)
+            Bitmap.createScaledBitmap(scaled, adjustedWidth, scaled.height, true)
+        else scaled
     }
 
-    private fun thresholdToMonochrome(bitmap: Bitmap): Bitmap {
-        val bwBitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bwBitmap)
+    fun thresholdToMonochrome(bitmap: Bitmap): Bitmap {
+        val bw = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bw)
         canvas.drawColor(Color.WHITE)
-
         for (x in 0 until bitmap.width) {
             for (y in 0 until bitmap.height) {
                 val pixel = bitmap.getPixel(x, y)
                 val alpha = Color.alpha(pixel)
-                val red = Color.red(pixel)
-                val green = Color.green(pixel)
-                val blue = Color.blue(pixel)
-                val brightness = (red + green + blue) / 3
-
-                if (alpha > 128 && brightness < 200) {
-                    bwBitmap.setPixel(x, y, Color.BLACK)
-                } else {
-                    bwBitmap.setPixel(x, y, Color.WHITE)
-                }
+                val brightness = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3
+                bw.setPixel(x, y, if (alpha > 128 && brightness < 200) Color.BLACK else Color.WHITE)
             }
         }
-        return bwBitmap
+        return bw
     }
 
-    private fun sendRasterImageHeader(output: OutputStream, widthBytes: Int, height: Int) {
+    fun sendRasterHeader(output: OutputStream, widthBytes: Int, height: Int) {
         output.write(byteArrayOf(
             0x1D, 0x76, 0x30, 0x00,
             (widthBytes % 256).toByte(),
@@ -916,34 +370,392 @@ class ReceiptPrinter(private val context: Context) {
         Thread.sleep(30)
     }
 
-    private fun sendRasterImageRows(output: OutputStream, bwBitmap: Bitmap, widthBytes: Int, height: Int) {
+    fun sendRasterRows(output: OutputStream, bw: Bitmap, widthBytes: Int, height: Int) {
         for (y in 0 until height) {
             val row = ByteArray(widthBytes)
-
-            for (x in 0 until bwBitmap.width) {
-                val pixel = bwBitmap.getPixel(x, y)
-                val isBlack = Color.red(pixel) < 128
-
-                if (isBlack) {
+            for (x in 0 until bw.width) {
+                if (Color.red(bw.getPixel(x, y)) < 128) {
                     val byteIndex = x / 8
                     val bitIndex = 7 - (x % 8)
                     row[byteIndex] = (row[byteIndex].toInt() or (1 shl bitIndex)).toByte()
                 }
             }
-
             output.write(row)
-
             if (y % 10 == 0) {
                 output.flush()
                 Thread.sleep(10)
             }
         }
     }
+}
+
+// ============================================================
+// RECEIPT PRINTER
+// ============================================================
+
+class ReceiptPrinter(private val context: Context) {
+
+    companion object {
+        private const val TAG = "ReceiptPrinter"
+        private const val PREFS_NAME = "ReceiptPrinterPrefs"
+        private const val KEY_LAST_DEVICE_ADDRESS = "last_device_address"
+        private const val KEY_LAST_DEVICE_NAME = "last_device_name"
+    }
+
+    private val permissions = BluetoothPermissionChecker(context)
+
+    private var bluetoothSocket: BluetoothSocket? = null
+    private var outputStream: OutputStream? = null
+    private var isConnected = false
+    private var connectedDeviceAddress: String? = null
+
+    // ============================================================
+    // DEVICE PREFERENCES
+    // ============================================================
+
+    @Suppress("TooGenericExceptionCaught")
+    fun saveLastDevice(address: String, name: String) {
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(KEY_LAST_DEVICE_ADDRESS, address)
+                .putString(KEY_LAST_DEVICE_NAME, name)
+                .apply()
+            Log.d(TAG, "Saved last device: $name ($address)")
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error saving last device: ${e.message}")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    fun getLastDeviceAddress(): String? = try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_DEVICE_ADDRESS, null)
+    } catch (e: Throwable) {
+        Log.e(TAG, "Error getting last device address: ${e.message}"); null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    fun getLastDeviceName(): String? = try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_DEVICE_NAME, null)
+    } catch (e: Throwable) {
+        Log.e(TAG, "Error getting last device name: ${e.message}"); null
+    }
+
+    fun hasSavedPrinter(): Boolean = !getLastDeviceAddress().isNullOrEmpty()
+
+    // ============================================================
+    // BLUETOOTH STATE
+    // ============================================================
+
+    fun isBluetoothSupported(): Boolean = getBluetoothAdapter() != null
+
+    @Suppress("TooGenericExceptionCaught")
+    fun isBluetoothEnabled(): Boolean = try {
+        getBluetoothAdapter()?.isEnabled == true
+    } catch (_: SecurityException) { false }
+    catch (_: Throwable) { false }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    @Suppress("TooGenericExceptionCaught")
+    fun isDeviceStillPaired(deviceAddress: String): Boolean {
+        if (!permissions.hasConnect()) return false
+        return try {
+            val adapter = getBluetoothAdapter() ?: return false
+            if (!adapter.isEnabled) return false
+            adapter.bondedDevices?.any { it.address == deviceAddress } == true
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error checking paired status: ${e.message}"); false
+        }
+    }
+
+    fun getBluetoothStateMessage(): String = when {
+        !isBluetoothSupported() -> "Bluetooth is not supported on this device"
+        !isBluetoothEnabled() -> "Bluetooth is OFF. Please turn on Bluetooth to print."
+        !permissions.hasAll() -> "Bluetooth permission not granted"
+        else -> "Bluetooth is ready"
+    }
+
+    fun canPrint(): Boolean = isBluetoothSupported() && isBluetoothEnabled() && permissions.hasAll()
+
+    @Suppress("DEPRECATION", "TooGenericExceptionCaught")
+    private fun getBluetoothAdapter(): BluetoothAdapter? = try {
+        BluetoothAdapter.getDefaultAdapter()
+    } catch (_: SecurityException) { null }
+    catch (_: Throwable) { null }
+
+    fun getPairedDevices(): List<BluetoothDevice> {
+        if (!permissions.hasConnect()) {
+            Log.e(TAG, "Bluetooth CONNECT permission not granted"); return emptyList()
+        }
+        val adapter = getBluetoothAdapter()
+        return if (adapter != null && adapter.isEnabled) {
+            try { adapter.bondedDevices?.toList() ?: emptyList() }
+            catch (_: SecurityException) { emptyList() }
+        } else emptyList()
+    }
+
+    // ============================================================
+    // CONNECTION
+    // ============================================================
+
+    suspend fun connectToDevice(deviceAddress: String): Result<Boolean> =
+        withContext(Dispatchers.IO) { connectToDeviceInternal(deviceAddress) }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun connectToDeviceInternal(deviceAddress: String): Result<Boolean> {
+        disconnect()
+        getConnectionPrerequisiteError(deviceAddress)?.let { return Result.failure(it) }
+
+        val adapter = getBluetoothAdapter()
+            ?: return Result.failure(PrinterConnectionException(
+                "Bluetooth is not supported on this device", PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED))
+
+        val device = findPairedDeviceByAddress(adapter, deviceAddress)
+            ?: return Result.failure(PrinterConnectionException(
+                "Invalid device address", PrinterErrorReason.UNKNOWN))
+
+        return try {
+            connectSocketAndInitialize(adapter, device, deviceAddress)
+        } catch (e: IOException) {
+            isConnected = false
+            Result.failure(PrinterConnectionException(
+                "Connection error: ${e.message}", PrinterErrorReason.CONNECTION_FAILED))
+        } catch (e: SecurityException) {
+            isConnected = false
+            Result.failure(PrinterConnectionException(
+                "Security error: ${e.message}", PrinterErrorReason.PERMISSION_DENIED))
+        } catch (e: Throwable) {
+            isConnected = false
+            Result.failure(PrinterConnectionException(
+                "Connection error: ${e.message}", PrinterErrorReason.UNKNOWN))
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun getConnectionPrerequisiteError(deviceAddress: String): PrinterConnectionException? {
+        if (!permissions.hasAll()) return PrinterConnectionException(
+            "Bluetooth permission not granted", PrinterErrorReason.PERMISSION_DENIED)
+
+        val adapter = getBluetoothAdapter() ?: return PrinterConnectionException(
+            "Bluetooth is not supported on this device", PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED)
+
+        if (!adapter.isEnabled) return PrinterConnectionException(
+            "Bluetooth is OFF. Please turn on Bluetooth.", PrinterErrorReason.BLUETOOTH_OFF)
+
+        val isPaired = try {
+            adapter.bondedDevices?.any { it.address == deviceAddress } == true
+        } catch (_: SecurityException) { false }
+
+        if (!isPaired) return PrinterConnectionException(
+            "Printer not found. Please make sure the printer is turned ON and paired.",
+            PrinterErrorReason.DEVICE_NOT_PAIRED)
+
+        return null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun findPairedDeviceByAddress(
+        adapter: BluetoothAdapter, deviceAddress: String
+    ): BluetoothDevice? = try {
+        adapter.getRemoteDevice(deviceAddress)
+    } catch (e: Throwable) {
+        Log.e(TAG, "Invalid device address: ${e.message}"); null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun connectSocketAndInitialize(
+        adapter: BluetoothAdapter, device: BluetoothDevice, deviceAddress: String
+    ): Result<Boolean> {
+        val deviceName = try { device.name } catch (_: SecurityException) { "Unknown" }
+        Log.d(TAG, "Connecting to device: $deviceName ($deviceAddress)")
+
+        bluetoothSocket = try {
+            device.createRfcommSocketToServiceRecord(
+                UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"))
+        } catch (e: Throwable) {
+            return Result.failure(PrinterConnectionException(
+                "Failed to create socket: ${e.message}", PrinterErrorReason.UNKNOWN))
+        }
+
+        try { cancelDiscoveryIfAllowed(adapter) }
+        catch (_: Throwable) { Log.w(TAG, "Could not cancel discovery (non-fatal)") }
+
+        try {
+            bluetoothSocket?.connect()
+        } catch (e: IOException) {
+            bluetoothSocket?.close(); bluetoothSocket = null
+            return Result.failure(PrinterConnectionException(
+                "Cannot connect to printer. Please make sure the printer is turned ON, in range, and not connected to another device.",
+                PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE))
+        }
+
+        outputStream = bluetoothSocket?.outputStream
+        isConnected = true
+        connectedDeviceAddress = deviceAddress
+        saveLastDevice(deviceAddress, deviceName)
+
+        Log.d(TAG, "Successfully connected to printer")
+        initPrinter()
+        return Result.success(true)
+    }
+
+    suspend fun connectToLastDevice(): Result<Boolean> =
+        withContext(Dispatchers.IO) { connectToLastDeviceInternal() }
+
+    private suspend fun connectToLastDeviceInternal(): Result<Boolean> {
+        val lastAddress = getLastDeviceAddress()
+        if (lastAddress.isNullOrEmpty()) return Result.failure(
+            PrinterConnectionException("No saved printer found. Please select a printer first.",
+                PrinterErrorReason.DEVICE_NOT_PAIRED))
+        return connectToDeviceInternal(lastAddress)
+    }
+
+    @Suppress("MissingPermission", "TooGenericExceptionCaught")
+    private fun cancelDiscoveryIfAllowed(adapter: BluetoothAdapter) {
+        try {
+            val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                permissions.hasScan() else permissions.hasAll()
+            if (hasPermission) adapter.cancelDiscovery()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Security exception during cancelDiscovery: ${e.message}")
+        } catch (e: Throwable) {
+            Log.w(TAG, "Error during cancelDiscovery: ${e.message}")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun initPrinter() {
+        try {
+            outputStream?.write(EscPos.RESET)
+            outputStream?.write(EscPos.SELECT_CHARACTER_TABLE)
+            outputStream?.write(EscPos.LINE_FEED)
+            outputStream?.flush()
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error initializing printer: ${e.message}")
+        }
+    }
+
+    private fun getPrinterNotReadyError(): PrinterConnectionException? {
+        if (!isBluetoothSupported()) return PrinterConnectionException(
+            "Bluetooth is not supported on this device", PrinterErrorReason.BLUETOOTH_NOT_SUPPORTED)
+        if (!isBluetoothEnabled()) return PrinterConnectionException(
+            "Bluetooth is OFF. Please turn on Bluetooth to print.", PrinterErrorReason.BLUETOOTH_OFF)
+        if (!isConnected || bluetoothSocket == null) return PrinterConnectionException(
+            "Not connected to printer. Please connect first.", PrinterErrorReason.CONNECTION_FAILED)
+        return null
+    }
+
+    // ============================================================
+    // PRINT RECEIPT
+    // ============================================================
+
+    suspend fun printReceipt(
+        transaction: TransactionResponse,
+        storeName: String,
+        signatureBitmap: Bitmap? = null
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        printReceiptInternal(transaction, storeName, signatureBitmap)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun printReceiptInternal(
+        transaction: TransactionResponse, storeName: String, signatureBitmap: Bitmap?
+    ): Result<Boolean> {
+        return try {
+            getPrinterNotReadyError()?.let { return Result.failure(it) }
+            val output = outputStream ?: return Result.failure(
+                PrinterConnectionException("Output stream is null", PrinterErrorReason.CONNECTION_FAILED))
+
+            writeReceiptBody(output, transaction, storeName, signatureBitmap)
+            Result.success(true)
+        } catch (e: IOException) {
+            isConnected = false
+            Result.failure(PrinterConnectionException(
+                "Print error - printer disconnected: ${e.message}",
+                PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE))
+        } catch (e: Throwable) {
+            Result.failure(PrinterConnectionException(
+                "Print error: ${e.message}", PrinterErrorReason.UNKNOWN))
+        }
+    }
+
+    private suspend fun writeReceiptBody(
+        output: OutputStream, transaction: TransactionResponse,
+        storeName: String, signatureBitmap: Bitmap?
+    ) {
+        output.write(EscPos.RESET)
+        output.write(EscPos.SELECT_CHARACTER_TABLE)
+        output.flush()
+        delay(50)
+
+        ReceiptSectionFormatter.writeHeader(output, storeName)
+        output.flush(); delay(100)
+
+        ReceiptSectionFormatter.writeTransactionDetails(output, transaction)
+        output.flush(); delay(100)
+
+        ReceiptSectionFormatter.writeSeparator(output)
+        output.flush(); delay(100)
+
+        if (signatureBitmap != null) {
+            printSignatureSection(output, signatureBitmap)
+            output.flush(); delay(500)
+        }
+
+        ReceiptSectionFormatter.writeStoreOwnerInfo(output, transaction, storeName)
+        output.flush(); delay(100)
+
+        ReceiptSectionFormatter.writeFooter(output)
+        output.flush(); delay(200)
+    }
+
+    // ============================================================
+    // SIGNATURE PRINTING
+    // ============================================================
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun printSignatureSection(output: OutputStream, bitmap: Bitmap) {
+        try {
+            output.write("-".repeat(EscPos.LINE_WIDTH).toByteArray())
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.ALIGN_CENTER)
+            output.write(EscPos.BOLD_ON)
+            output.write("CUSTOMER SIGNATURE\n".toByteArray())
+            output.write(EscPos.BOLD_OFF)
+            output.write(EscPos.LINE_FEED)
+
+            printSignatureImage(output, bitmap)
+
+            output.write(EscPos.LINE_FEED)
+            output.write(EscPos.LINE_FEED)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error printing signature section: ${e.message}")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun printSignatureImage(output: OutputStream, bitmap: Bitmap) {
+        try {
+            val finalBitmap = SignatureRasterizer.fitToPrinterWidth(bitmap)
+            val bw = SignatureRasterizer.thresholdToMonochrome(finalBitmap)
+            val widthBytes = (bw.width + 7) / 8
+            val height = bw.height
+
+            SignatureRasterizer.sendRasterHeader(output, widthBytes, height)
+            SignatureRasterizer.sendRasterRows(output, bw, widthBytes, height)
+            output.flush()
+            Thread.sleep(100)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error printing signature image: ${e.message}", e)
+            writeSignatureFailedText(output)
+        }
+    }
 
     @Suppress("TooGenericExceptionCaught")
     private fun writeSignatureFailedText(output: OutputStream) {
         try {
-            output.write(ALIGN_CENTER)
+            output.write(EscPos.ALIGN_CENTER)
             output.write("✓ Customer Signed\n".toByteArray())
             output.flush()
         } catch (e: Throwable) {
@@ -952,7 +764,7 @@ class ReceiptPrinter(private val context: Context) {
     }
 
     // ============================================================
-    // DISCONNECT
+    // DISCONNECT / STATE
     // ============================================================
 
     @Suppress("TooGenericExceptionCaught")
@@ -989,52 +801,38 @@ class ReceiptPrinter(private val context: Context) {
     private fun testPrintInternal(): Result<Boolean> {
         return try {
             getPrinterNotReadyError()?.let { return Result.failure(it) }
-
             val output = outputStream ?: return Result.failure(
-                PrinterConnectionException(
-                    "Output stream is null",
-                    PrinterErrorReason.CONNECTION_FAILED
-                )
-            )
+                PrinterConnectionException("Output stream is null", PrinterErrorReason.CONNECTION_FAILED))
 
             writeTestPage(output)
-
             Result.success(true)
         } catch (e: Throwable) {
-            Log.e(TAG, "Test print error: ${e.message}")
             isConnected = false
             Result.failure(e)
         }
     }
 
     private fun writeTestPage(output: OutputStream) {
-        output.write(RESET)
-        output.write(SELECT_CHARACTER_TABLE)
-
-        output.write(ALIGN_CENTER)
-        output.write(FONT_SIZE_DOUBLE)
-        output.write(BOLD_ON)
+        output.write(EscPos.RESET)
+        output.write(EscPos.SELECT_CHARACTER_TABLE)
+        output.write(EscPos.ALIGN_CENTER)
+        output.write(EscPos.FONT_SIZE_DOUBLE)
+        output.write(EscPos.BOLD_ON)
         output.write("TEST\n".toByteArray())
-
-        output.write(FONT_SIZE_NORMAL)
-        output.write(BOLD_OFF)
-        output.write("=".repeat(LINE_WIDTH).toByteArray())
-        output.write(LINE_FEED)
-
+        output.write(EscPos.FONT_SIZE_NORMAL)
+        output.write(EscPos.BOLD_OFF)
+        output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+        output.write(EscPos.LINE_FEED)
         output.write("CIOTRACK\n".toByteArray())
         output.write("${SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date())}\n".toByteArray())
-        output.write("=".repeat(LINE_WIDTH).toByteArray())
-        output.write(LINE_FEED)
-
+        output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
+        output.write(EscPos.LINE_FEED)
         output.write("Printer OK!\n".toByteArray())
-        output.write(LINE_FEED)
-        output.write(LINE_FEED)
-
-        output.write(LINE_FEED)
-        output.write(LINE_FEED)
-
-        output.write(CUT_PAPER)
-
+        output.write(EscPos.LINE_FEED)
+        output.write(EscPos.LINE_FEED)
+        output.write(EscPos.LINE_FEED)
+        output.write(EscPos.LINE_FEED)
+        output.write(EscPos.CUT_PAPER)
         output.flush()
     }
 }

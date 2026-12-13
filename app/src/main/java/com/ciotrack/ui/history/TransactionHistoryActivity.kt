@@ -82,7 +82,6 @@ data class TransactionHistoryOptions(
     val sortOptions: List<String>
 )
 
-/** Bundles the two pieces of filter state used by [TransactionFilterCard]. */
 private data class TransactionFilterValues(
     val searchQuery: String,
     val selectedTypes: Set<String>,
@@ -92,7 +91,6 @@ private data class TransactionFilterValues(
     val activeFilters: Int
 )
 
-/** Bundles the six filter callbacks used by [TransactionFilterCard]. */
 private data class TransactionFilterActions(
     val onSearchChange: (String) -> Unit,
     val onTypesChanged: (Set<String>) -> Unit,
@@ -102,7 +100,6 @@ private data class TransactionFilterActions(
     val onClearFilters: () -> Unit
 )
 
-/** Bundles the state + callbacks for [FilterDialogBody]. */
 private data class FilterDialogConfig(
     val selectedTypes: Set<String>,
     val selectedWallets: Set<String>,
@@ -121,14 +118,11 @@ class TransactionHistoryActivity : ComponentActivity() {
     private var filteredTransactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var isLoading by mutableStateOf(true)
     private var searchQuery by mutableStateOf("")
-
     private var selectedTypes by mutableStateOf<Set<String>>(emptySet())
     private var selectedWallets by mutableStateOf<Set<String>>(emptySet())
-
     private var selectedSort by mutableStateOf("Newest")
     private var isAuthenticated by mutableStateOf(false)
     private var hasAccounts by mutableStateOf(false)
-
     private var selectedTab by mutableStateOf(2)
 
     private val accountNumberCache = mutableMapOf<String, String>()
@@ -140,7 +134,6 @@ class TransactionHistoryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
-
         startAuthAndInitialLoad()
         setContent { CIOTRACKTheme { TransactionHistoryRootContent() } }
     }
@@ -180,11 +173,7 @@ class TransactionHistoryActivity : ComponentActivity() {
         TransactionHistoryScreen(
             state = buildState(),
             callbacks = buildCallbacks(),
-            options = TransactionHistoryOptions(
-                typeOptions = typeOptions,
-                walletOptions = walletOptions,
-                sortOptions = sortOptions
-            )
+            options = TransactionHistoryOptions(typeOptions, walletOptions, sortOptions)
         )
     }
 
@@ -201,27 +190,11 @@ class TransactionHistoryActivity : ComponentActivity() {
     )
 
     private fun buildCallbacks() = TransactionHistoryCallbacks(
-        onSearchChange = {
-            searchQuery = it
-            applyFilters()
-        },
-        onTypesChanged = { types ->
-            selectedTypes = types
-            applyFilters()
-        },
-        onWalletsChanged = { wallets ->
-            selectedWallets = wallets
-            applyFilters()
-        },
-        onSortSelected = { sort ->
-            selectedSort = sort
-            applyFilters()
-        },
-        onRefresh = {
-            lifecycleScope.launch {
-                if (isAuthenticated) loadTransactions()
-            }
-        },
+        onSearchChange = { searchQuery = it; applyFilters() },
+        onTypesChanged = { types -> selectedTypes = types; applyFilters() },
+        onWalletsChanged = { wallets -> selectedWallets = wallets; applyFilters() },
+        onSortSelected = { sort -> selectedSort = sort; applyFilters() },
+        onRefresh = { lifecycleScope.launch { if (isAuthenticated) loadTransactions() } },
         onBackClick = { finish() },
         onClearFilters = {
             selectedTypes = emptySet()
@@ -230,18 +203,12 @@ class TransactionHistoryActivity : ComponentActivity() {
             selectedSort = "Newest"
             applyFilters()
         },
-        onManageAccounts = {
-            navigateTo(AccountManagementActivity::class.java)
-        },
+        onManageAccounts = { navigateTo(AccountManagementActivity::class.java) },
         onTransactionClick = { transaction ->
-            lifecycleScope.launch {
-                navigateToTransactionDetail(transaction)
-            }
+            lifecycleScope.launch { navigateToTransactionDetail(transaction) }
         },
         onFrequentCustomersClick = {
-            startActivity(
-                Intent(this@TransactionHistoryActivity, FrequentCustomersActivity::class.java)
-            )
+            startActivity(Intent(this@TransactionHistoryActivity, FrequentCustomersActivity::class.java))
         },
         onTabSelected = { tab -> handleTabSelection(tab) }
     )
@@ -267,7 +234,6 @@ class TransactionHistoryActivity : ComponentActivity() {
 
     private suspend fun navigateToTransactionDetail(transaction: TransactionResponse) {
         val accountNumber = resolveAccountNumber(transaction)
-
         val intent = Intent(this, TransactionDetailActivity::class.java).apply {
             putExtra("transaction_id", transaction.id)
             putExtra("reference_number", transaction.reference_number)
@@ -287,14 +253,14 @@ class TransactionHistoryActivity : ComponentActivity() {
 
     private suspend fun resolveAccountNumber(transaction: TransactionResponse): String {
         accountNumberCache[transaction.account_id]?.let { return it }
-
         val accountsResult = repository.getEWalletAccounts()
         if (accountsResult.isSuccess) {
-            val accounts = accountsResult.getOrNull()
-            accounts?.find { it.id == transaction.account_id }?.let { account ->
-                accountNumberCache[transaction.account_id] = account.accountNumber
-                return account.accountNumber
-            }
+            accountsResult.getOrNull()
+                ?.find { it.id == transaction.account_id }
+                ?.let { account ->
+                    accountNumberCache[transaction.account_id] = account.accountNumber
+                    return account.accountNumber
+                }
         }
         return transaction.account_id
     }
@@ -321,9 +287,7 @@ class TransactionHistoryActivity : ComponentActivity() {
         if (result.isSuccess) {
             val accounts = result.getOrNull()
             hasAccounts = !accounts.isNullOrEmpty()
-            accounts?.forEach { account ->
-                accountNumberCache[account.id] = account.accountNumber
-            }
+            accounts?.forEach { account -> accountNumberCache[account.id] = account.accountNumber }
             Log.d("TransactionHistory", "Has accounts: $hasAccounts, Cached: ${accountNumberCache.size}")
         } else {
             hasAccounts = false
@@ -372,6 +336,7 @@ class TransactionHistoryActivity : ComponentActivity() {
         return parseDateSafe(transaction.date_time)
     }
 
+    // ✅ FIXED: flattened nesting by delegating to tryParseDate
     private fun parseDateSafe(raw: String?): Long {
         if (raw.isNullOrBlank() || raw == "No date available" || raw.startsWith("No date")) return 0L
         val patterns = listOf(
@@ -382,15 +347,21 @@ class TransactionHistoryActivity : ComponentActivity() {
             "MMM dd, yyyy hh:mm a",
             "MMM dd, yyyy"
         )
-        for (p in patterns) {
-            try {
-                val fmt = SimpleDateFormat(p, Locale.US).apply {
-                    if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
-                }
-                return fmt.parse(raw)?.time ?: continue
-            } catch (_: ParseException) { /* next */ }
+        for (pattern in patterns) {
+            tryParseDate(raw, pattern)?.let { return it }
         }
         return 0L
+    }
+
+    private fun tryParseDate(raw: String, pattern: String): Long? {
+        return try {
+            val fmt = SimpleDateFormat(pattern, Locale.US).apply {
+                if (pattern.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
+            }
+            fmt.parse(raw)?.time
+        } catch (_: ParseException) {
+            null
+        }
     }
 
     private suspend fun loadTransactions() {
@@ -421,11 +392,7 @@ class TransactionHistoryActivity : ComponentActivity() {
             } else {
                 val error = result.exceptionOrNull()
                 Log.e("TransactionHistory", "Failed to load transactions: ${error?.message}")
-                Toast.makeText(
-                    this,
-                    "Failed to load transactions: ${error?.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Failed to load transactions: ${error?.message}", Toast.LENGTH_SHORT).show()
             }
         } finally {
             isLoading = false
@@ -434,7 +401,7 @@ class TransactionHistoryActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN
+// MAIN SCREEN (split into small composables)
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -457,9 +424,7 @@ fun TransactionHistoryScreen(
                 onRefresh = callbacks.onRefresh
             )
         },
-        bottomBar = {
-            TransactionHistoryBottomNav(state.selectedTab, callbacks.onTabSelected)
-        }
+        bottomBar = { TransactionHistoryBottomNav(state.selectedTab, callbacks.onTabSelected) }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -486,15 +451,10 @@ fun TransactionHistoryScreen(
                 )
             )
 
-            if (!state.hasAccounts) {
-                NoAccountsBanner(onManageAccounts = callbacks.onManageAccounts)
-            }
+            if (!state.hasAccounts) NoAccountsBanner(onManageAccounts = callbacks.onManageAccounts)
 
             if (!state.isLoading && state.transactions.isNotEmpty()) {
-                TransactionCountBar(
-                    count = state.transactions.size,
-                    selectedSort = state.selectedSort
-                )
+                TransactionCountBar(count = state.transactions.size, selectedSort = state.selectedSort)
             }
 
             TransactionListSection(
@@ -525,7 +485,7 @@ fun TransactionHistoryScreen(
 }
 
 // ============================================================
-// TOP BAR
+// TOP BAR / BOTTOM NAV
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -564,10 +524,6 @@ private fun TransactionHistoryTopBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
     )
 }
-
-// ============================================================
-// BOTTOM NAV
-// ============================================================
 
 @Composable
 private fun TransactionHistoryBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit) {
@@ -763,7 +719,7 @@ private fun SortChips(
 }
 
 // ============================================================
-// NO ACCOUNTS BANNER
+// NO ACCOUNTS BANNER / COUNT BAR
 // ============================================================
 
 @Composable
@@ -805,10 +761,6 @@ private fun NoAccountsBanner(onManageAccounts: () -> Unit) {
         }
     }
 }
-
-// ============================================================
-// COUNT BAR
-// ============================================================
 
 @Composable
 private fun TransactionCountBar(count: Int, selectedSort: String) {
@@ -1006,7 +958,6 @@ private fun FilterDialogBody(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         FilterSectionHeader("Transaction Type")
-
         config.typeOptions.forEach { type ->
             FilterCheckboxRow(
                 label = type,
@@ -1018,13 +969,10 @@ private fun FilterDialogBody(
                 }
             )
         }
-
         Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Spacer(modifier = Modifier.height(8.dp))
-
         FilterSectionHeader("Wallet Provider")
-
         config.walletOptions.forEach { wallet ->
             FilterCheckboxRow(
                 label = wallet,
@@ -1036,7 +984,6 @@ private fun FilterDialogBody(
                 }
             )
         }
-
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
@@ -1079,7 +1026,7 @@ private fun FilterCheckboxRow(label: String, isChecked: Boolean, onCheckedChange
 }
 
 // ============================================================
-// TRANSACTION CARD
+// TRANSACTION CARD (split into small composables)
 // ============================================================
 
 @Composable
@@ -1209,7 +1156,6 @@ private fun TransactionCardAmountRow(transaction: TransactionResponse, currencyF
             fontWeight = FontWeight.Bold,
             color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
         )
-
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically

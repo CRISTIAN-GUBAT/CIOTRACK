@@ -63,10 +63,6 @@ data class AdminDashboardState(
     val userToUnarchive: UserProfile?
 )
 
-// ============================================================
-// ACTION BUNDLES
-// ============================================================
-
 data class AdminDashboardItemActions(
     val onTabSelected: (Int) -> Unit,
     val onArchiveUser: (UserProfile) -> Unit,
@@ -100,6 +96,83 @@ data class UserFilterState(
 )
 
 // ============================================================
+// DATE HELPER
+// ============================================================
+
+private fun formatToPHDate(isoDate: String): String {
+    if (isoDate.isBlank()) return "—"
+    val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
+    val outputFormat = SimpleDateFormat("MMMM dd, yyyy", Locale.US)
+    outputFormat.timeZone = phTimeZone
+    val inputFormats = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"
+    )
+    for (format in inputFormats) {
+        try {
+            val parser = SimpleDateFormat(format, Locale.US)
+            if (format.contains("'Z'") || !format.contains("XXX"))
+                parser.timeZone = TimeZone.getTimeZone("UTC")
+            parser.parse(isoDate)?.let { return outputFormat.format(it) }
+        } catch (_: Exception) { }
+    }
+    return isoDate.take(10)
+}
+
+// ============================================================
+// AUTH + DATE CONTROLLERS (extracted from Activity)
+// ============================================================
+
+private object AdminDateTimeHelper {
+    fun now(): Pair<String, String> {
+        val dateFormat = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
+        val timeFormat = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
+        timeFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
+        val now = Date()
+        return dateFormat.format(now) to timeFormat.format(now)
+    }
+}
+
+private class AdminAuthController(
+    private val activity: ComponentActivity,
+    private val transactionRepository: TransactionRepository
+) {
+    suspend fun awaitCurrentUser(maxAttempts: Int = 5): User? {
+        var user = transactionRepository.getCurrentUser()
+        var attempts = 0
+        while (user == null && attempts < maxAttempts) {
+            delay(500)
+            user = transactionRepository.getCurrentUser()
+            attempts++
+        }
+        return user
+    }
+
+    suspend fun verifyAdminRole(user: User): Boolean {
+        return transactionRepository.getUserRoleFromDatabase(user.id) == "admin"
+    }
+
+    suspend fun resolveIdentity(user: User): Pair<String, String> {
+        val profile = transactionRepository.getUserProfileFromDatabase(user.id)
+        val name = profile?.fullName ?: user.fullName
+        val store = profile?.storeName?.takeIf { it.isNotEmpty() } ?: user.fullName
+        return name to store
+    }
+
+    fun redirectToLogin() {
+        Toast.makeText(activity, "Please login first", Toast.LENGTH_SHORT).show()
+        activity.startActivity(Intent(activity, LoginActivity::class.java))
+        activity.finish()
+    }
+
+    fun redirectToDashboard() {
+        activity.startActivity(Intent(activity, DashboardActivity::class.java))
+        activity.finish()
+    }
+}
+
+// ============================================================
 // ACTIVITY
 // ============================================================
 
@@ -107,6 +180,7 @@ class AdminDashboardActivity : ComponentActivity() {
 
     private lateinit var transactionRepository: TransactionRepository
     private lateinit var adminRepository: AdminRepository
+    private lateinit var authController: AdminAuthController
 
     private var users by mutableStateOf(emptyList<UserProfile>())
     private var isLoading by mutableStateOf(true)
@@ -132,14 +206,7 @@ class AdminDashboardActivity : ComponentActivity() {
     ) { result ->
         selectedTab = 0
         if (result.resultCode == RESULT_OK) {
-            lifecycleScope.launch {
-                val user = transactionRepository.getCurrentUser()
-                if (user != null) {
-                    val profile = transactionRepository.getUserProfileFromDatabase(user.id)
-                    adminName = profile?.fullName ?: user.fullName
-                    storeName = profile?.storeName?.takeIf { it.isNotEmpty() } ?: user.fullName
-                }
-            }
+            lifecycleScope.launch { refreshIdentityOnly() }
         }
     }
 
@@ -147,71 +214,48 @@ class AdminDashboardActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         transactionRepository = TransactionRepository(this)
         adminRepository = AdminRepository(this)
+        authController = AdminAuthController(this, transactionRepository)
 
         loadInitialUser()
-
-        setContent {
-            CIOTRACKTheme {
-                AdminDashboardScreen(state = buildState(), actions = buildActions())
-            }
-        }
+        setContent { CIOTRACKTheme { AdminDashboardScreen(state = buildState(), actions = buildActions()) } }
     }
 
-    // ✅ FIXED: onCreate is now ~10 LOC. All init logic lives here with helpers.
     private fun loadInitialUser() {
-        lifecycleScope.launch {
-            resolveUserAndLoadData()
-        }
+        lifecycleScope.launch { resolveUserAndLoadData() }
     }
 
     private suspend fun resolveUserAndLoadData() {
-        val user = awaitCurrentUser() ?: run {
-            redirectToLogin()
+        val user = authController.awaitCurrentUser() ?: run {
+            authController.redirectToLogin()
             return
         }
-        if (!verifyAdminRole(user)) {
-            redirectToDashboard()
+        if (!authController.verifyAdminRole(user)) {
+            authController.redirectToDashboard()
             return
         }
-        hydrateProfileAndLoad(user)
+        hydrateAndLoad(user)
     }
 
-    private suspend fun awaitCurrentUser(): User? {
-        var user = transactionRepository.getCurrentUser()
-        var attempts = 0
-        while (user == null && attempts < 5) {
-            delay(500)
-            user = transactionRepository.getCurrentUser()
-            attempts++
-        }
-        return user
-    }
-
-    private fun redirectToLogin() {
-        Toast.makeText(this, "Please login first", Toast.LENGTH_SHORT).show()
-        startActivity(Intent(this, LoginActivity::class.java))
-        finish()
-    }
-
-    private suspend fun verifyAdminRole(user: User): Boolean {
-        val role = transactionRepository.getUserRoleFromDatabase(user.id)
-        if (role == "admin") return true
-        Toast.makeText(this, "Admin access required", Toast.LENGTH_LONG).show()
-        return false
-    }
-
-    private fun redirectToDashboard() {
-        startActivity(Intent(this, DashboardActivity::class.java))
-        finish()
-    }
-
-    private suspend fun hydrateProfileAndLoad(user: User) {
-        val profile = transactionRepository.getUserProfileFromDatabase(user.id)
-        adminName = profile?.fullName ?: user.fullName
-        storeName = profile?.storeName?.takeIf { it.isNotEmpty() } ?: user.fullName
+    private suspend fun hydrateAndLoad(user: User) {
+        val (name, store) = authController.resolveIdentity(user)
+        adminName = name
+        storeName = store
         isAdmin = true
-        updateCurrentDateTime()
+        updateDateTime()
         loadAdminData()
+    }
+
+    private suspend fun refreshIdentityOnly() {
+        val user = transactionRepository.getCurrentUser() ?: return
+        val (name, store) = authController.resolveIdentity(user)
+        adminName = name
+        storeName = store
+    }
+
+    private fun updateDateTime() {
+        val (date, time) = AdminDateTimeHelper.now()
+        currentDate = date
+        currentTime = time
     }
 
     private fun buildState() = AdminDashboardState(
@@ -254,9 +298,7 @@ class AdminDashboardActivity : ComponentActivity() {
                 selectedUser = user
                 showUserDetailDialog = true
             },
-            onProfileClick = {
-                profileLauncher.launch(Intent(this, AdminProfileActivity::class.java))
-            },
+            onProfileClick = { profileLauncher.launch(Intent(this, AdminProfileActivity::class.java)) },
             onDashboardClick = { lifecycleScope.launch { loadAdminData() } }
         ),
         dialogs = AdminDashboardDialogActions(
@@ -288,26 +330,11 @@ class AdminDashboardActivity : ComponentActivity() {
         )
     )
 
-    private fun updateCurrentDateTime() {
-        val dateFormat = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
-        val timeFormat = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
-        timeFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
-        val now = Date()
-        currentDate = dateFormat.format(now)
-        currentTime = timeFormat.format(now)
-    }
-
     private suspend fun loadAdminData() {
         isLoading = true
         errorMessage = null
         try {
-            val user = transactionRepository.getCurrentUser()
-            if (user != null) {
-                val profile = transactionRepository.getUserProfileFromDatabase(user.id)
-                adminName = profile?.fullName ?: user.fullName
-                storeName = profile?.storeName?.takeIf { it.isNotEmpty() } ?: user.fullName
-            }
-
+            refreshIdentityOnly()
             adminRepository.getAllUsers().onSuccess { users = it }.onFailure {
                 errorMessage = it.message ?: "Failed to load users"
             }
@@ -318,7 +345,7 @@ class AdminDashboardActivity : ComponentActivity() {
                 .onFailure { totalTransactions = 0 }
         } finally {
             isLoading = false
-            updateCurrentDateTime()
+            updateDateTime()
         }
     }
 
@@ -326,17 +353,11 @@ class AdminDashboardActivity : ComponentActivity() {
         lifecycleScope.launch {
             adminRepository.archiveUser(userId).fold(
                 onSuccess = {
-                    Toast.makeText(
-                        this@AdminDashboardActivity,
-                        "User archived successfully!", Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@AdminDashboardActivity, "User archived successfully!", Toast.LENGTH_SHORT).show()
                     loadAdminData()
                 },
                 onFailure = {
-                    Toast.makeText(
-                        this@AdminDashboardActivity,
-                        "Failed to archive user: ${it.message}", Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@AdminDashboardActivity, "Failed to archive user: ${it.message}", Toast.LENGTH_SHORT).show()
                 }
             )
         }
@@ -346,17 +367,11 @@ class AdminDashboardActivity : ComponentActivity() {
         lifecycleScope.launch {
             adminRepository.unarchiveUser(userId).fold(
                 onSuccess = {
-                    Toast.makeText(
-                        this@AdminDashboardActivity,
-                        "User unarchived successfully!", Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@AdminDashboardActivity, "User unarchived successfully!", Toast.LENGTH_SHORT).show()
                     loadAdminData()
                 },
                 onFailure = {
-                    Toast.makeText(
-                        this@AdminDashboardActivity,
-                        "Failed to unarchive user: ${it.message}", Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@AdminDashboardActivity, "Failed to unarchive user: ${it.message}", Toast.LENGTH_SHORT).show()
                 }
             )
         }
@@ -373,46 +388,22 @@ class AdminDashboardActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         selectedTab = 0
-        updateCurrentDateTime()
-        lifecycleScope.launch {
-            val user = transactionRepository.getCurrentUser()
-            if (user != null) {
-                val role = transactionRepository.getUserRoleFromDatabase(user.id)
-                if (role != "admin") {
-                    startActivity(Intent(this@AdminDashboardActivity, DashboardActivity::class.java))
-                    finish()
-                }
-            } else {
-                startActivity(Intent(this@AdminDashboardActivity, LoginActivity::class.java))
-                finish()
-            }
+        updateDateTime()
+        lifecycleScope.launch { validateSessionOnResume() }
+    }
+
+    private suspend fun validateSessionOnResume() {
+        val user = transactionRepository.getCurrentUser()
+        if (user == null) {
+            startActivity(Intent(this@AdminDashboardActivity, LoginActivity::class.java))
+            finish()
+            return
+        }
+        if (!authController.verifyAdminRole(user)) {
+            startActivity(Intent(this@AdminDashboardActivity, DashboardActivity::class.java))
+            finish()
         }
     }
-}
-
-// ============================================================
-// DATE HELPER
-// ============================================================
-
-private fun formatToPHDate(isoDate: String): String {
-    if (isoDate.isBlank()) return "—"
-    val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
-    val outputFormat = SimpleDateFormat("MMMM dd, yyyy", Locale.US)
-    outputFormat.timeZone = phTimeZone
-    val inputFormats = listOf(
-        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX",
-        "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"
-    )
-    for (format in inputFormats) {
-        try {
-            val parser = SimpleDateFormat(format, Locale.US)
-            if (format.contains("'Z'") || !format.contains("XXX"))
-                parser.timeZone = TimeZone.getTimeZone("UTC")
-            parser.parse(isoDate)?.let { return outputFormat.format(it) }
-        } catch (_: Exception) { }
-    }
-    return isoDate.take(10)
 }
 
 // ============================================================
@@ -598,14 +589,8 @@ private fun AdminDashboardContent(
 @Composable
 private fun AdminWelcomeHeader(adminName: String, currentDate: String) {
     Column {
-        Text(
-            "Welcome back, $adminName!",
-            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
-        )
-        Text(
-            currentDate, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Welcome back, $adminName!", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(currentDate, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

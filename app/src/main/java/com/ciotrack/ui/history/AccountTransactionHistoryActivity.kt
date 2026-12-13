@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.models.TransactionResponse
+import com.ciotrack.data.models.User
 import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.auth.LoginActivity
 import com.ciotrack.ui.details.TransactionDetailActivity
@@ -36,6 +37,7 @@ import com.ciotrack.ui.theme.CIOTRACKTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -70,12 +72,128 @@ data class AccountTransactionOptions(
 )
 
 // ============================================================
+// DATE HELPER (extracted)
+// ============================================================
+
+private object AccountDateUtils {
+    private val PATTERNS = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd",
+        "MMM dd, yyyy hh:mm a",
+        "MMM dd, yyyy"
+    )
+
+    fun parseSaveDate(transaction: TransactionResponse): Long {
+        val savedRaw = transaction.created_at
+        if (!savedRaw.isNullOrBlank()) {
+            val parsed = parseDateSafe(savedRaw)
+            if (parsed > 0L) return parsed
+        }
+        return parseDateSafe(transaction.date_time)
+    }
+
+    fun parseDateSafe(raw: String?): Long {
+        if (raw.isNullOrBlank() || raw == "No date available" || raw.startsWith("No date")) return 0L
+        for (pattern in PATTERNS) {
+            tryParseDate(raw, pattern)?.let { return it }
+        }
+        return 0L
+    }
+
+    private fun tryParseDate(raw: String, pattern: String): Long? {
+        return try {
+            val fmt = SimpleDateFormat(pattern, Locale.US).apply {
+                if (pattern.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
+            }
+            fmt.parse(raw)?.time
+        } catch (_: ParseException) {
+            null
+        }
+    }
+}
+
+// ============================================================
+// FILTER ENGINE (extracted)
+// ============================================================
+
+private object AccountFilterEngine {
+
+    fun applyFilters(
+        transactions: List<TransactionResponse>,
+        selectedTypes: Set<String>,
+        searchQuery: String,
+        selectedSort: String
+    ): List<TransactionResponse> {
+        val filtered = transactions.filter { transaction ->
+            matchesType(transaction, selectedTypes) && matchesSearch(transaction, searchQuery)
+        }
+        return sort(filtered, selectedSort)
+    }
+
+    private fun matchesType(transaction: TransactionResponse, types: Set<String>): Boolean {
+        if (types.isEmpty()) return true
+        return when {
+            types.contains("Cash In") && transaction.transaction_type == "cash-in" -> true
+            types.contains("Cash Out") && transaction.transaction_type == "cash-out" -> true
+            else -> false
+        }
+    }
+
+    private fun matchesSearch(transaction: TransactionResponse, query: String): Boolean {
+        if (query.isEmpty()) return true
+        val lower = query.lowercase()
+        return transaction.reference_number.lowercase().contains(lower) ||
+                (transaction.customer_name?.lowercase()?.contains(lower) ?: false)
+    }
+
+    private fun sort(
+        transactions: List<TransactionResponse>,
+        selectedSort: String
+    ): List<TransactionResponse> = when (selectedSort) {
+        "Oldest" -> transactions.sortedBy { AccountDateUtils.parseSaveDate(it) }
+        "Name A–Z" -> transactions.sortedBy { (it.customer_name ?: "").lowercase() }
+        "Name Z–A" -> transactions.sortedByDescending { (it.customer_name ?: "").lowercase() }
+        else -> transactions.sortedByDescending { AccountDateUtils.parseSaveDate(it) }
+    }
+}
+
+// ============================================================
+// AUTH LOADER (extracted)
+// ============================================================
+
+private class AccountAuthLoader(
+    private val repository: TransactionRepository,
+    private val activity: ComponentActivity
+) {
+    suspend fun awaitCurrentUser(maxAttempts: Int = 5): User? {
+        var user = repository.getCurrentUser()
+        var attempts = 0
+        while (user == null && attempts < maxAttempts) {
+            delay(300)
+            user = repository.getCurrentUser()
+            attempts++
+        }
+        return user
+    }
+
+    fun redirectToLogin() {
+        Toast.makeText(activity, "Session expired. Please login again.", Toast.LENGTH_LONG).show()
+        activity.startActivity(Intent(activity, LoginActivity::class.java))
+        activity.finish()
+    }
+}
+
+// ============================================================
 // ACTIVITY
 // ============================================================
 
 class AccountTransactionHistoryActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
+    private lateinit var authLoader: AccountAuthLoader
+
     private var transactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var filteredTransactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var isLoading by mutableStateOf(true)
@@ -94,6 +212,7 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
+        authLoader = AccountAuthLoader(repository, this)
 
         accountId = intent.getStringExtra("account_id") ?: ""
         accountNumber = intent.getStringExtra("account_number") ?: ""
@@ -102,59 +221,42 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
         loadInitialUser()
 
         setContent {
-            CIOTRACKTheme {
-                AccountTransactionRootContent()
-            }
+            CIOTRACKTheme { AccountTransactionRootContent() }
         }
     }
 
     private fun loadInitialUser() {
         lifecycleScope.launch {
-            val user = awaitCurrentUser()
+            val user = authLoader.awaitCurrentUser()
             if (user != null) {
                 isAuthenticated = true
                 loadTransactions()
             } else {
                 isAuthenticated = false
-                redirectToLogin()
+                authLoader.redirectToLogin()
             }
         }
-    }
-
-    private suspend fun awaitCurrentUser(): com.ciotrack.data.models.User? {
-        var user = repository.getCurrentUser()
-        var attempts = 0
-        while (user == null && attempts < 5) {
-            delay(300)
-            user = repository.getCurrentUser()
-            attempts++
-        }
-        return user
-    }
-
-    private fun redirectToLogin() {
-        Toast.makeText(this, "Session expired. Please login again.", Toast.LENGTH_LONG).show()
-        startActivity(Intent(this, LoginActivity::class.java))
-        finish()
     }
 
     @Composable
     private fun AccountTransactionRootContent() {
         AccountTransactionHistoryScreen(
-            state = AccountTransactionState(
-                transactions = filteredTransactions,
-                allTransactions = transactions,
-                isLoading = isLoading,
-                searchQuery = searchQuery,
-                selectedTypes = selectedTypes,
-                selectedSort = selectedSort,
-                accountNumber = accountNumber,
-                walletType = walletType
-            ),
+            state = buildState(),
             options = AccountTransactionOptions(transactionTypes, sortOptions),
             callbacks = buildCallbacks()
         )
     }
+
+    private fun buildState() = AccountTransactionState(
+        transactions = filteredTransactions,
+        allTransactions = transactions,
+        isLoading = isLoading,
+        searchQuery = searchQuery,
+        selectedTypes = selectedTypes,
+        selectedSort = selectedSort,
+        accountNumber = accountNumber,
+        walletType = walletType
+    )
 
     private fun buildCallbacks() = AccountTransactionCallbacks(
         onSearchChange = { searchQuery = it; applyFilters() },
@@ -196,62 +298,12 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
     }
 
     private fun applyFilters() {
-        val filtered = transactions.filter { transaction ->
-            val typeMatch = selectedTypes.isEmpty() || when {
-                selectedTypes.contains("Cash In") && transaction.transaction_type == "cash-in" -> true
-                selectedTypes.contains("Cash Out") && transaction.transaction_type == "cash-out" -> true
-                else -> false
-            }
-            val searchMatch = searchQuery.isEmpty() ||
-                    transaction.reference_number.lowercase().contains(searchQuery.lowercase()) ||
-                    (transaction.customer_name?.lowercase()?.contains(searchQuery.lowercase()) ?: false)
-            typeMatch && searchMatch
-        }
-
-        filteredTransactions = when (selectedSort) {
-            "Oldest" -> filtered.sortedBy { parseSaveDate(it) }
-            "Name A–Z" -> filtered.sortedBy { (it.customer_name ?: "").lowercase() }
-            "Name Z–A" -> filtered.sortedByDescending { (it.customer_name ?: "").lowercase() }
-            else -> filtered.sortedByDescending { parseSaveDate(it) }
-        }
-    }
-
-    private fun parseSaveDate(transaction: TransactionResponse): Long {
-        val savedRaw = transaction.created_at
-        if (!savedRaw.isNullOrBlank()) {
-            val parsed = parseDateSafe(savedRaw)
-            if (parsed > 0L) return parsed
-        }
-        return parseDateSafe(transaction.date_time)
-    }
-
-    private fun parseDateSafe(raw: String?): Long {
-        if (raw.isNullOrBlank() || raw == "No date available" || raw.startsWith("No date")) return 0L
-
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd",
-            "MMM dd, yyyy hh:mm a",
-            "MMM dd, yyyy"
+        filteredTransactions = AccountFilterEngine.applyFilters(
+            transactions = transactions,
+            selectedTypes = selectedTypes,
+            searchQuery = searchQuery,
+            selectedSort = selectedSort
         )
-        for (p in patterns) {
-            val result = tryParseDate(raw, p)
-            if (result != null) return result
-        }
-        return 0L
-    }
-
-    private fun tryParseDate(raw: String, pattern: String): Long? {
-        return try {
-            val fmt = SimpleDateFormat(pattern, Locale.US).apply {
-                if (pattern.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
-            }
-            fmt.parse(raw)?.time
-        } catch (_: java.text.ParseException) {
-            null
-        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -261,7 +313,7 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
             val user = repository.getCurrentUser()
             if (user == null) {
                 isAuthenticated = false
-                redirectToLogin()
+                authLoader.redirectToLogin()
                 return
             }
 
@@ -271,7 +323,11 @@ class AccountTransactionHistoryActivity : ComponentActivity() {
                 transactions = all.filter { it.account_id == accountId }
                 applyFilters()
             } else {
-                Toast.makeText(this, "Failed to load transactions: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "Failed to load transactions: ${result.exceptionOrNull()?.message}",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         } catch (e: RuntimeException) {
             Log.e("AccountTransactionHistory", "Exception loading transactions: ${e.message}", e)
@@ -383,7 +439,6 @@ private fun AccountFilterSection(
             AccountFilterButton(state.selectedTypes.size, onShowFilterDialog)
             AccountSelectedTypesChips(state.selectedTypes, callbacks.onTypesChanged)
             AccountSortSection(state.selectedSort, options.sortOptions, callbacks.onSortSelected)
-            // ✅ FIXED: now a ColumnScope extension so .align works
             AccountClearFiltersButton(state, callbacks)
         }
     }
@@ -466,7 +521,6 @@ private fun AccountSortSection(
     }
 }
 
-// ✅ FIXED: now ColumnScope extension
 @Composable
 private fun ColumnScope.AccountClearFiltersButton(
     state: AccountTransactionState,
@@ -641,6 +695,10 @@ private fun FilterDialogApplyButton(onDismiss: () -> Unit) {
         Text("Apply", fontWeight = FontWeight.Medium)
     }
 }
+
+// ============================================================
+// TRANSACTION CARD
+// ============================================================
 
 @Composable
 fun AccountTransactionCard(

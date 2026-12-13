@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -629,7 +630,6 @@ private object ReportPdfGenerator {
     private const val X_END = PAGE_WIDTH - 40f
     private const val CENTER_X = PAGE_WIDTH / 2
 
-    // ✅ FIXED: drawFirstPageHeader removed — call drawHeader directly with the bundled spec
     fun generate(
         context: android.content.Context,
         transactions: List<TransactionResponse>,
@@ -638,63 +638,7 @@ private object ReportPdfGenerator {
         endDate: Date?
     ): File? {
         return try {
-            val document = PdfDocument()
-            val logoBitmap = loadPdfLogo(context)
-            val paints = PdfPaints()
-            val totals = computePdfTotals(transactions)
-            val columns = defaultPdfColumns()
-
-            var pageIndex = 1
-            var pageInfo = createPageInfo(pageIndex)
-            var page = document.startPage(pageInfo)
-            var canvas = page.canvas
-
-            var y = drawHeader(
-                HeaderDrawSpec(
-                    canvas = canvas,
-                    logoBitmap = logoBitmap,
-                    storeName = storeName,
-                    startDate = startDate,
-                    endDate = endDate,
-                    paints = paints,
-                    totalTransactions = totals.totalTransactions
-                )
-            )
-            y = drawTableHeader(canvas, y, paints, columns)
-
-            var rowIndex = 0
-            for (transaction in transactions) {
-                if (y > PAGE_HEIGHT - 150) {
-                    document.finishPage(page)
-                    pageIndex++
-                    page = document.startPage(createPageInfo(pageIndex))
-                    canvas = page.canvas
-                    y = drawContinuedTableHeader(canvas, paints, columns)
-                    rowIndex = 0
-                }
-                drawRow(RowDrawSpec(canvas, columns, y, rowIndex, transaction, paints))
-                y += 22f
-                rowIndex++
-            }
-
-            y += 30f
-
-            if (y > PAGE_HEIGHT - 180) {
-                document.finishPage(page)
-                pageIndex++
-                page = document.startPage(createPageInfo(pageIndex))
-                canvas = page.canvas
-                y = 60f
-            }
-
-            y = drawTotals(canvas, y, totals, paints)
-            y = drawSignatureBlock(canvas, y, paints)
-            drawFooter(canvas, pageIndex, paints)
-
-            document.finishPage(page)
-            document.close()
-
-            savePdfToStorage(context, document)
+            buildPdf(context, transactions, storeName, startDate, endDate)
         } catch (e: IOException) {
             Log.e("ReportPdfGenerator", "PDF IO error: ${e.message}", e)
             null
@@ -705,6 +649,71 @@ private object ReportPdfGenerator {
             Log.e("ReportPdfGenerator", "PDF arg error: ${e.message}", e)
             null
         }
+    }
+
+    private fun buildPdf(
+        context: android.content.Context,
+        transactions: List<TransactionResponse>,
+        storeName: String,
+        startDate: Date?,
+        endDate: Date?
+    ): File? {
+        val document = PdfDocument()
+        val logoBitmap = loadPdfLogo(context)
+        val paints = PdfPaints()
+        val totals = computePdfTotals(transactions)
+        val columns = defaultPdfColumns()
+
+        var pageIndex = 1
+        var page = document.startPage(createPageInfo(pageIndex))
+        var canvas = page.canvas
+
+        var y = drawHeader(
+            HeaderDrawSpec(
+                canvas = canvas,
+                logoBitmap = logoBitmap,
+                storeName = storeName,
+                startDate = startDate,
+                endDate = endDate,
+                paints = paints,
+                totalTransactions = totals.totalTransactions
+            )
+        )
+        y = drawTableHeader(canvas, y, paints, columns)
+
+        var rowIndex = 0
+        for (transaction in transactions) {
+            if (y > PAGE_HEIGHT - 150) {
+                document.finishPage(page)
+                pageIndex++
+                page = document.startPage(createPageInfo(pageIndex))
+                canvas = page.canvas
+                y = drawContinuedTableHeader(canvas, paints, columns)
+                rowIndex = 0
+            }
+            drawRow(RowDrawSpec(canvas, columns, y, rowIndex, transaction, paints))
+            y += 22f
+            rowIndex++
+        }
+
+        y += 30f
+
+        if (y > PAGE_HEIGHT - 180) {
+            document.finishPage(page)
+            pageIndex++
+            page = document.startPage(createPageInfo(pageIndex))
+            canvas = page.canvas
+            y = 60f
+        }
+
+        y = drawTotals(canvas, y, totals, paints)
+        y = drawSignatureBlock(canvas, y, paints)
+        drawFooter(canvas, pageIndex, paints)
+
+        document.finishPage(page)
+        document.close()
+
+        return savePdfToStorage(context, document)
     }
 
     private fun createPageInfo(pageIndex: Int) =
@@ -1023,8 +1032,8 @@ private fun ReportSummaryHeader() {
     Text("Summary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 }
 
-@Composable
-private fun androidx.compose.foundation.lazy.LazyListScope.ReportTransactionList(state: ReportState) {
+// ✅ FIXED: removed @Composable — LazyListScope extensions are not composable contexts
+private fun LazyListScope.ReportTransactionList(state: ReportState) {
     if (!state.isLoading && state.transactions.isNotEmpty()) {
         item {
             Text(
