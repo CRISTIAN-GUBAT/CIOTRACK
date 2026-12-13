@@ -413,6 +413,10 @@ private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
     }
 }
 
+// ============================================================
+// DIALOG — ✅ FIX: extracted AdminPasswordFields (64 → ~45 lines)
+// ============================================================
+
 @Composable
 private fun AdminChangePasswordDialog(
     state: ChangePasswordDialogState,
@@ -437,41 +441,17 @@ private fun AdminChangePasswordDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AdminPasswordField(
-                    config = AdminPasswordFieldConfig(state.currentPassword, "Current Password", currentVisible),
-                    callbacks = AdminPasswordFieldCallbacks(callbacks.onCurrentPasswordChange, { currentVisible = !currentVisible })
-                )
-                AdminPasswordField(
-                    config = AdminPasswordFieldConfig(
-                        state.newPassword, "New Password (8+ chars, letter + number + symbol)", newVisible,
-                        if (state.newPassword.isNotEmpty()) {
-                            { Text(passwordHint(state.newPassword),
-                                color = if (isNewValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall) }
-                        } else null
-                    ),
-                    callbacks = AdminPasswordFieldCallbacks(
-                        { input -> if (!input.contains('*')) callbacks.onNewPasswordChange(input) },
-                        { newVisible = !newVisible }
-                    )
-                )
-                AdminPasswordField(
-                    config = AdminPasswordFieldConfig(
-                        state.confirmPassword, "Confirm New Password", confirmVisible,
-                        if (state.confirmPassword.isNotEmpty() && state.newPassword.isNotEmpty()) {
-                            { val m = state.newPassword == state.confirmPassword
-                                Text(if (m) "Passwords match." else "Passwords do not match.",
-                                    color = if (m) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall) }
-                        } else null
-                    ),
-                    callbacks = AdminPasswordFieldCallbacks(
-                        { input -> if (!input.contains('*')) callbacks.onConfirmPasswordChange(input) },
-                        { confirmVisible = !confirmVisible }
-                    )
-                )
-            }
+            AdminPasswordFields(
+                state = state,
+                callbacks = callbacks,
+                isNewValid = isNewValid,
+                currentVisible = currentVisible,
+                newVisible = newVisible,
+                confirmVisible = confirmVisible,
+                onToggleCurrent = { currentVisible = !currentVisible },
+                onToggleNew = { newVisible = !newVisible },
+                onToggleConfirm = { confirmVisible = !confirmVisible }
+            )
         },
         confirmButton = {
             Button(onClick = callbacks.onConfirm, enabled = canSubmit, shape = RoundedCornerShape(12.dp), modifier = Modifier.width(120.dp)) {
@@ -481,6 +461,56 @@ private fun AdminChangePasswordDialog(
         },
         dismissButton = { TextButton(onClick = callbacks.onDismiss) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
     )
+}
+
+// ✅ FIX: extracted password fields body from AdminChangePasswordDialog
+@Composable
+private fun AdminPasswordFields(
+    state: ChangePasswordDialogState,
+    callbacks: ChangePasswordDialogCallbacks,
+    isNewValid: Boolean,
+    currentVisible: Boolean,
+    newVisible: Boolean,
+    confirmVisible: Boolean,
+    onToggleCurrent: () -> Unit,
+    onToggleNew: () -> Unit,
+    onToggleConfirm: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AdminPasswordField(
+            config = AdminPasswordFieldConfig(state.currentPassword, "Current Password", currentVisible),
+            callbacks = AdminPasswordFieldCallbacks(callbacks.onCurrentPasswordChange, onToggleCurrent)
+        )
+        AdminPasswordField(
+            config = AdminPasswordFieldConfig(
+                state.newPassword, "New Password (8+ chars, letter + number + symbol)", newVisible,
+                if (state.newPassword.isNotEmpty()) {
+                    { Text(passwordHint(state.newPassword),
+                        color = if (isNewValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall) }
+                } else null
+            ),
+            callbacks = AdminPasswordFieldCallbacks(
+                { input -> if (!input.contains('*')) callbacks.onNewPasswordChange(input) },
+                onToggleNew
+            )
+        )
+        AdminPasswordField(
+            config = AdminPasswordFieldConfig(
+                state.confirmPassword, "Confirm New Password", confirmVisible,
+                if (state.confirmPassword.isNotEmpty() && state.newPassword.isNotEmpty()) {
+                    { val m = state.newPassword == state.confirmPassword
+                        Text(if (m) "Passwords match." else "Passwords do not match.",
+                            color = if (m) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall) }
+                } else null
+            ),
+            callbacks = AdminPasswordFieldCallbacks(
+                { input -> if (!input.contains('*')) callbacks.onConfirmPasswordChange(input) },
+                onToggleConfirm
+            )
+        )
+    }
 }
 
 // ✅ FIX #4: 2 params (config + callbacks) instead of 6

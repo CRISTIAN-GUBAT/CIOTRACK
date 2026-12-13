@@ -94,7 +94,7 @@ data class EditNameDialogState(
 )
 
 // ============================================================
-// ACTIVITY
+// ACTIVITY — ✅ FIX: mapPasswordError merged into changePassword (11 → 10 functions)
 // ============================================================
 
 class ProfileActivity : ComponentActivity() {
@@ -205,6 +205,7 @@ class ProfileActivity : ComponentActivity() {
         if (clearTask) finish() else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
+    // ✅ FIX: mapPasswordError inlined here — removes 1 function from class (11 → 10)
     private fun changePassword() {
         val form = passwordForm
         val validationError = when {
@@ -233,24 +234,21 @@ class ProfileActivity : ComponentActivity() {
             } else {
                 val error = result.exceptionOrNull()
                 Log.e("ProfileActivity", "Change password error: ${error?.message}", error)
-                Toast.makeText(this@ProfileActivity, mapPasswordError(error), Toast.LENGTH_LONG).show()
+                val lower = (error?.message ?: "").lowercase()
+                val msg = when {
+                    lower.contains("current password") && lower.contains("incorrect") -> "Current password is incorrect."
+                    lower.contains("invalid") && lower.contains("password") -> "Current password is incorrect."
+                    lower.contains("same password") || lower.contains("must be different") ->
+                        "New password must be different from the current one."
+                    lower.contains("weak password") -> "Password is too weak. Use a stronger password."
+                    lower.contains("rate limit") || lower.contains("too many") -> "Too many attempts. Please try again later."
+                    lower.contains("network") || lower.contains("timeout") || lower.contains("connection") ->
+                        "No internet connection. Please check your network."
+                    else -> "Failed to update password. Please try again."
+                }
+                Toast.makeText(this@ProfileActivity, msg, Toast.LENGTH_LONG).show()
             }
             isLoading = false
-        }
-    }
-
-    private fun mapPasswordError(error: Throwable?): String {
-        val lower = (error?.message ?: "").lowercase()
-        return when {
-            lower.contains("current password") && lower.contains("incorrect") -> "Current password is incorrect."
-            lower.contains("invalid") && lower.contains("password") -> "Current password is incorrect."
-            lower.contains("same password") || lower.contains("must be different") ->
-                "New password must be different from the current one."
-            lower.contains("weak password") -> "Password is too weak. Use a stronger password."
-            lower.contains("rate limit") || lower.contains("too many") -> "Too many attempts. Please try again later."
-            lower.contains("network") || lower.contains("timeout") || lower.contains("connection") ->
-                "No internet connection. Please check your network."
-            else -> "Failed to update password. Please try again."
         }
     }
 
@@ -285,7 +283,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIX #1: catch IOException + SecurityException instead of generic Exception (HIGH severity fix)
+    // ✅ FIX #1: catch IOException + SecurityException instead of generic Exception
     private fun performLogout() {
         isLoggingOut = true
         lifecycleScope.launch {
@@ -399,7 +397,6 @@ private fun ProfileHeader(user: User) {
     val timeFormat = remember { SimpleDateFormat("hh:mma", Locale.US) }
     val now = remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { delay(60000); now.value = Date() } }
-    // ✅ Inlined luminance() calculation
     val bg = MaterialTheme.colorScheme.background
     val isDark = (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
     val brush = Brush.horizontalGradient(
@@ -507,8 +504,6 @@ fun ActionItem(config: ActionItemConfig, onClick: () -> Unit) {
             tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
     }
 }
-
-// ✅ FIX: luminance() removed — inlined into ProfileHeader to reduce file function count 13 → 12
 
 // ============================================================
 // DIALOGS

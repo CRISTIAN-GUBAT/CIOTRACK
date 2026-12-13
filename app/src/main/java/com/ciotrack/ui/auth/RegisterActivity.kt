@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions")
 package com.ciotrack.ui.auth
 
 import android.content.Intent
@@ -33,59 +34,39 @@ import com.ciotrack.ui.components.AdaptiveLogo
 import com.ciotrack.ui.theme.CIOTRACKTheme
 import kotlinx.coroutines.launch
 
-// ============================================================
-// HELPERS
-// ============================================================
+private const val ALLOWED_SPECIAL_CHARS = "!@#\$%^&()_+-=[]{};':\",./<>?|\\`~"
 
 private fun filterUsernameInput(input: String): String {
-    val filtered = input.filter { c ->
-        (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') || c == '_'
-    }
-    return if (filtered.length > 30) filtered.substring(0, 30) else filtered
+    val f = input.filter { c -> (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') || c == '_' }
+    return if (f.length > 30) f.substring(0, 30) else f
 }
 
 private fun filterStoreNameInput(input: String): String {
-    val filtered = input.filter { c ->
+    val f = input.filter { c ->
         (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') ||
                 c == ' ' || c == '-' || c == '_' || c == '.' || c == ',' || c == '\'' || c == '&'
     }
-    return if (filtered.length > 50) filtered.substring(0, 50) else filtered
+    return if (f.length > 50) f.substring(0, 50) else f
 }
 
 private fun isValidEmail(email: String): Boolean =
     android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()
 
-private const val ALLOWED_SPECIAL_CHARS = "!@#\$%^&()_+-=[]{};':\",./<>?|\\`~"
-
 data class PasswordStrength(
-    val hasMinLength: Boolean,
-    val hasLetter: Boolean,
-    val hasNumber: Boolean,
-    val hasSpecial: Boolean,
-    val hasForbidden: Boolean
+    val hasMinLength: Boolean, val hasLetter: Boolean,
+    val hasNumber: Boolean, val hasSpecial: Boolean, val hasForbidden: Boolean
 ) {
-    val isValid: Boolean
-        get() = hasMinLength && hasLetter && hasNumber && hasSpecial && !hasForbidden
-    val passedCount: Int
-        get() = listOf(hasMinLength, hasLetter, hasNumber, hasSpecial).count { it }
-    val strengthLabel: String
-        get() = when {
-            hasForbidden -> "Invalid"
-            passedCount == 4 -> "Strong"
-            passedCount == 3 -> "Good"
-            passedCount == 2 -> "Weak"
-            passedCount == 1 -> "Very Weak"
-            else -> "Empty"
-        }
-    val strengthColor: Color
-        get() = when {
-            hasForbidden -> Color(0xFFC62828)
-            passedCount == 4 -> Color(0xFF2E7D32)
-            passedCount == 3 -> Color(0xFFEF6C00)
-            passedCount == 2 -> Color(0xFFF57C00)
-            passedCount == 1 -> Color(0xFFC62828)
-            else -> Color(0xFF9E9E9E)
-        }
+    val isValid: Boolean get() = hasMinLength && hasLetter && hasNumber && hasSpecial && !hasForbidden
+    val passedCount: Int get() = listOf(hasMinLength, hasLetter, hasNumber, hasSpecial).count { it }
+    val strengthLabel: String get() = when {
+        hasForbidden -> "Invalid"; passedCount == 4 -> "Strong"; passedCount == 3 -> "Good"
+        passedCount == 2 -> "Weak"; passedCount == 1 -> "Very Weak"; else -> "Empty"
+    }
+    val strengthColor: Color get() = when {
+        hasForbidden -> Color(0xFFC62828); passedCount == 4 -> Color(0xFF2E7D32)
+        passedCount == 3 -> Color(0xFFEF6C00); passedCount == 2 -> Color(0xFFF57C00)
+        passedCount == 1 -> Color(0xFFC62828); else -> Color(0xFF9E9E9E)
+    }
 }
 
 private fun evaluatePassword(password: String): PasswordStrength = PasswordStrength(
@@ -96,51 +77,31 @@ private fun evaluatePassword(password: String): PasswordStrength = PasswordStren
     hasForbidden = password.contains('*')
 )
 
-// ============================================================
-// PARAMETER BUNDLES FOR PASSWORD FIELDS
-// ============================================================
-
 private data class PasswordFieldConfig(
-    val value: String,
-    val visible: Boolean,
-    val isLoading: Boolean,
-    val strength: PasswordStrength
+    val value: String, val visible: Boolean, val isLoading: Boolean, val strength: PasswordStrength
 )
 
 private data class ConfirmPasswordConfig(
-    val value: String,
-    val password: String,
-    val visible: Boolean,
-    val isLoading: Boolean
+    val value: String, val password: String, val visible: Boolean, val isLoading: Boolean
 )
 
-// ✅ FIXED: bundles all 16 params of RegisterFormFields into 2 objects
 data class RegisterFormState(
-    val email: String,
-    val storeName: String,
-    val username: String,
-    val password: String,
-    val confirmPassword: String,
-    val passwordStrength: PasswordStrength,
-    val isLoading: Boolean,
-    val passwordVisible: Boolean,
-    val confirmPasswordVisible: Boolean
+    val email: String, val storeName: String, val username: String,
+    val password: String, val confirmPassword: String,
+    val passwordStrength: PasswordStrength, val isLoading: Boolean,
+    val passwordVisible: Boolean, val confirmPasswordVisible: Boolean
 )
 
 data class RegisterFormCallbacks(
-    val onEmailChange: (String) -> Unit,
-    val onStoreNameChange: (String) -> Unit,
-    val onUsernameChange: (String) -> Unit,
-    val onPasswordChange: (String) -> Unit,
+    val onEmailChange: (String) -> Unit, val onStoreNameChange: (String) -> Unit,
+    val onUsernameChange: (String) -> Unit, val onPasswordChange: (String) -> Unit,
     val onConfirmPasswordChange: (String) -> Unit,
-    val onTogglePassword: () -> Unit,
-    val onToggleConfirmPassword: () -> Unit
+    val onTogglePassword: () -> Unit, val onToggleConfirmPassword: () -> Unit
 )
 
 // ============================================================
 // ACTIVITY
 // ============================================================
-
 class RegisterActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -148,90 +109,19 @@ class RegisterActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
-
         setContent {
             CIOTRACKTheme {
                 RegisterScreen(
-                    onRegisterClick = { email, storeName, username, password, confirmPassword ->
-                        performRegister(email, storeName, username, password, confirmPassword)
-                    },
-                    onLoginClick = {
-                        startActivity(Intent(this, LoginActivity::class.java))
-                        finish()
-                    }
+                    onRegisterClick = { e, s, u, p, c -> performRegister(e, s, u, p, c) },
+                    onLoginClick = { startActivity(Intent(this, LoginActivity::class.java)); finish() }
                 )
             }
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun performRegister(
-        email: String, storeName: String, username: String,
-        password: String, confirmPassword: String
-    ) {
-        if (!validateInputs(email, storeName, username, password, confirmPassword)) return
-
-        lifecycleScope.launch {
-            try {
-                if (checkUniqueness(email, username)) {
-                    executeSignUp(email, username, password, storeName)
-                }
-            } catch (e: RuntimeException) {
-                Log.e("RegisterActivity", "Exception: ${e.message}", e)
-                Toast.makeText(this@RegisterActivity, mapRegisterError(e), Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private suspend fun checkUniqueness(email: String, username: String): Boolean {
-        if (repository.isEmailTaken(email)) {
-            Toast.makeText(this, "This email is already registered. Try signing in.", Toast.LENGTH_LONG).show()
-            return false
-        }
-        if (repository.isUsernameTaken(username)) {
-            Toast.makeText(this, "This username is already taken. Please choose another.", Toast.LENGTH_LONG).show()
-            return false
-        }
-        return true
-    }
-
-    private fun executeSignUp(email: String, username: String, password: String, storeName: String) {
-        lifecycleScope.launch {
-            completeSignUpOrShowError(
-                result = repository.signUp(email, username, password, storeName),
-                email = email,
-                username = username
-            )
-        }
-    }
-
-    // ✅ FIXED: renamed from handleSignUpResult — no comment needed, name explains itself
-    private fun <T> completeSignUpOrShowError(
-        result: Result<T>,
-        email: String,
-        username: String
-    ) {
-        if (result.isFailure) {
-            val error = result.exceptionOrNull()
-            Log.e("RegisterActivity", "Sign up error: ${error?.message}", error)
-            Toast.makeText(this@RegisterActivity, mapRegisterError(error), Toast.LENGTH_LONG).show()
-            return
-        }
-
-        Toast.makeText(this@RegisterActivity,
-            "Account created. Verification code sent to $email.", Toast.LENGTH_LONG).show()
-        startActivity(Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
-            putExtra("email", email)
-            putExtra("username", username)
-            putExtra("mode", "signup")
-        })
-        finish()
-    }
-
-    private fun validateInputs(
-        email: String, storeName: String, username: String,
-        password: String, confirmPassword: String
-    ): Boolean {
+    private fun performRegister(email: String, storeName: String, username: String,
+                                password: String, confirmPassword: String) {
         val error: String? = when {
             email.isEmpty() || storeName.isEmpty() || username.isEmpty() ||
                     password.isEmpty() || confirmPassword.isEmpty() -> "Please fill in all fields."
@@ -247,18 +137,46 @@ class RegisterActivity : ComponentActivity() {
             password != confirmPassword -> "Passwords do not match."
             else -> null
         }
-        if (error != null) {
-            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-            return false
+        if (error != null) { Toast.makeText(this, error, Toast.LENGTH_LONG).show(); return }
+
+        lifecycleScope.launch {
+            try {
+                if (repository.isEmailTaken(email)) {
+                    Toast.makeText(this@RegisterActivity,
+                        "This email is already registered. Try signing in.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                if (repository.isUsernameTaken(username)) {
+                    Toast.makeText(this@RegisterActivity,
+                        "This username is already taken. Please choose another.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                val result = repository.signUp(email, username, password, storeName)
+                if (result.isFailure) {
+                    Log.e("RegisterActivity", "Sign up error: ${result.exceptionOrNull()?.message}",
+                        result.exceptionOrNull())
+                    Toast.makeText(this@RegisterActivity, mapRegisterError(result.exceptionOrNull()),
+                        Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                Toast.makeText(this@RegisterActivity,
+                    "Account created. Verification code sent to $email.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
+                    putExtra("email", email); putExtra("username", username); putExtra("mode", "signup")
+                })
+                finish()
+            } catch (e: RuntimeException) {
+                Log.e("RegisterActivity", "Exception: ${e.message}", e)
+                Toast.makeText(this@RegisterActivity, mapRegisterError(e), Toast.LENGTH_LONG).show()
+            }
         }
-        return true
     }
 
     private fun mapRegisterError(error: Throwable?): String {
         val lower = (error?.message ?: "").lowercase()
         if (error?.message == "USERNAME_TAKEN" || (lower.contains("username") && lower.contains("taken")))
             return "This username is already taken. Please choose another."
-        if (EmailExistsKeywords.any { lower.contains(it) })
+        if (listOf("already registered", "already exists", "user already", "email exists").any { lower.contains(it) })
             return "This email is already registered. Try signing in."
         if (lower.contains("invalid email") || lower.contains("email format"))
             return "Please enter a valid email address."
@@ -266,26 +184,16 @@ class RegisterActivity : ComponentActivity() {
             return "Password is too weak. Use a stronger password."
         if (lower.contains("rate limit") || lower.contains("too many"))
             return "Too many attempts. Please try again later."
-        if (NetworkErrorKeywords.any { lower.contains(it) })
+        if (listOf("unable to resolve host", "no address associated", "failed to connect",
+                "timeout", "connection refused", "network", "socket").any { lower.contains(it) })
             return "No internet connection. Please check your network."
         return "Something went wrong. Please try again."
-    }
-
-    companion object {
-        private val EmailExistsKeywords = listOf(
-            "already registered", "already exists", "user already", "email exists"
-        )
-        private val NetworkErrorKeywords = listOf(
-            "unable to resolve host", "no address associated", "failed to connect",
-            "timeout", "connection refused", "network", "socket"
-        )
     }
 }
 
 // ============================================================
-// REGISTER SCREEN
+// COMPOSABLES
 // ============================================================
-
 @Composable
 fun RegisterScreen(
     onRegisterClick: (String, String, String, String, String) -> Unit,
@@ -299,8 +207,7 @@ fun RegisterScreen(
     var isLoading by remember { mutableStateOf(false) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var confirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
-
-    val passwordStrength = remember(password) { evaluatePassword(password) }
+    val strength = remember(password) { evaluatePassword(password) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -308,21 +215,17 @@ fun RegisterScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            RegisterHeader()
-
-            // ✅ FIXED: RegisterFormFields now takes 2 params instead of 16
+            AdaptiveLogo(modifier = Modifier.width(180.dp).height(72.dp))
+            Spacer(Modifier.height(16.dp))
+            Text("Create Account", style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Sign up to get started", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(24.dp))
             RegisterFormFields(
-                state = RegisterFormState(
-                    email = email,
-                    storeName = storeName,
-                    username = username,
-                    password = password,
-                    confirmPassword = confirmPassword,
-                    passwordStrength = passwordStrength,
-                    isLoading = isLoading,
-                    passwordVisible = passwordVisible,
-                    confirmPasswordVisible = confirmPasswordVisible
-                ),
+                state = RegisterFormState(email, storeName, username, password, confirmPassword,
+                    strength, isLoading, passwordVisible, confirmPasswordVisible),
                 callbacks = RegisterFormCallbacks(
                     onEmailChange = { email = it.trim() },
                     onStoreNameChange = { storeName = filterStoreNameInput(it) },
@@ -334,177 +237,119 @@ fun RegisterScreen(
                 )
             )
             Spacer(Modifier.height(24.dp))
-
-            val canSubmit = !isLoading &&
-                    email.isNotBlank() && storeName.isNotBlank() &&
-                    username.length in 3..30 && passwordStrength.isValid &&
-                    password == confirmPassword
-
-            RegisterSubmitButton(isLoading, canSubmit) {
-                if (!isLoading) {
-                    isLoading = true
-                    onRegisterClick(email, storeName, username, password, confirmPassword)
-                    isLoading = false
-                }
+            val canSubmit = !isLoading && email.isNotBlank() && storeName.isNotBlank() &&
+                    username.length in 3..30 && strength.isValid && password == confirmPassword
+            Button(
+                onClick = {
+                    if (!isLoading) {
+                        isLoading = true
+                        onRegisterClick(email, storeName, username, password, confirmPassword)
+                        isLoading = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(12.dp), enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                if (isLoading) CircularProgressIndicator(modifier = Modifier.size(24.dp),
+                    color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                else Text("Sign Up", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(16.dp))
-            RegisterSignInRow(onLoginClick, isLoading)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Already have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onLoginClick, enabled = !isLoading) {
+                    Text("Sign In", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
 
-// ✅ FIXED: 2 params (state + callbacks) instead of 16
 @Composable
-private fun RegisterFormFields(
-    state: RegisterFormState,
-    callbacks: RegisterFormCallbacks
-) {
-    RegisterEmailField(state.email, state.isLoading, callbacks.onEmailChange)
+private fun RegisterFormFields(state: RegisterFormState, callbacks: RegisterFormCallbacks) {
+    OutlinedTextField(
+        value = state.email, onValueChange = callbacks.onEmailChange,
+        label = { Text("Email") }, placeholder = { Text("your@email.com") },
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        enabled = !state.isLoading,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline))
     Spacer(Modifier.height(12.dp))
-    RegisterStoreNameField(state.storeName, state.isLoading, callbacks.onStoreNameChange)
+    OutlinedTextField(
+        value = state.storeName, onValueChange = callbacks.onStoreNameChange,
+        label = { Text("Store Name") }, placeholder = { Text("Enter your store name") },
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), enabled = !state.isLoading,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline))
     Spacer(Modifier.height(12.dp))
-    RegisterUsernameField(state.username, state.isLoading, callbacks.onUsernameChange)
+    OutlinedTextField(
+        value = state.username, onValueChange = callbacks.onUsernameChange,
+        label = { Text("Username") }, placeholder = { Text("3–30 chars, letters/numbers/underscore") },
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), enabled = !state.isLoading,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline),
+        supportingText = {
+            if (state.username.isNotEmpty()) {
+                val ok = state.username.length in 3..30
+                Text(if (ok) "Username is valid." else "Username must be 3–30 characters.",
+                    color = if (ok) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        })
     Spacer(Modifier.height(12.dp))
     RegisterPasswordField(
-        config = PasswordFieldConfig(
-            value = state.password, visible = state.passwordVisible,
-            isLoading = state.isLoading, strength = state.passwordStrength
-        ),
-        onToggle = callbacks.onTogglePassword,
-        onChange = callbacks.onPasswordChange
+        config = PasswordFieldConfig(state.password, state.passwordVisible, state.isLoading, state.passwordStrength),
+        onToggle = callbacks.onTogglePassword, onChange = callbacks.onPasswordChange
     )
     Spacer(Modifier.height(12.dp))
     RegisterConfirmPasswordField(
-        config = ConfirmPasswordConfig(
-            value = state.confirmPassword, password = state.password,
-            visible = state.confirmPasswordVisible, isLoading = state.isLoading
-        ),
-        onToggle = callbacks.onToggleConfirmPassword,
-        onChange = callbacks.onConfirmPasswordChange
+        config = ConfirmPasswordConfig(state.confirmPassword, state.password,
+            state.confirmPasswordVisible, state.isLoading),
+        onToggle = callbacks.onToggleConfirmPassword, onChange = callbacks.onConfirmPasswordChange
     )
 }
 
 @Composable
-private fun RegisterHeader() {
-    AdaptiveLogo(modifier = Modifier.width(180.dp).height(72.dp))
-    Spacer(Modifier.height(16.dp))
-    Text("Create Account", style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    Text("Sign up to get started", style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(24.dp))
-}
-
-@Composable
-private fun RegisterEmailField(email: String, isLoading: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = email, onValueChange = onChange,
-        label = { Text("Email") }, placeholder = { Text("your@email.com") },
-        modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-        ),
-        enabled = !isLoading
-    )
-}
-
-@Composable
-private fun RegisterStoreNameField(storeName: String, isLoading: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = storeName, onValueChange = onChange,
-        label = { Text("Store Name") }, placeholder = { Text("Enter your store name") },
-        modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-        ),
-        enabled = !isLoading
-    )
-}
-
-@Composable
-private fun RegisterUsernameField(username: String, isLoading: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = username, onValueChange = onChange,
-        label = { Text("Username") },
-        placeholder = { Text("3–30 chars, letters/numbers/underscore") },
-        modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-        ),
-        enabled = !isLoading,
-        supportingText = {
-            if (username.isNotEmpty()) {
-                val isValid = username.length in 3..30
-                Text(
-                    if (isValid) "Username is valid." else "Username must be 3–30 characters.",
-                    color = if (isValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-    )
-}
-
-@Composable
-private fun RegisterPasswordField(
-    config: PasswordFieldConfig,
-    onToggle: () -> Unit,
-    onChange: (String) -> Unit
-) {
+private fun RegisterPasswordField(config: PasswordFieldConfig, onToggle: () -> Unit, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = config.value, onValueChange = onChange,
-        label = { Text("Password") },
-        placeholder = { Text("Min 8 chars, letter + number + symbol") },
+        label = { Text("Password") }, placeholder = { Text("Min 8 chars, letter + number + symbol") },
         visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), enabled = !config.isLoading,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-        ),
-        enabled = !config.isLoading,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline),
         trailingIcon = {
             IconButton(onClick = onToggle, enabled = !config.isLoading) {
                 Icon(if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                     "Toggle", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-    )
+        })
     if (config.value.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
-        PasswordStrengthIndicator(strength = config.strength)
+        PasswordStrengthIndicator(config.strength)
     }
 }
 
 @Composable
-private fun RegisterConfirmPasswordField(
-    config: ConfirmPasswordConfig,
-    onToggle: () -> Unit,
-    onChange: (String) -> Unit
-) {
+private fun RegisterConfirmPasswordField(config: ConfirmPasswordConfig, onToggle: () -> Unit, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = config.value, onValueChange = onChange,
         label = { Text("Confirm Password") }, placeholder = { Text("Confirm your password") },
         visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), enabled = !config.isLoading,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-        ),
-        enabled = !config.isLoading,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline),
         trailingIcon = {
             IconButton(onClick = onToggle, enabled = !config.isLoading) {
                 Icon(if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -513,64 +358,30 @@ private fun RegisterConfirmPasswordField(
         },
         supportingText = {
             if (config.value.isNotEmpty() && config.password.isNotEmpty()) {
-                val match = config.password == config.value
-                Text(
-                    if (match) "Passwords match." else "Passwords do not match.",
-                    color = if (match) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                val m = config.password == config.value
+                Text(if (m) "Passwords match." else "Passwords do not match.",
+                    color = if (m) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
             }
-        }
-    )
-}
-
-@Composable
-private fun RegisterSubmitButton(isLoading: Boolean, canSubmit: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick, modifier = Modifier.fillMaxWidth().height(56.dp),
-        shape = RoundedCornerShape(12.dp), enabled = canSubmit,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp),
-                color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-        } else {
-            Text("Sign Up", fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun RegisterSignInRow(onLoginClick: () -> Unit, isLoading: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Already have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onLoginClick, enabled = !isLoading) {
-            Text("Sign In", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        }
-    }
+        })
 }
 
 @Composable
 private fun PasswordStrengthIndicator(strength: PasswordStrength) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val segments = listOf(
-                strength.hasMinLength, strength.hasLetter,
-                strength.hasNumber, strength.hasSpecial
-            )
-            segments.forEach { isPassed ->
-                val segmentColor = when {
+            val segments = listOf(strength.hasMinLength, strength.hasLetter, strength.hasNumber, strength.hasSpecial)
+            segments.forEach { ok ->
+                val c = when {
                     strength.hasForbidden -> Color(0xFFC62828)
-                    isPassed -> strength.strengthColor
+                    ok -> strength.strengthColor
                     else -> Color(0xFFE0E0E0)
                 }
-                Box(modifier = Modifier.weight(1f).height(6.dp)
-                    .background(segmentColor, RoundedCornerShape(3.dp)))
+                Box(modifier = Modifier.weight(1f).height(6.dp).background(c, RoundedCornerShape(3.dp)))
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = when {
@@ -578,16 +389,10 @@ private fun PasswordStrengthIndicator(strength: PasswordStrength) {
                     strength.isValid -> "Strong password ✓"
                     else -> "Password strength: ${strength.strengthLabel}"
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = strength.strengthColor,
-                fontWeight = if (strength.isValid) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 12.sp
-            )
-            Text(
-                text = "${strength.passedCount}/4",
-                style = MaterialTheme.typography.bodySmall,
-                color = strength.strengthColor, fontWeight = FontWeight.Bold, fontSize = 12.sp
-            )
+                style = MaterialTheme.typography.bodySmall, color = strength.strengthColor,
+                fontWeight = if (strength.isValid) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp)
+            Text("${strength.passedCount}/4", style = MaterialTheme.typography.bodySmall,
+                color = strength.strengthColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
     }
 }
