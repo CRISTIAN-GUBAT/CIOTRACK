@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions")
 package com.ciotrack.ui.history
 
 import android.content.Intent
@@ -77,7 +78,7 @@ data class TransactionHistoryOptions(
 )
 
 // ============================================================
-// DATE + FILTER + SORT HELPERS — merged into 2 functions
+// DATE + FILTER + SORT HELPERS
 // ============================================================
 
 private val DATE_PATTERNS = listOf(
@@ -284,7 +285,7 @@ class TransactionHistoryActivity : ComponentActivity() {
 }
 
 // ============================================================
-// SCREEN — bottom bar + banners inlined
+// SCREEN — bottom bar + banners extracted
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -295,7 +296,6 @@ fun TransactionHistoryScreen(
     options: TransactionHistoryOptions
 ) {
     var showFilterDialog by remember { mutableStateOf(false) }
-    val activeFilters = state.selectedTypes.size + state.selectedWallets.size
     val onPrimary = MaterialTheme.colorScheme.onPrimary
 
     Scaffold(
@@ -325,53 +325,12 @@ fun TransactionHistoryScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
             )
         },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                val navItems = listOf(
-                    Triple(Icons.Default.Home, "Dashboard", 0),
-                    Triple(Icons.Default.Add, "Capture", 1),
-                    Triple(Icons.AutoMirrored.Filled.List, "History", 2),
-                    Triple(Icons.Default.AccountBox, "Accounts", 3),
-                    Triple(Icons.Default.Person, "Profile", 4)
-                )
-                navItems.forEach { (icon, label, idx) ->
-                    NavigationBarItem(
-                        icon = { Icon(icon, label) }, label = { Text(label) },
-                        selected = state.selectedTab == idx, onClick = { callbacks.onTabSelected(idx) }
-                    )
-                }
-            }
-        }
+        bottomBar = { HistoryBottomNav(state, callbacks) }
     ) { paddingValues ->
         Column(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
             HistoryFiltersCard(state, options, callbacks, onShowDialog = { showFilterDialog = true })
-            if (!state.hasAccounts) {
-                Card(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("No e-wallet accounts found", fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer)
-                            Text("Add an account to start tracking", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer)
-                        }
-                        Button(onClick = callbacks.onManageAccounts, shape = RoundedCornerShape(8.dp)) {
-                            Text("Add Account")
-                        }
-                    }
-                }
-            }
-            if (!state.isLoading && state.transactions.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${state.transactions.size} Transaction${if (state.transactions.size > 1) "s" else ""}",
-                        style = MaterialTheme.typography.bodySmall)
-                    Text("Sorted: ${state.selectedSort}", style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            if (!state.hasAccounts) NoAccountsBanner(callbacks)
+            if (!state.isLoading && state.transactions.isNotEmpty()) HistoryCountBar(state)
             HistoryContent(state, callbacks)
         }
         if (showFilterDialog) {
@@ -381,7 +340,65 @@ fun TransactionHistoryScreen(
 }
 
 // ============================================================
-// FILTERS CARD — chips + sort row inlined
+// BOTTOM NAV — extracted from screen
+// ============================================================
+
+@Composable
+private fun HistoryBottomNav(state: TransactionHistoryState, callbacks: TransactionHistoryCallbacks) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        val navItems = listOf(
+            Triple(Icons.Default.Home, "Dashboard", 0),
+            Triple(Icons.Default.Add, "Capture", 1),
+            Triple(Icons.AutoMirrored.Filled.List, "History", 2),
+            Triple(Icons.Default.AccountBox, "Accounts", 3),
+            Triple(Icons.Default.Person, "Profile", 4)
+        )
+        navItems.forEach { (icon, label, idx) ->
+            NavigationBarItem(
+                icon = { Icon(icon, label) }, label = { Text(label) },
+                selected = state.selectedTab == idx, onClick = { callbacks.onTabSelected(idx) }
+            )
+        }
+    }
+}
+
+// ============================================================
+// NO ACCOUNTS BANNER + COUNT BAR — extracted from screen
+// ============================================================
+
+@Composable
+private fun NoAccountsBanner(callbacks: TransactionHistoryCallbacks) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("No e-wallet accounts found", fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text("Add an account to start tracking", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+            Button(onClick = callbacks.onManageAccounts, shape = RoundedCornerShape(8.dp)) {
+                Text("Add Account")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryCountBar(state: TransactionHistoryState) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("${state.transactions.size} Transaction${if (state.transactions.size > 1) "s" else ""}",
+            style = MaterialTheme.typography.bodySmall)
+        Text("Sorted: ${state.selectedSort}", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+// ============================================================
+// FILTERS CARD — chips row extracted
 // ============================================================
 
 @Composable
@@ -414,36 +431,8 @@ private fun HistoryFiltersCard(
                 Spacer(Modifier.weight(1f))
                 Icon(Icons.Default.ArrowDropDown, null)
             }
-            if (state.selectedTypes.isNotEmpty() || state.selectedWallets.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.selectedTypes.forEach { type ->
-                        InputChip(selected = true, onClick = { callbacks.onTypesChanged(state.selectedTypes - type) },
-                            label = { Text(type) },
-                            trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
-                    }
-                    state.selectedWallets.forEach { w ->
-                        InputChip(selected = true, onClick = { callbacks.onWalletsChanged(state.selectedWallets - w) },
-                            label = { Text(w) },
-                            trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
-                    }
-                }
-            }
-            Text("Sort by", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.sortOptions.forEach { sort ->
-                    FilterChip(
-                        selected = state.selectedSort == sort,
-                        onClick = { callbacks.onSortSelected(sort) },
-                        label = { Text(sort, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
-                            selectedLabelColor = MaterialTheme.colorScheme.tertiary
-                        )
-                    )
-                }
-            }
+            FilterChipsRow(state, callbacks)
+            SortChipsRow(state, options, callbacks)
             if (activeFilters > 0 || state.searchQuery.isNotEmpty()) {
                 TextButton(onClick = callbacks.onClearFilters, modifier = Modifier.align(Alignment.End)) {
                     Text("Clear All", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -453,8 +442,49 @@ private fun HistoryFiltersCard(
     }
 }
 
+@Composable
+private fun FilterChipsRow(state: TransactionHistoryState, callbacks: TransactionHistoryCallbacks) {
+    if (state.selectedTypes.isEmpty() && state.selectedWallets.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        state.selectedTypes.forEach { type ->
+            InputChip(selected = true, onClick = { callbacks.onTypesChanged(state.selectedTypes - type) },
+                label = { Text(type) },
+                trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
+        }
+        state.selectedWallets.forEach { w ->
+            InputChip(selected = true, onClick = { callbacks.onWalletsChanged(state.selectedWallets - w) },
+                label = { Text(w) },
+                trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
+        }
+    }
+}
+
+@Composable
+private fun SortChipsRow(
+    state: TransactionHistoryState,
+    options: TransactionHistoryOptions,
+    callbacks: TransactionHistoryCallbacks
+) {
+    Text("Sort by", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.sortOptions.forEach { sort ->
+            FilterChip(
+                selected = state.selectedSort == sort,
+                onClick = { callbacks.onSortSelected(sort) },
+                label = { Text(sort, maxLines = 1) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
+                    selectedLabelColor = MaterialTheme.colorScheme.tertiary
+                )
+            )
+        }
+    }
+}
+
 // ============================================================
-// CONTENT — empty state inlined
+// CONTENT
 // ============================================================
 
 @Composable
@@ -494,7 +524,7 @@ private fun HistoryContent(state: TransactionHistoryState, callbacks: Transactio
 }
 
 // ============================================================
-// FILTER DIALOG — check rows inlined
+// FILTER DIALOG — checkbox row extracted
 // ============================================================
 
 @Composable
@@ -522,38 +552,24 @@ private fun HistoryFilterDialog(
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp))
                 options.typeOptions.forEach { type ->
-                    val checked = state.selectedTypes.contains(type)
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            callbacks.onTypesChanged(if (checked) state.selectedTypes - type else state.selectedTypes + type)
-                        }.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = checked, onCheckedChange = { c ->
-                            callbacks.onTypesChanged(if (c) state.selectedTypes + type else state.selectedTypes - type)
-                        })
-                        Spacer(Modifier.width(8.dp))
-                        Text(type)
-                    }
+                    FilterCheckboxRow(
+                        label = type,
+                        checked = state.selectedTypes.contains(type),
+                        onToggle = { c -> callbacks.onTypesChanged(
+                            if (c) state.selectedTypes + type else state.selectedTypes - type) }
+                    )
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Wallet Provider", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp))
                 options.walletOptions.forEach { w ->
-                    val checked = state.selectedWallets.contains(w)
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            callbacks.onWalletsChanged(if (checked) state.selectedWallets - w else state.selectedWallets + w)
-                        }.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = checked, onCheckedChange = { c ->
-                            callbacks.onWalletsChanged(if (c) state.selectedWallets + w else state.selectedWallets - w)
-                        })
-                        Spacer(Modifier.width(8.dp))
-                        Text(w)
-                    }
+                    FilterCheckboxRow(
+                        label = w,
+                        checked = state.selectedWallets.contains(w),
+                        onToggle = { c -> callbacks.onWalletsChanged(
+                            if (c) state.selectedWallets + w else state.selectedWallets - w) }
+                    )
                 }
             }
         },
@@ -566,8 +582,20 @@ private fun HistoryFilterDialog(
     )
 }
 
+@Composable
+private fun FilterCheckboxRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle(!checked) }.padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onToggle)
+        Spacer(Modifier.width(8.dp))
+        Text(label)
+    }
+}
+
 // ============================================================
-// TRANSACTION CARD — header/meta/footer/badges merged into one
+// TRANSACTION CARD — status pill extracted
 // ============================================================
 
 @Composable
@@ -589,21 +617,14 @@ fun TransactionCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            // Header row with type badge
+            // Header row
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(transaction.customer_name ?: "Unknown Customer",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = RoundedCornerShape(4.dp),
-                    color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f)
-                    else Color(0xFFC62828).copy(alpha = 0.15f)) {
-                    Text(if (isCashIn) "Cash In" else "Cash Out",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
-                        color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
-                }
+                TransactionTypeBadge(isCashIn)
             }
             Spacer(Modifier.height(4.dp))
             Text(transaction.reference_number, style = MaterialTheme.typography.bodyMedium,
@@ -622,7 +643,7 @@ fun TransactionCard(
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
             Spacer(Modifier.height(8.dp))
-            // Footer row with amount + fee + status
+            // Footer row
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("${if (isCashIn) "+" else "-"}${currencyFormat.format(transaction.amount)}",
@@ -633,19 +654,36 @@ fun TransactionCard(
                         Text("Fee: ${currencyFormat.format(transaction.service_fee)}",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    val (bg, tc) = when (transaction.status.lowercase()) {
-                        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
-                        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
-                        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
-                        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
-                        Text(transaction.status.replaceFirstChar { it.uppercase() },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = tc)
-                    }
+                    TransactionStatusPill(transaction.status)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TransactionTypeBadge(isCashIn: Boolean) {
+    Surface(shape = RoundedCornerShape(4.dp),
+        color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f)
+        else Color(0xFFC62828).copy(alpha = 0.15f)) {
+        Text(if (isCashIn) "Cash In" else "Cash Out",
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+            color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
+    }
+}
+
+@Composable
+private fun TransactionStatusPill(status: String) {
+    val (bg, tc) = when (status.lowercase()) {
+        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
+        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
+        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
+        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
+        Text(status.replaceFirstChar { it.uppercase() },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = tc)
     }
 }

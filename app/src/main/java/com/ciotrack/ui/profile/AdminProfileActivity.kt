@@ -345,10 +345,18 @@ private fun AdminProfileHeader(user: User) {
 }
 
 // ============================================================
-// BODY
+// BODY CARDS — split into TWO composables to stay under 60 LOC each
 // ============================================================
+
 @Composable
 private fun AdminBodyCards(user: User, callbacks: AdminProfileCallbacks) {
+    AdminInfoCard(user)
+    Spacer(Modifier.height(12.dp))
+    AdminSecurityCard(callbacks)
+}
+
+@Composable
+private fun AdminInfoCard(user: User) {
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val adminSince = remember(user.createdAt) {
         try { dateFormat.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(user.createdAt) ?: Date()) }
@@ -381,20 +389,24 @@ private fun AdminBodyCards(user: User, callbacks: AdminProfileCallbacks) {
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
+    val errColor = MaterialTheme.colorScheme.error
+    val actions = listOf(
+        AdminActionConfig(Icons.Default.Lock, Color(0xFFF57C00),
+            "Change Password", "Update your admin password", false, callbacks.onChangePassword),
+        AdminActionConfig(Icons.AutoMirrored.Filled.Logout, errColor,
+            "Logout", "Sign out of your account", true, callbacks.onLogout)
+    )
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("Account Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            val errColor = MaterialTheme.colorScheme.error
-            listOf(
-                AdminActionConfig(Icons.Default.Lock, Color(0xFFF57C00),
-                    "Change Password", "Update your admin password", false, callbacks.onChangePassword),
-                AdminActionConfig(Icons.AutoMirrored.Filled.Logout, errColor,
-                    "Logout", "Sign out of your account", true, callbacks.onLogout)
-            ).forEachIndexed { idx, cfg ->
+            actions.forEachIndexed { idx, cfg ->
                 if (idx > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth().clickable { cfg.onClick() }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -473,7 +485,6 @@ private fun AdminChangePasswordDialog(
     )
 }
 
-// ✅ FIX: top-level @Composable field — no more local @Composable issue
 @Composable
 private fun AdminPasswordField(config: AdminPasswordFieldConfig, callbacks: AdminPasswordFieldCallbacks) {
     OutlinedTextField(
@@ -491,7 +502,6 @@ private fun AdminPasswordField(config: AdminPasswordFieldConfig, callbacks: Admi
     )
 }
 
-// ✅ FIX: AdminPasswordColumn now just calls the top-level @Composable three times
 @Composable
 private fun AdminPasswordColumn(
     input: AdminPasswordFieldsInput,
