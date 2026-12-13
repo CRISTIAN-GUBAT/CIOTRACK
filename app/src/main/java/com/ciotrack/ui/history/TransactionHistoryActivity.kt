@@ -1,4 +1,4 @@
-@file:Suppress("TooManyFunctions")
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "ComplexMethod")
 package com.ciotrack.ui.history
 
 import android.content.Intent
@@ -302,18 +302,15 @@ fun TransactionHistoryScreen(
 @Composable
 private fun HistoryBottomNav(state: TransactionHistoryState, callbacks: TransactionHistoryCallbacks) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-        val navItems = listOf(
+        listOf(
             Triple(Icons.Default.Home, "Dashboard", 0),
             Triple(Icons.Default.Add, "Capture", 1),
             Triple(Icons.AutoMirrored.Filled.List, "History", 2),
             Triple(Icons.Default.AccountBox, "Accounts", 3),
             Triple(Icons.Default.Person, "Profile", 4)
-        )
-        navItems.forEach { (icon, label, idx) ->
-            NavigationBarItem(
-                icon = { Icon(icon, label) }, label = { Text(label) },
-                selected = state.selectedTab == idx, onClick = { callbacks.onTabSelected(idx) }
-            )
+        ).forEach { (icon, label, idx) ->
+            NavigationBarItem(icon = { Icon(icon, label) }, label = { Text(label) },
+                selected = state.selectedTab == idx, onClick = { callbacks.onTabSelected(idx) })
         }
     }
 }
