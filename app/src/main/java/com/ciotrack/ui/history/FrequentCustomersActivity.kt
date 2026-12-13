@@ -255,6 +255,7 @@ private fun FrequentCustomersTopBar(
     )
 }
 
+// ✅ FIXED: split into SearchTextField + MinTransactionsDropdown (was 76 lines → now ~50)
 @Composable
 private fun FrequentCustomersSearchCard(
     searchQuery: String,
@@ -262,12 +263,6 @@ private fun FrequentCustomersSearchCard(
     onSearchChange: (String) -> Unit,
     onMinTransactionsChange: (Int) -> Unit
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val outlineColor = MaterialTheme.colorScheme.outline
-    var expandedMin by remember { mutableStateOf(false) }
-    val minOptions = listOf(2, 3, 5, 10)
-
     Card(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         shape = RoundedCornerShape(12.dp),
@@ -275,68 +270,90 @@ private fun FrequentCustomersSearchCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Search name, phone, or wallet", color = onSurfaceVariant) },
-                leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = primaryColor)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = primaryColor,
-                    unfocusedBorderColor = outlineColor
-                )
-            )
-
+            FrequentCustomersSearchField(searchQuery, onSearchChange)
             Spacer(modifier = Modifier.height(12.dp))
+            FrequentCustomersMinTransactionsDropdown(minTransactions, onMinTransactionsChange)
+        }
+    }
+}
 
-            ExposedDropdownMenuBox(
-                expanded = expandedMin,
-                onExpandedChange = { expandedMin = !expandedMin }
-            ) {
-                OutlinedTextField(
-                    value = "$minTransactions+ transactions",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Minimum Transactions") },
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedMin)
+@Composable
+private fun FrequentCustomersSearchField(
+    searchQuery: String,
+    onSearchChange: (String) -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val outlineColor = MaterialTheme.colorScheme.outline
+
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = onSearchChange,
+        placeholder = { Text("Search name, phone, or wallet", color = onSurfaceVariant) },
+        leadingIcon = {
+            Icon(Icons.Default.Search, contentDescription = null, tint = primaryColor)
+        },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        singleLine = true,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = primaryColor,
+            unfocusedBorderColor = outlineColor
+        )
+    )
+}
+
+@Composable
+private fun FrequentCustomersMinTransactionsDropdown(
+    minTransactions: Int,
+    onMinTransactionsChange: (Int) -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    var expandedMin by remember { mutableStateOf(false) }
+    val minOptions = listOf(2, 3, 5, 10)
+
+    ExposedDropdownMenuBox(
+        expanded = expandedMin,
+        onExpandedChange = { expandedMin = !expandedMin }
+    ) {
+        OutlinedTextField(
+            value = "$minTransactions+ transactions",
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Minimum Transactions") },
+            trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedMin)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, true),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = primaryColor,
+                focusedLabelColor = primaryColor
+            ),
+            leadingIcon = {
+                Icon(Icons.Default.Repeat, contentDescription = null, tint = primaryColor)
+            },
+            shape = RoundedCornerShape(10.dp)
+        )
+
+        ExposedDropdownMenu(
+            expanded = expandedMin,
+            onDismissRequest = { expandedMin = false }
+        ) {
+            minOptions.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text("$option+ transactions") },
+                    onClick = {
+                        onMinTransactionsChange(option)
+                        expandedMin = false
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, true),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = primaryColor,
-                        focusedLabelColor = primaryColor
-                    ),
                     leadingIcon = {
-                        Icon(Icons.Default.Repeat, contentDescription = null, tint = primaryColor)
-                    },
-                    shape = RoundedCornerShape(10.dp)
-                )
-
-                ExposedDropdownMenu(
-                    expanded = expandedMin,
-                    onDismissRequest = { expandedMin = false }
-                ) {
-                    minOptions.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text("$option+ transactions") },
-                            onClick = {
-                                onMinTransactionsChange(option)
-                                expandedMin = false
-                            },
-                            leadingIcon = {
-                                if (minTransactions == option) {
-                                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = primaryColor)
-                                }
-                            }
-                        )
+                        if (minTransactions == option) {
+                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = primaryColor)
+                        }
                     }
-                }
+                )
             }
         }
     }
@@ -485,7 +502,6 @@ private fun RankBadge(count: Int, color: Color) {
     }
 }
 
-// ✅ FIXED: now a RowScope extension so Modifier.weight(1f) is valid
 @Composable
 private fun RowScope.CustomerInfoColumn(customer: FrequentCustomer) {
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant

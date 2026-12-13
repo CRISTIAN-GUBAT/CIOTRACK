@@ -2,6 +2,19 @@ package com.ciotrack.ocr
 
 import android.util.Log
 
+// ✅ Bundles all parse results to reduce buildResult() parameter count
+data class ParsedReceiptData(
+    val referenceNumber: String,
+    val customerName: String,
+    val customerPhone: String,
+    val dateTime: String,
+    val amount: Double,
+    val merchantName: String,
+    val transactionType: String,
+    val cleanText: String,
+    val success: Boolean
+)
+
 object EWalletParser2 {
 
     //============================================================
@@ -135,7 +148,7 @@ object EWalletParser2 {
     }
 
     //============================================================
-    // MAIN PARSE (orchestrator — now ~30 lines)
+    // MAIN PARSE
     //============================================================
     fun parseReceipt(text: String): OCRResult {
         val cleanText = text.replace("**", "").trim()
@@ -155,18 +168,21 @@ object EWalletParser2 {
         val dateTime = parseDateTime(cleanText)
         val merchantName = "Maya"
 
-        if (customerName.isEmpty()) {
-            return buildResult(
-                referenceNumber, "UnknownCustomer", customerPhone, dateTime,
-                amount, merchantName, transactionType, cleanText,
-                success = referenceNumber.isNotEmpty() || amount > 0
-            )
-        }
+        val finalName = if (customerName.isEmpty()) "UnknownCustomer" else customerName
+        val success = referenceNumber.isNotEmpty() || amount > 0
 
         return buildResult(
-            referenceNumber, customerName, customerPhone, dateTime,
-            amount, merchantName, transactionType, cleanText,
-            success = referenceNumber.isNotEmpty() || amount > 0
+            ParsedReceiptData(
+                referenceNumber = referenceNumber,
+                customerName = finalName,
+                customerPhone = customerPhone,
+                dateTime = dateTime,
+                amount = amount,
+                merchantName = merchantName,
+                transactionType = transactionType,
+                cleanText = cleanText,
+                success = success
+            )
         )
     }
 
@@ -365,42 +381,32 @@ object EWalletParser2 {
     }
 
     //============================================================
-    // RESULT BUILDER
+    // RESULT BUILDER (✅ now takes 1 param via ParsedReceiptData)
     //============================================================
 
-    private fun buildResult(
-        referenceNumber: String,
-        customerName: String,
-        customerPhone: String,
-        dateTime: String,
-        amount: Double,
-        merchantName: String,
-        transactionType: String,
-        cleanText: String,
-        success: Boolean
-    ): OCRResult {
+    private fun buildResult(data: ParsedReceiptData): OCRResult {
         Log.d("EWalletParser2", "=== PARSING RESULTS ===")
-        Log.d("EWalletParser2", "Reference: $referenceNumber")
-        Log.d("EWalletParser2", "Customer: $customerName")
-        Log.d("EWalletParser2", "Phone: $customerPhone")
-        Log.d("EWalletParser2", "Amount: $amount")
-        Log.d("EWalletParser2", "Date/Time: $dateTime")
-        Log.d("EWalletParser2", "Merchant: $merchantName")
-        Log.d("EWalletParser2", "Type: $transactionType")
-        Log.d("EWalletParser2", "Success: $success")
+        Log.d("EWalletParser2", "Reference: ${data.referenceNumber}")
+        Log.d("EWalletParser2", "Customer: ${data.customerName}")
+        Log.d("EWalletParser2", "Phone: ${data.customerPhone}")
+        Log.d("EWalletParser2", "Amount: ${data.amount}")
+        Log.d("EWalletParser2", "Date/Time: ${data.dateTime}")
+        Log.d("EWalletParser2", "Merchant: ${data.merchantName}")
+        Log.d("EWalletParser2", "Type: ${data.transactionType}")
+        Log.d("EWalletParser2", "Success: ${data.success}")
         Log.d("EWalletParser2", "===========================")
 
         return OCRResult(
-            referenceNumber = referenceNumber,
-            customerName = customerName,
-            customerPhone = customerPhone,
-            dateTime = dateTime,
-            amount = amount,
+            referenceNumber = data.referenceNumber,
+            customerName = data.customerName,
+            customerPhone = data.customerPhone,
+            dateTime = data.dateTime,
+            amount = data.amount,
             serviceFee = 0.0,
-            merchantName = merchantName,
-            transactionType = transactionType,
-            rawText = cleanText,
-            success = success
+            merchantName = data.merchantName,
+            transactionType = data.transactionType,
+            rawText = data.cleanText,
+            success = data.success
         )
     }
 }
