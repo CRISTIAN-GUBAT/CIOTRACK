@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfDocument
@@ -79,6 +80,22 @@ data class ReportCallbacks(
 )
 
 data class ReportOptions(val walletTypes: List<String>, val transactionTypes: List<String>)
+
+// ✅ BUNDLED: ReportPrinterDialog 7 params → 2
+private data class PrinterDialogConfig(val isPrinting: Boolean, val pairedDevices: List<BluetoothDevice>)
+private data class PrinterDialogCallbacks(
+    val onRefreshDevices: () -> Unit, val onPrintSelected: (String) -> Unit,
+    val onDismiss: () -> Unit,
+    val getDeviceName: (BluetoothDevice) -> String,
+    val getDeviceAddress: (BluetoothDevice) -> String
+)
+
+// ✅ BUNDLED: drawHeader 7 params → 2
+private data class HeaderDrawData(
+    val canvas: android.graphics.Canvas, val logo: Bitmap?,
+    val storeName: String, val startDate: Date?, val endDate: Date?, val count: Int
+)
+private data class HeaderDrawPaints(val paints: PdfPaints)
 
 class ReportActivity : ComponentActivity() {
 
@@ -246,7 +263,7 @@ class ReportActivity : ComponentActivity() {
 }
 
 // ============================================================
-// PDF GENERATOR (compact)
+// PDF GENERATOR
 // ============================================================
 private data class PdfTotals(val cashIn: Double, val cashOut: Double, val fees: Double, val count: Int, val total: Double)
 
@@ -274,7 +291,11 @@ private object ReportPdfGenerator {
         var pageIdx = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
         var canvas = page.canvas
-        var y = drawHeader(canvas, logo, storeName, startDate, endDate, p, totals.count)
+        // ✅ FIX: drawHeader now takes 2 params (data + paints)
+        var y = drawHeader(
+            HeaderDrawData(canvas, logo, storeName, startDate, endDate, totals.count),
+            HeaderDrawPaints(p)
+        )
         y = drawTableHeader(canvas, y, p, false)
         var rowIdx = 0
         for (t in txs) {
@@ -298,33 +319,36 @@ private object ReportPdfGenerator {
         return savePdf(context, doc)
     }
 
-    private fun drawHeader(c: android.graphics.Canvas, logo: android.graphics.Bitmap?, storeName: String, sd: Date?, ed: Date?, p: PdfPaints, count: Int): Float {
+    // ✅ FIX: 2 params (HeaderDrawData + HeaderDrawPaints) instead of 7
+    private fun drawHeader(data: HeaderDrawData, paints: HeaderDrawPaints): Float {
+        val c = data.canvas
+        val p = paints.paints
         var y = 40f
         c.drawRect(XS, y - 15f, XE, y - 8f, p.accentBar)
         c.drawRect(XS, y - 8f, XE, y + 145f, p.headerBg)
         c.drawRect(XS, y - 8f, XE, y + 145f, p.headerBorder)
         var top = y + 28f
-        logo?.let { bmp ->
+        data.logo?.let { bmp ->
             val a = bmp.width.toFloat() / bmp.height.toFloat()
             var w = 140f; var h = w / a
             if (h > 50f) { h = 50f; w = h * a }
             c.drawBitmap(bmp, null, android.graphics.RectF(CX - w / 2, y + 8f, CX + w / 2, y + 8f + h), null)
             top = y + 8f + h + 22f
         }
-        c.drawText(storeName, CX, top, p.storeName)
+        c.drawText(data.storeName, CX, top, p.storeName)
         c.drawLine(XS + 40f, top + 17f, XE - 40f, top + 17f, p.divider)
         c.drawText("TRANSACTION REPORT", CX, top + 42f, p.reportTitle)
         val df = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
         val tf = SimpleDateFormat("hh:mm a", Locale.getDefault())
         val dateStr = when {
-            sd != null && ed != null -> "${df.format(sd)}  -  ${df.format(ed)}"
-            sd != null -> "From ${df.format(sd)}"
-            ed != null -> "Until ${df.format(ed)}"
+            data.startDate != null && data.endDate != null -> "${df.format(data.startDate)}  -  ${df.format(data.endDate)}"
+            data.startDate != null -> "From ${df.format(data.startDate)}"
+            data.endDate != null -> "Until ${df.format(data.endDate)}"
             else -> "${df.format(Date())}  |  ${tf.format(Date())}"
         }
         c.drawText(dateStr, CX, top + 62f, p.subtitle)
         y = top + 92f
-        c.drawText("TRANSACTION LIST ($count)", XS, y, p.sectionTitle)
+        c.drawText("TRANSACTION LIST (${data.count})", XS, y, p.sectionTitle)
         y += 15f; c.drawLine(XS, y, XE, y, p.divider); y += 15f
         return y
     }
@@ -469,9 +493,17 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
         }
     }
     if (state.showPrinterDialog) {
-        ReportPrinterDialog(state.isPrinting, state.pairedDevices,
-            callbacks.onRefreshDevices, callbacks.onPrintSelected, callbacks.onDismissPrinterDialog,
-            callbacks.getDeviceName, callbacks.getDeviceAddress)
+        // ✅ FIX: ReportPrinterDialog now takes 2 params (config + callbacks)
+        ReportPrinterDialog(
+            config = PrinterDialogConfig(state.isPrinting, state.pairedDevices),
+            callbacks = PrinterDialogCallbacks(
+                onRefreshDevices = callbacks.onRefreshDevices,
+                onPrintSelected = callbacks.onPrintSelected,
+                onDismiss = callbacks.onDismissPrinterDialog,
+                getDeviceName = callbacks.getDeviceName,
+                getDeviceAddress = callbacks.getDeviceAddress
+            )
+        )
     }
 }
 
@@ -692,38 +724,35 @@ private fun ExportPdfButton(isExportingPDF: Boolean, enabled: Boolean, onExportP
     }
 }
 
+// ✅ FIX: 2 params (config + callbacks) instead of 7
 @Composable
-private fun ReportPrinterDialog(
-    isPrinting: Boolean, devices: List<BluetoothDevice>,
-    onRefresh: () -> Unit, onPrint: (String) -> Unit, onDismiss: () -> Unit,
-    getDeviceName: (BluetoothDevice) -> String, getDeviceAddress: (BluetoothDevice) -> String
-) {
+private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterDialogCallbacks) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Column { Text("Select Printer"); if (isPrinting) Text("Printing...", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray) } },
+        onDismissRequest = callbacks.onDismiss,
+        title = { Column { Text("Select Printer"); if (config.isPrinting) Text("Printing...", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray) } },
         text = {
             when {
-                isPrinting -> Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                config.isPrinting -> Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(); Spacer(Modifier.height(8.dp))
                         Text("Printing receipt...", color = ComposeColor.Gray)
                     }
                 }
-                devices.isEmpty() -> Column {
+                config.pairedDevices.isEmpty() -> Column {
                     Text("No paired Bluetooth devices found.", color = ComposeColor.Red)
                     Spacer(Modifier.height(8.dp))
                     Text("Please pair a thermal printer in your device settings.", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh") }
+                    TextButton(onClick = callbacks.onRefreshDevices, modifier = Modifier.fillMaxWidth()) { Text("Refresh") }
                 }
                 else -> Column {
                     Text("Select a Bluetooth printer:", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    devices.forEach { d ->
-                        TextButton(onClick = { onPrint(getDeviceAddress(d)) }, modifier = Modifier.fillMaxWidth()) {
+                    config.pairedDevices.forEach { d ->
+                        TextButton(onClick = { callbacks.onPrintSelected(callbacks.getDeviceAddress(d)) }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(getDeviceName(d))
-                                Text(getDeviceAddress(d), style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
+                                Text(callbacks.getDeviceName(d))
+                                Text(callbacks.getDeviceAddress(d), style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
                             }
                         }
                         HorizontalDivider()
@@ -731,7 +760,7 @@ private fun ReportPrinterDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = callbacks.onDismiss) { Text("Cancel") } },
         dismissButton = null
     )
 }
