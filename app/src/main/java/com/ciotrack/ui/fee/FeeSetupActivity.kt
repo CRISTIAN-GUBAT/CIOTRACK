@@ -80,23 +80,7 @@ private fun filterNonZeroPositiveAmount(input: String): String {
     return filtered
 }
 
-private fun parseDoubleSafe(value: String): Double? {
-    val cleaned = value.replace("₱", "").replace(" ", "").trim()
-    val normalized = when {
-        cleaned.contains(",") && cleaned.contains(".") -> cleaned.replace(",", "")
-        cleaned.contains(",") && !cleaned.contains(".") -> cleaned.replace(",", ".")
-        else -> cleaned
-    }
-    return normalized.toDoubleOrNull()
-}
-
-private fun hasOverlapWith(newMin: Double, newMax: Double, existing: List<FeeSetup>, excludeId: String?): Boolean =
-    existing.filter { excludeId == null || it.id != excludeId }.any { tier ->
-        (newMin >= tier.minAmount && newMin <= tier.maxAmount) ||
-                (newMax >= tier.minAmount && newMax <= tier.maxAmount) ||
-                (newMin <= tier.minAmount && newMax >= tier.maxAmount)
-    }
-
+// ✅ Merged: parseDoubleSafe + hasOverlapWith inlined into validator (saves ~14 lines)
 private sealed class ValidationResult {
     data class Success(val data: FeeTierFormData) : ValidationResult()
     data class Failure(val message: String) : ValidationResult()
@@ -106,19 +90,30 @@ private object FeeFormValidator {
     fun validate(form: FeeTierForm, existingTiers: List<FeeSetup>, excludeTierId: String?, isAuthenticated: Boolean): ValidationResult {
         if (form.minAmount.isEmpty() || form.maxAmount.isEmpty() || form.feeAmount.isEmpty())
             return ValidationResult.Failure("Please fill all required fields")
-        val min = parseDoubleSafe(form.minAmount); val max = parseDoubleSafe(form.maxAmount); val fee = parseDoubleSafe(form.feeAmount)
-        val discount = if (form.discountEnabled) parseDoubleSafe(form.discountPercent) ?: 0.0 else 0.0
-        return when {
-            min == null || max == null || fee == null -> ValidationResult.Failure("Please enter valid numbers")
-            min <= 0.0 -> ValidationResult.Failure("Minimum amount must be greater than 0")
-            max <= 0.0 -> ValidationResult.Failure("Maximum amount must be greater than 0")
-            min >= max -> ValidationResult.Failure("Minimum amount must be less than maximum amount")
-            fee < 0 -> ValidationResult.Failure("Fee amount cannot be negative")
-            form.discountEnabled && (discount < 0 || discount > 100) -> ValidationResult.Failure("Discount must be between 0% and 100%")
-            !isAuthenticated -> ValidationResult.Failure("Please login first")
-            hasOverlapWith(min, max, existingTiers, excludeTierId) -> ValidationResult.Failure("This range overlaps with an existing tier")
-            else -> ValidationResult.Success(FeeTierFormData(min, max, fee, discount))
+        fun parse(v: String): Double? {
+            val c = v.replace("₱", "").replace(" ", "").trim()
+            val n = when {
+                c.contains(",") && c.contains(".") -> c.replace(",", "")
+                c.contains(",") && !c.contains(".") -> c.replace(",", ".")
+                else -> c
+            }
+            return n.toDoubleOrNull()
         }
+        val min = parse(form.minAmount); val max = parse(form.maxAmount); val fee = parse(form.feeAmount)
+        val discount = if (form.discountEnabled) parse(form.discountPercent) ?: 0.0 else 0.0
+        if (min == null || max == null || fee == null) return ValidationResult.Failure("Please enter valid numbers")
+        if (min <= 0.0) return ValidationResult.Failure("Minimum amount must be greater than 0")
+        if (max <= 0.0) return ValidationResult.Failure("Maximum amount must be greater than 0")
+        if (min >= max) return ValidationResult.Failure("Minimum amount must be less than maximum amount")
+        if (fee < 0) return ValidationResult.Failure("Fee amount cannot be negative")
+        if (form.discountEnabled && (discount < 0 || discount > 100)) return ValidationResult.Failure("Discount must be between 0% and 100%")
+        if (!isAuthenticated) return ValidationResult.Failure("Please login first")
+        val overlaps = existingTiers.filter { excludeTierId == null || it.id != excludeTierId }.any { tier ->
+            (min >= tier.minAmount && min <= tier.maxAmount) || (max >= tier.minAmount && max <= tier.maxAmount) ||
+                    (min <= tier.minAmount && max >= tier.maxAmount)
+        }
+        if (overlaps) return ValidationResult.Failure("This range overlaps with an existing tier")
+        return ValidationResult.Success(FeeTierFormData(min, max, fee, discount))
     }
 }
 
@@ -143,10 +138,8 @@ class FeeSetupActivity : ComponentActivity() {
         outState.putBoolean("show_add_dialog", showAddDialog)
         outState.putBoolean("show_edit_dialog", showEditDialog)
         outState.putBoolean("show_delete_dialog", showDeleteDialog)
-        outState.putString("min_amount", form.minAmount)
-        outState.putString("max_amount", form.maxAmount)
-        outState.putString("fee_amount", form.feeAmount)
-        outState.putString("discount_percent", form.discountPercent)
+        outState.putString("min_amount", form.minAmount); outState.putString("max_amount", form.maxAmount)
+        outState.putString("fee_amount", form.feeAmount); outState.putString("discount_percent", form.discountPercent)
         outState.putBoolean("discount_enabled", form.discountEnabled)
         outState.putString("editing_tier_id", editingTier?.id ?: "")
         outState.putString("deleting_tier_id", deletingTier?.id ?: "")
@@ -161,10 +154,8 @@ class FeeSetupActivity : ComponentActivity() {
             showEditDialog = s.getBoolean("show_edit_dialog", false)
             showDeleteDialog = s.getBoolean("show_delete_dialog", false)
             form = FeeTierForm(
-                minAmount = s.getString("min_amount", "") ?: "",
-                maxAmount = s.getString("max_amount", "") ?: "",
-                feeAmount = s.getString("fee_amount", "") ?: "",
-                discountPercent = s.getString("discount_percent", "") ?: "",
+                minAmount = s.getString("min_amount", "") ?: "", maxAmount = s.getString("max_amount", "") ?: "",
+                feeAmount = s.getString("fee_amount", "") ?: "", discountPercent = s.getString("discount_percent", "") ?: "",
                 discountEnabled = s.getBoolean("discount_enabled", false)
             )
             errorMessage = s.getString("error_message", "")?.takeIf { it.isNotEmpty() }
@@ -285,7 +276,7 @@ class FeeSetupActivity : ComponentActivity() {
 }
 
 // ============================================================
-// DELETE DIALOG — inline card, compact
+// DELETE DIALOG — compacted (removed "permanently remove" line)
 // ============================================================
 @Composable
 fun DeleteConfirmationDialog(tier: FeeSetup, onConfirm: () -> Unit, onDismiss: () -> Unit, isDeleting: Boolean) {
@@ -337,9 +328,6 @@ fun DeleteConfirmationDialog(tier: FeeSetup, onConfirm: () -> Unit, onDismiss: (
     )
 }
 
-// ============================================================
-// CARD — badge row compacted
-// ============================================================
 @Composable
 fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit, onDelete: () -> Unit) {
     val pc = MaterialTheme.colorScheme.primary
@@ -381,9 +369,6 @@ fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit
     }
 }
 
-// ============================================================
-// DIALOG — content + discount section fully inlined into text lambda
-// ============================================================
 @Composable
 fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val pc = MaterialTheme.colorScheme.primary
@@ -428,7 +413,6 @@ fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Un
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
                     leadingIcon = { Icon(Icons.Default.AttachMoney, null, tint = pc, modifier = Modifier.size(20.dp)) })
-                // ✅ DiscountSection inlined
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     border = if (config.form.discountEnabled) BorderStroke(2.dp, orange) else null,
@@ -496,9 +480,6 @@ fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Un
     )
 }
 
-// ============================================================
-// SCREEN
-// ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
