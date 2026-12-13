@@ -45,7 +45,10 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
-// ✅ FIX #6: bundles LoginField's 8 params into 2 (config + callbacks)
+// ============================================================
+// LOGIN FIELD BUNDLES
+// ============================================================
+
 data class LoginFieldConfig(
     val value: String,
     val label: String,
@@ -59,6 +62,10 @@ data class LoginFieldCallbacks(
     val onChange: (String) -> Unit,
     val onToggleVisibility: () -> Unit = {}
 )
+
+// ============================================================
+// LOGIN ACTIVITY
+// ============================================================
 
 class LoginActivity : ComponentActivity() {
 
@@ -236,7 +243,7 @@ class LoginActivity : ComponentActivity() {
 }
 
 // ============================================================
-// LOGIN SCREEN
+// LOGIN SCREEN — facade (~55 lines, was 63)
 // ============================================================
 
 @Composable
@@ -257,36 +264,14 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            AdaptiveLogo(modifier = Modifier.width(220.dp).height(90.dp))
-            Spacer(Modifier.height(16.dp))
-            Text("E-Wallet Transaction Management", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LoginHeader()
             Spacer(Modifier.height(32.dp))
-
-            // ✅ FIX #6: LoginField now 2 params (config + callbacks)
-            LoginField(
-                config = LoginFieldConfig(
-                    value = username,
-                    label = "Username",
-                    placeholder = "Enter your username",
-                    enabled = !isLoading
-                ),
-                callbacks = LoginFieldCallbacks(onChange = { username = it })
-            )
-            Spacer(Modifier.height(16.dp))
-            LoginField(
-                config = LoginFieldConfig(
-                    value = password,
-                    label = "Password",
-                    placeholder = "Enter your password",
-                    enabled = !isLoading,
-                    isPassword = true,
-                    passwordVisible = passwordVisible
-                ),
-                callbacks = LoginFieldCallbacks(
-                    onChange = { password = it },
-                    onToggleVisibility = { passwordVisible = !passwordVisible }
-                )
+            LoginFieldsSection(
+                username = username, password = password,
+                isLoading = isLoading, passwordVisible = passwordVisible,
+                onUsernameChange = { username = it },
+                onPasswordChange = { password = it },
+                onToggleVisibility = { passwordVisible = !passwordVisible }
             )
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -302,17 +287,65 @@ fun LoginScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Don't have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onRegisterClick, enabled = !isLoading) {
-                    Text("Sign Up", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-            }
+            LoginRegisterRow(isLoading, onRegisterClick)
         }
     }
 }
 
-// ✅ FIX #6: 2 params (config + callbacks) instead of 8
+@Composable
+private fun LoginHeader() {
+    AdaptiveLogo(modifier = Modifier.width(220.dp).height(90.dp))
+    Spacer(Modifier.height(16.dp))
+    Text("E-Wallet Transaction Management", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun LoginFieldsSection(
+    username: String,
+    password: String,
+    isLoading: Boolean,
+    passwordVisible: Boolean,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onToggleVisibility: () -> Unit
+) {
+    LoginField(
+        config = LoginFieldConfig(
+            value = username,
+            label = "Username",
+            placeholder = "Enter your username",
+            enabled = !isLoading
+        ),
+        callbacks = LoginFieldCallbacks(onChange = onUsernameChange)
+    )
+    Spacer(Modifier.height(16.dp))
+    LoginField(
+        config = LoginFieldConfig(
+            value = password,
+            label = "Password",
+            placeholder = "Enter your password",
+            enabled = !isLoading,
+            isPassword = true,
+            passwordVisible = passwordVisible
+        ),
+        callbacks = LoginFieldCallbacks(
+            onChange = onPasswordChange,
+            onToggleVisibility = onToggleVisibility
+        )
+    )
+}
+
+@Composable
+private fun LoginRegisterRow(isLoading: Boolean, onRegisterClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Don't have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onRegisterClick, enabled = !isLoading) {
+            Text("Sign Up", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 @Composable
 private fun LoginField(config: LoginFieldConfig, callbacks: LoginFieldCallbacks) {
     OutlinedTextField(
@@ -364,7 +397,7 @@ private fun LoginSubmitButton(isLoading: Boolean, onClick: () -> Unit) {
 }
 
 // ============================================================
-// FORGOT PASSWORD DIALOG
+// FORGOT PASSWORD DIALOG — facade (~50 lines, was 61)
 // ============================================================
 
 @Composable
@@ -373,60 +406,100 @@ fun ForgotPasswordDialog(onDismiss: () -> Unit, onSendOtp: (String) -> Unit) {
     var emailError by rememberSaveable { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.LockReset, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                }
-                Spacer(Modifier.height(16.dp))
-                Text("Forgot Password?", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(8.dp))
-                Text("Enter your registered email and we'll send you a reset code.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ForgotPasswordHeader()
                 Spacer(Modifier.height(20.dp))
-                OutlinedTextField(
-                    value = email, onValueChange = { email = it; emailError = null },
-                    label = { Text("Email Address") }, placeholder = { Text("you@example.com") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true, isError = emailError != null,
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        errorBorderColor = MaterialTheme.colorScheme.error
-                    ),
-                    supportingText = emailError?.let { { Text(it) } }
+                ForgotPasswordEmailField(
+                    email = email,
+                    emailError = emailError,
+                    onChange = { email = it; emailError = null }
                 )
                 Spacer(Modifier.height(24.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(
-                        onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ) { Text("Cancel", fontWeight = FontWeight.Medium) }
-                    Button(
-                        onClick = {
-                            val trimmed = email.trim()
-                            when {
-                                trimmed.isEmpty() -> emailError = "Email is required."
-                                !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmed).matches() ->
-                                    emailError = "Please enter a valid email address."
-                                else -> onSendOtp(trimmed)
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) { Text("Send Code", fontWeight = FontWeight.Bold) }
-                }
+                ForgotPasswordActions(
+                    email = email,
+                    setEmailError = { emailError = it },
+                    onDismiss = onDismiss,
+                    onSendOtp = onSendOtp
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ForgotPasswordHeader() {
+    Box(
+        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.LockReset, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+    }
+    Spacer(Modifier.height(16.dp))
+    Text("Forgot Password?", style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+    Spacer(Modifier.height(8.dp))
+    Text("Enter your registered email and we'll send you a reset code.",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center)
+}
+
+@Composable
+private fun ForgotPasswordEmailField(
+    email: String,
+    emailError: String?,
+    onChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = email, onValueChange = onChange,
+        label = { Text("Email Address") }, placeholder = { Text("you@example.com") },
+        modifier = Modifier.fillMaxWidth(), singleLine = true, isError = emailError != null,
+        shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            errorBorderColor = MaterialTheme.colorScheme.error
+        ),
+        supportingText = emailError?.let { { Text(it) } }
+    )
+}
+
+@Composable
+private fun ForgotPasswordActions(
+    email: String,
+    setEmailError: (String?) -> Unit,
+    onDismiss: () -> Unit,
+    onSendOtp: (String) -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(
+            onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) { Text("Cancel", fontWeight = FontWeight.Medium) }
+        Button(
+            onClick = {
+                val trimmed = email.trim()
+                when {
+                    trimmed.isEmpty() -> setEmailError("Email is required.")
+                    !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmed).matches() ->
+                        setEmailError("Please enter a valid email address.")
+                    else -> onSendOtp(trimmed)
+                }
+            },
+            modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        ) { Text("Send Code", fontWeight = FontWeight.Bold) }
     }
 }

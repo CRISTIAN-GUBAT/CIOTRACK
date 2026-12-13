@@ -219,7 +219,6 @@ class AdminDashboardActivity : ComponentActivity() {
         setContent { CIOTRACKTheme { AdminDashboardScreen(state = buildState(), actions = buildActions()) } }
     }
 
-    // ✅ FIX: removed return@launch labels; using when-expression instead
     private fun bootstrap() {
         lifecycleScope.launch {
             val user = authController.awaitCurrentUser()
@@ -366,7 +365,6 @@ class AdminDashboardActivity : ComponentActivity() {
         lifecycleScope.launch { validateSessionOnResume() }
     }
 
-    // ✅ FIX: removed return labels; using when-expression instead
     private suspend fun validateSessionOnResume() {
         val user = transactionRepository.getCurrentUser()
         when {
@@ -383,7 +381,7 @@ class AdminDashboardActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN
+// MAIN SCREEN — facade (~45 lines, was 103)
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -393,15 +391,7 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
     var searchQuery by remember { mutableStateOf("") }
     var currentTimeState by remember { mutableStateOf(state.currentTime) }
 
-    // Clock ticker
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            val f = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
-            f.timeZone = TimeZone.getTimeZone("Asia/Manila")
-            currentTimeState = f.format(Date())
-        }
-    }
+    AdminClockTicker(onTick = { currentTimeState = it })
 
     val filtered = if (showArchived) state.users.filter { it.role == "archived" }
     else state.users.filter { it.role != "archived" }
@@ -410,7 +400,6 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
         it.fullName.contains(searchQuery, ignoreCase = true) ||
                 it.username.contains(searchQuery, ignoreCase = true)
     }
-
     val userFilter = UserFilterState(
         showArchived = showArchived,
         searchQuery = searchQuery,
@@ -421,81 +410,112 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // ✅ FIX: named arguments resolve String/Modifier mismatch
-                        AdaptiveLogo(
-                            modifier = Modifier.height(28.dp).widthIn(max = 140.dp),
-                            contentDescription = "CIOTRACK Admin"
-                        )
-                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
-                            Text(
-                                state.storeName.ifEmpty { "Admin" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                currentTimeState,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium, fontSize = 12.sp
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
-            )
-        },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(
-                    icon = { Icon(Icons.Default.Home, "Dashboard") },
-                    label = { Text("Dashboard") },
-                    selected = state.selectedTab == 0,
-                    onClick = { actions.items.onTabSelected(0); actions.items.onDashboardClick() }
-                )
-                NavigationBarItem(
-                    icon = { Icon(Icons.Default.Person, "Profile") },
-                    label = { Text("Profile") },
-                    selected = false,
-                    onClick = { actions.items.onProfileClick() }
-                )
-                NavigationBarItem(
-                    icon = { Icon(Icons.Default.ExitToApp, "Logout") },
-                    label = { Text("Logout") },
-                    selected = false,
-                    onClick = { actions.dialogs.onLogoutClick() }
-                )
-            }
-        }
+        topBar = { AdminTopAppBar(state, currentTimeState) },
+        bottomBar = { AdminBottomBar(state, actions) }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
                 state.isLoading -> AdminScreenState("loading", null, actions.dialogs.onRetry)
                 state.errorMessage != null -> AdminScreenState("error", state.errorMessage, actions.dialogs.onRetry)
-                else -> LazyColumn(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    item { AdminHeaderSection(state) }
-                    item { UserManagementCard(state, actions, userFilter) }
-                    item { Spacer(Modifier.height(16.dp)) }
-                }
+                else -> AdminMainContent(state, actions, userFilter)
             }
         }
     }
     AdminDialogs(state, actions)
+}
+
+// ============================================================
+// SCREEN SUB-COMPOSABLES
+// ============================================================
+
+@Composable
+private fun AdminClockTicker(onTick: (String) -> Unit) {
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            val f = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
+            f.timeZone = TimeZone.getTimeZone("Asia/Manila")
+            onTick(f.format(Date()))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminTopAppBar(state: AdminDashboardState, currentTimeState: String) {
+    TopAppBar(
+        title = {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AdaptiveLogo(
+                    modifier = Modifier.height(28.dp).widthIn(max = 140.dp),
+                    contentDescription = "CIOTRACK Admin"
+                )
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
+                    Text(
+                        state.storeName.ifEmpty { "Admin" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        currentTimeState,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium, fontSize = 12.sp
+                    )
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface
+        )
+    )
+}
+
+@Composable
+private fun AdminBottomBar(state: AdminDashboardState, actions: AdminDashboardActions) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Home, "Dashboard") },
+            label = { Text("Dashboard") },
+            selected = state.selectedTab == 0,
+            onClick = { actions.items.onTabSelected(0); actions.items.onDashboardClick() }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Person, "Profile") },
+            label = { Text("Profile") },
+            selected = false,
+            onClick = { actions.items.onProfileClick() }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.ExitToApp, "Logout") },
+            label = { Text("Logout") },
+            selected = false,
+            onClick = { actions.dialogs.onLogoutClick() }
+        )
+    }
+}
+
+@Composable
+private fun AdminMainContent(
+    state: AdminDashboardState,
+    actions: AdminDashboardActions,
+    userFilter: UserFilterState
+) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { AdminHeaderSection(state) }
+        item { UserManagementCard(state, actions, userFilter) }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
 }
 
 @Composable
@@ -543,6 +563,10 @@ private fun AdminHeaderSection(state: AdminDashboardState) {
     }
 }
 
+// ============================================================
+// USER MANAGEMENT CARD — now 55 lines + sub-composables
+// ============================================================
+
 @Composable
 private fun UserManagementCard(
     state: AdminDashboardState,
@@ -556,73 +580,90 @@ private fun UserManagementCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("USER MANAGEMENT", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                FilterChip(
-                    selected = userFilter.showArchived,
-                    onClick = { userFilter.onShowArchivedChange(!userFilter.showArchived) },
-                    label = { Text(if (userFilter.showArchived) "Archived" else "Show Archived", fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        selectedLabelColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
+            UserManagementHeader(userFilter)
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = userFilter.searchQuery, onValueChange = userFilter.onSearchQueryChange,
-                placeholder = { Text("Search by name or username", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                )
-            )
+            UserSearchField(userFilter)
             Spacer(Modifier.height(12.dp))
-            if (userFilter.displayUsers.isEmpty()) {
-                Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (userFilter.showArchived) "No archived users" else "No active users",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    userFilter.displayUsers.forEach { user ->
-                        UserManagementItem(
-                            user = user,
-                            onArchive = { actions.items.onArchiveUser(user) },
-                            onUnarchive = { actions.items.onUnarchiveUser(user) },
-                            onUserClick = { actions.items.onUserClick(user) },
-                            isAdmin = user.role == "admin"
-                        )
-                    }
-                }
-            }
+            UserListSection(userFilter, actions)
         }
     }
 }
 
 @Composable
+private fun UserManagementHeader(userFilter: UserFilterState) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("USER MANAGEMENT", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        FilterChip(
+            selected = userFilter.showArchived,
+            onClick = { userFilter.onShowArchivedChange(!userFilter.showArchived) },
+            label = { Text(if (userFilter.showArchived) "Archived" else "Show Archived", fontSize = 12.sp) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                selectedLabelColor = MaterialTheme.colorScheme.primary
+            )
+        )
+    }
+}
+
+@Composable
+private fun UserSearchField(userFilter: UserFilterState) {
+    OutlinedTextField(
+        value = userFilter.searchQuery, onValueChange = userFilter.onSearchQueryChange,
+        placeholder = { Text("Search by name or username", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+        singleLine = true,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+        )
+    )
+}
+
+@Composable
+private fun UserListSection(userFilter: UserFilterState, actions: AdminDashboardActions) {
+    if (userFilter.displayUsers.isEmpty()) {
+        Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+            Text(
+                if (userFilter.showArchived) "No archived users" else "No active users",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            userFilter.displayUsers.forEach { user ->
+                UserManagementItem(
+                    user = user,
+                    onArchive = { actions.items.onArchiveUser(user) },
+                    onUnarchive = { actions.items.onUnarchiveUser(user) },
+                    onUserClick = { actions.items.onUserClick(user) },
+                    isAdmin = user.role == "admin"
+                )
+            }
+        }
+    }
+}
+
+// ============================================================
+// DIALOGS
+// ============================================================
+
+@Composable
 private fun AdminDialogs(state: AdminDashboardState, actions: AdminDashboardActions) {
     if (state.showArchiveConfirmDialog) {
         UserStatusConfirmDialog(
-            user = state.userToArchive,
-            archive = true,
+            user = state.userToArchive, archive = true,
             onConfirm = actions.dialogs.onConfirmArchive,
             onDismiss = actions.dialogs.onDismissArchiveDialog
         )
     }
     if (state.showUnarchiveConfirmDialog) {
         UserStatusConfirmDialog(
-            user = state.userToUnarchive,
-            archive = false,
+            user = state.userToUnarchive, archive = false,
             onConfirm = actions.dialogs.onConfirmUnarchive,
             onDismiss = actions.dialogs.onDismissUnarchiveDialog
         )
@@ -686,33 +727,17 @@ private fun UserStatusConfirmDialog(
     )
 }
 
+// ============================================================
+// USER DETAIL DIALOG — facade (~45 lines) + 3 sub-composables
+// ============================================================
+
 @Composable
 private fun UserDetailDialog(user: UserProfile?, actions: AdminDashboardActions) {
     if (user == null) return
     AlertDialog(
         onDismissRequest = actions.dialogs.onDismissUserDetail,
         shape = RoundedCornerShape(20.dp),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(user.fullName.take(2).uppercase(),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                Column {
-                    Text(user.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(user.role.replace("_", " ").uppercase(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
+        title = { UserDetailDialogHeader(user) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 UserDetailRow("Username", user.username)
@@ -720,51 +745,7 @@ private fun UserDetailDialog(user: UserProfile?, actions: AdminDashboardActions)
                 UserDetailRow("Role", user.role.replace("_", " ").uppercase())
                 UserDetailRow("Joined", formatToPHDate(user.createdAt))
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-
-                when (user.role) {
-                    "admin" -> {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                                Text("Admin accounts cannot be archived.", color = MaterialTheme.colorScheme.onErrorContainer)
-                            }
-                        }
-                    }
-                    "archived" -> Button(
-                        onClick = {
-                            actions.dialogs.onDismissUserDetail()
-                            actions.items.onUnarchiveUser(user)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28A745)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Restore, null, tint = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Unarchive User", color = Color.White)
-                    }
-                    else -> Button(
-                        onClick = {
-                            actions.dialogs.onDismissUserDetail()
-                            actions.items.onArchiveUser(user)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Archive, null, tint = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Archive User", color = Color.White)
-                    }
-                }
+                UserDetailActionSection(user, actions)
             }
         },
         confirmButton = {
@@ -774,6 +755,84 @@ private fun UserDetailDialog(user: UserProfile?, actions: AdminDashboardActions)
         }
     )
 }
+
+@Composable
+private fun UserDetailDialogHeader(user: UserProfile) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+            modifier = Modifier.size(44.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(user.fullName.take(2).uppercase(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Column {
+            Text(user.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(user.role.replace("_", " ").uppercase(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun UserDetailActionSection(user: UserProfile, actions: AdminDashboardActions) {
+    when (user.role) {
+        "admin" -> AdminProtectedNotice()
+        "archived" -> Button(
+            onClick = {
+                actions.dialogs.onDismissUserDetail()
+                actions.items.onUnarchiveUser(user)
+            },
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28A745)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Restore, null, tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text("Unarchive User", color = Color.White)
+        }
+        else -> Button(
+            onClick = {
+                actions.dialogs.onDismissUserDetail()
+                actions.items.onArchiveUser(user)
+            },
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Archive, null, tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text("Archive User", color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun AdminProtectedNotice() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            Text("Admin accounts cannot be archived.", color = MaterialTheme.colorScheme.onErrorContainer)
+        }
+    }
+}
+
+// ============================================================
+// STAT CARD + DETAIL ROW
+// ============================================================
 
 @Composable
 fun AdminStatCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
@@ -805,6 +864,10 @@ fun UserDetailRow(label: String, value: String) {
     }
 }
 
+// ============================================================
+// USER MANAGEMENT ITEM — facade (~40 lines) + 3 sub-composables
+// ============================================================
+
 @Composable
 fun UserManagementItem(
     user: UserProfile, onArchive: () -> Unit, onUnarchive: () -> Unit,
@@ -825,64 +888,78 @@ fun UserManagementItem(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Avatar
-                val (avatarBg, avatarFg) = when (user.role) {
-                    "admin" -> Color(0xFF7B1FA2).copy(alpha = 0.15f) to Color(0xFF7B1FA2)
-                    "archived" -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.1f) to MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> Color(0xFF28A745).copy(alpha = 0.15f) to Color(0xFF28A745)
-                }
-                Surface(shape = RoundedCornerShape(6.dp), color = avatarBg, modifier = Modifier.size(32.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(user.fullName.take(2).uppercase(), color = avatarFg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-                // Info
-                val (badgeBg, badgeFg) = when (user.role) {
-                    "admin" -> Color(0xFF7B1FA2).copy(alpha = 0.15f) to Color(0xFF7B1FA2)
-                    "archived" -> Color(0xFFBF360C).copy(alpha = 0.15f) to Color(0xFFBF360C)
-                    else -> Color(0xFF28A745).copy(alpha = 0.15f) to Color(0xFF28A745)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            user.fullName, style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Surface(shape = RoundedCornerShape(4.dp), color = badgeBg) {
-                            Text(
-                                user.role.replace("_", " ").uppercase(),
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.bodySmall, fontSize = 9.sp,
-                                color = badgeFg, fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                    Text(user.username, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                UserManagementItemAvatar(user)
+                UserManagementItemInfo(user)
             }
-            // Action
-            when {
-                isAdmin -> Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF7B1FA2).copy(alpha = 0.15f)) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Info, null, tint = Color(0xFF7B1FA2), modifier = Modifier.size(11.dp))
-                        Text("PROTECTED", style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF7B1FA2), fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                    }
-                }
-                user.role == "archived" -> IconButton(onClick = onUnarchive, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Restore, "Unarchive", tint = Color(0xFF28A745), modifier = Modifier.size(20.dp))
-                }
-                else -> IconButton(onClick = onArchive, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Archive, "Archive", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                }
+            UserManagementItemAction(user, isAdmin, onArchive, onUnarchive)
+        }
+    }
+}
+
+@Composable
+private fun UserManagementItemAvatar(user: UserProfile) {
+    val (avatarBg, avatarFg) = when (user.role) {
+        "admin" -> Color(0xFF7B1FA2).copy(alpha = 0.15f) to Color(0xFF7B1FA2)
+        "archived" -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.1f) to MaterialTheme.colorScheme.onSurfaceVariant
+        else -> Color(0xFF28A745).copy(alpha = 0.15f) to Color(0xFF28A745)
+    }
+    Surface(shape = RoundedCornerShape(6.dp), color = avatarBg, modifier = Modifier.size(32.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(user.fullName.take(2).uppercase(), color = avatarFg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun UserManagementItemInfo(user: UserProfile) {
+    val (badgeBg, badgeFg) = when (user.role) {
+        "admin" -> Color(0xFF7B1FA2).copy(alpha = 0.15f) to Color(0xFF7B1FA2)
+        "archived" -> Color(0xFFBF360C).copy(alpha = 0.15f) to Color(0xFFBF360C)
+        else -> Color(0xFF28A745).copy(alpha = 0.15f) to Color(0xFF28A745)
+    }
+    Column(modifier = Modifier.weight(1f)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                user.fullName, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Surface(shape = RoundedCornerShape(4.dp), color = badgeBg) {
+                Text(
+                    user.role.replace("_", " ").uppercase(),
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    style = MaterialTheme.typography.bodySmall, fontSize = 9.sp,
+                    color = badgeFg, fontWeight = FontWeight.Medium
+                )
             }
+        }
+        Text(user.username, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun UserManagementItemAction(
+    user: UserProfile, isAdmin: Boolean, onArchive: () -> Unit, onUnarchive: () -> Unit
+) {
+    when {
+        isAdmin -> Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF7B1FA2).copy(alpha = 0.15f)) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Info, null, tint = Color(0xFF7B1FA2), modifier = Modifier.size(11.dp))
+                Text("PROTECTED", style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF7B1FA2), fontWeight = FontWeight.Bold, fontSize = 9.sp)
+            }
+        }
+        user.role == "archived" -> IconButton(onClick = onUnarchive, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.Restore, "Unarchive", tint = Color(0xFF28A745), modifier = Modifier.size(20.dp))
+        }
+        else -> IconButton(onClick = onArchive, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.Archive, "Archive", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
         }
     }
 }
