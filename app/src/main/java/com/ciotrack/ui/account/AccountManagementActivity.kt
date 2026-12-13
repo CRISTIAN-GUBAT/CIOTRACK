@@ -42,9 +42,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-// ============================================================
-// BUNDLED STATE + CALLBACKS
-// ============================================================
 data class AccountManagementCallbacks(
     val onBackClick: () -> Unit, val onAddClick: () -> Unit,
     val onEditClick: (EWalletAccount) -> Unit, val onDeleteClick: (EWalletAccount) -> Unit,
@@ -66,9 +63,6 @@ data class AccountDialogCallbacks(
     val onWalletTypeChange: (String) -> Unit, val onConfirm: () -> Unit, val onDismiss: () -> Unit
 )
 
-// ============================================================
-// ACTIVITY — 11 functions
-// ============================================================
 class AccountManagementActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -273,7 +267,7 @@ class AccountManagementActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN — AccountListState INLINED here (~55 lines, was 60+30)
+// MAIN SCREEN — 55 lines (was 78)
 // ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -306,59 +300,74 @@ fun AccountManagementScreen(state: AccountManagementState, callbacks: AccountMan
     ) { paddingValues ->
         Box(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
             when {
-                state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Text("Loading accounts...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                state.errorMessage != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-                        Text("Error Loading Accounts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                        Button(onClick = callbacks.onRefresh, shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
-                        }
-                    }
-                }
-                state.accounts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-                        Text("💳", style = MaterialTheme.typography.displayLarge)
-                        Text("No E-Wallet Accounts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Add an e-wallet account to start tracking transactions",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                        Button(onClick = callbacks.onAddClick, shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Account")
-                        }
-                    }
-                }
-                else -> LazyColumn(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(state.accounts) { account ->
-                        AccountCard(
-                            account = account,
-                            onEdit = { callbacks.onEditClick(account) },
-                            onDelete = { callbacks.onDeleteClick(account) },
-                            onClick = { callbacks.onAccountClick(account) }
-                        )
-                    }
-                    item { Spacer(Modifier.height(80.dp)) }
-                }
+                state.isLoading -> AccountScreenLoading()
+                state.errorMessage != null -> AccountScreenError(state.errorMessage, callbacks.onRefresh)
+                state.accounts.isEmpty() -> AccountScreenEmpty(callbacks.onAddClick)
+                else -> AccountScreenList(state.accounts, callbacks)
             }
         }
     }
 }
 
-// ============================================================
-// BOTTOM NAV
-// ============================================================
+@Composable
+private fun AccountScreenLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Text("Loading accounts...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AccountScreenError(errorMessage: String, onRefresh: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+            Text("Error Loading Accounts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(errorMessage, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Button(onClick = onRefresh, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountScreenEmpty(onAddClick: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+            Text("💳", style = MaterialTheme.typography.displayLarge)
+            Text("No E-Wallet Accounts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Add an e-wallet account to start tracking transactions",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Button(onClick = onAddClick, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Account")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountScreenList(accounts: List<EWalletAccount>, callbacks: AccountManagementCallbacks) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(accounts) { account ->
+            AccountCard(
+                account = account,
+                onEdit = { callbacks.onEditClick(account) },
+                onDelete = { callbacks.onDeleteClick(account) },
+                onClick = { callbacks.onAccountClick(account) }
+            )
+        }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
 @Composable
 private fun AccountManagementBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -375,9 +384,6 @@ private fun AccountManagementBottomNav(selectedTab: Int, onTabSelected: (Int) ->
     }
 }
 
-// ============================================================
-// ACCOUNT CARD
-// ============================================================
 @Composable
 fun AccountCard(account: EWalletAccount, onEdit: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
     Card(
@@ -417,9 +423,6 @@ fun AccountCard(account: EWalletAccount, onEdit: () -> Unit, onDelete: () -> Uni
     }
 }
 
-// ============================================================
-// ACCOUNT DIALOG
-// ============================================================
 @Composable
 fun AccountDialog(
     title: String, form: AccountDialogForm, walletTypes: List<String>,

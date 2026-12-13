@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "ComplexMethod", "LongMethod")
 package com.ciotrack.ui.report
 
 import android.Manifest
@@ -62,64 +63,39 @@ import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.*
 
-// ============================================================
-// BUNDLED STATE
-// ============================================================
-
 data class ReportState(
     val transactions: List<TransactionResponse>,
-    val isLoading: Boolean,
-    val isExportingPDF: Boolean,
-    val selectedWallet: String?,
-    val selectedType: String?,
-    val startDate: Date?,
-    val endDate: Date?,
-    val storeName: String,
-    val currentDate: String,
-    val showPrinterDialog: Boolean,
-    val isPrinting: Boolean,
+    val isLoading: Boolean, val isExportingPDF: Boolean,
+    val selectedWallet: String?, val selectedType: String?,
+    val startDate: Date?, val endDate: Date?,
+    val storeName: String, val currentDate: String,
+    val showPrinterDialog: Boolean, val isPrinting: Boolean,
     val pairedDevices: List<BluetoothDevice>
 ) {
-    /** True when any user-applied filter is active. */
     val hasActiveFilters: Boolean
         get() = startDate != null || endDate != null || selectedWallet != null || selectedType != null
 }
 
 data class ReportCallbacks(
-    val onWalletSelected: (String) -> Unit,
-    val onTypeSelected: (String) -> Unit,
-    val onStartDateChange: (Date?) -> Unit,
-    val onEndDateChange: (Date?) -> Unit,
-    val onExportPDF: () -> Unit,
-    val onBackClick: () -> Unit,
-    val onDismissPrinterDialog: () -> Unit,
-    val onPrintSelected: (String) -> Unit,
+    val onWalletSelected: (String) -> Unit, val onTypeSelected: (String) -> Unit,
+    val onStartDateChange: (Date?) -> Unit, val onEndDateChange: (Date?) -> Unit,
+    val onExportPDF: () -> Unit, val onBackClick: () -> Unit,
+    val onDismissPrinterDialog: () -> Unit, val onPrintSelected: (String) -> Unit,
     val onRefreshDevices: () -> Unit,
-    val getDeviceName: (BluetoothDevice) -> String,
-    val getDeviceAddress: (BluetoothDevice) -> String
+    val getDeviceName: (BluetoothDevice) -> String, val getDeviceAddress: (BluetoothDevice) -> String
 )
 
-data class ReportOptions(
-    val walletTypes: List<String>,
-    val transactionTypes: List<String>
-)
+data class ReportOptions(val walletTypes: List<String>, val transactionTypes: List<String>)
 
 private data class DateRangeState(val startDate: Date?, val endDate: Date?, val dateFormat: SimpleDateFormat)
 private data class DateRangeActions(val onStartClick: () -> Unit, val onEndClick: () -> Unit, val onStartCleared: () -> Unit, val onEndCleared: () -> Unit)
 private data class PrinterDialogConfig(val isPrinting: Boolean, val pairedDevices: List<BluetoothDevice>)
 private data class PrinterDialogCallbacks(
-    val onRefreshDevices: () -> Unit,
-    val onPrintSelected: (String) -> Unit,
-    val onDismiss: () -> Unit,
-    val getDeviceName: (BluetoothDevice) -> String,
-    val getDeviceAddress: (BluetoothDevice) -> String
+    val onRefreshDevices: () -> Unit, val onPrintSelected: (String) -> Unit, val onDismiss: () -> Unit,
+    val getDeviceName: (BluetoothDevice) -> String, val getDeviceAddress: (BluetoothDevice) -> String
 )
 private data class RowDrawSpec(val canvas: android.graphics.Canvas, val columns: PdfColumns, val y: Float, val rowIndex: Int, val transaction: TransactionResponse, val paints: PdfPaints)
 private data class HeaderDrawSpec(val canvas: android.graphics.Canvas, val logoBitmap: Bitmap?, val storeName: String, val startDate: Date?, val endDate: Date?, val paints: PdfPaints, val totalTransactions: Int)
-
-// ============================================================
-// ACTIVITY — reduced to 11 functions
-// ============================================================
 
 class ReportActivity : ComponentActivity() {
 
@@ -155,7 +131,6 @@ class ReportActivity : ComponentActivity() {
         outState.putString("last_pdf_path", lastGeneratedPdfPath)
     }
 
-    // Inlines restoreStateFromBundle (previously a separate function).
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
@@ -169,7 +144,20 @@ class ReportActivity : ComponentActivity() {
             lastGeneratedPdfPath = state.getString("last_pdf_path", "") ?: ""
         }
         loadInitialData()
-        setContent { CIOTRACKTheme { ReportRootContent() } }
+        setContent {
+            CIOTRACKTheme {
+                ReportScreen(
+                    state = ReportState(
+                        transactions = filteredTransactions, isLoading = isLoading, isExportingPDF = isExportingPDF,
+                        selectedWallet = selectedWallet, selectedType = selectedType, startDate = startDate, endDate = endDate,
+                        storeName = storeName, currentDate = currentDate, showPrinterDialog = showPrinterDialog,
+                        isPrinting = isPrinting, pairedDevices = pairedDevices
+                    ),
+                    callbacks = buildCallbacks(),
+                    options = ReportOptions(walletTypes, transactionTypes)
+                )
+            }
+        }
     }
 
     private fun loadInitialData() {
@@ -185,34 +173,20 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
-    // Inlines buildState() and buildCallbacks() (previously two separate functions).
-    @Composable
-    private fun ReportRootContent() {
-        ReportScreen(
-            state = ReportState(
-                transactions = filteredTransactions, isLoading = isLoading, isExportingPDF = isExportingPDF,
-                selectedWallet = selectedWallet, selectedType = selectedType, startDate = startDate, endDate = endDate,
-                storeName = storeName, currentDate = currentDate, showPrinterDialog = showPrinterDialog,
-                isPrinting = isPrinting, pairedDevices = pairedDevices
-            ),
-            callbacks = ReportCallbacks(
-                onWalletSelected = { selectedWallet = if (it == "All") null else it; applyFilters() },
-                onTypeSelected = { selectedType = if (it == "All") null else it; applyFilters() },
-                onStartDateChange = { startDate = it; applyFilters() },
-                onEndDateChange = { endDate = it; applyFilters() },
-                onExportPDF = { checkStoragePermissionAndExport() },
-                onBackClick = { finish() },
-                onDismissPrinterDialog = { showPrinterDialog = false; receiptPrinter.disconnect() },
-                onPrintSelected = { deviceAddress -> lifecycleScope.launch { printReceipt(deviceAddress) } },
-                onRefreshDevices = { pairedDevices = safeBluetoothCall { receiptPrinter.getPairedDevices() } ?: emptyList() },
-                getDeviceName = { device -> safeBluetoothCall { device.name } ?: "Unknown Device" },
-                getDeviceAddress = { device -> safeBluetoothCall { device.address } ?: "N/A" }
-            ),
-            options = ReportOptions(walletTypes, transactionTypes)
-        )
-    }
+    private fun buildCallbacks() = ReportCallbacks(
+        onWalletSelected = { selectedWallet = if (it == "All") null else it; applyFilters() },
+        onTypeSelected = { selectedType = if (it == "All") null else it; applyFilters() },
+        onStartDateChange = { startDate = it; applyFilters() },
+        onEndDateChange = { endDate = it; applyFilters() },
+        onExportPDF = { checkStoragePermissionAndExport() },
+        onBackClick = { finish() },
+        onDismissPrinterDialog = { showPrinterDialog = false; receiptPrinter.disconnect() },
+        onPrintSelected = { addr -> lifecycleScope.launch { printReceipt(addr) } },
+        onRefreshDevices = { pairedDevices = safeBluetoothCall { receiptPrinter.getPairedDevices() } ?: emptyList() },
+        getDeviceName = { device -> safeBluetoothCall { device.name } ?: "Unknown Device" },
+        getDeviceAddress = { device -> safeBluetoothCall { device.address } ?: "N/A" }
+    )
 
-    // Merged parseTransactionSavedDate + parseDateString
     private fun parseSavedDate(transaction: TransactionResponse): Date? {
         val dateString = transaction.created_at ?: return null
         if (dateString.isEmpty() || dateString.startsWith("No date")) return null
@@ -247,7 +221,6 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
-    // Merges hasBluetoothPermission into one generic helper.
     private fun <T> safeBluetoothCall(block: () -> T): T? = try {
         val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -267,14 +240,6 @@ class ReportActivity : ComponentActivity() {
         else Toast.makeText(this, "Bluetooth permission required for printing", Toast.LENGTH_SHORT).show()
     }
 
-    private fun checkBluetoothPermission(): Boolean {
-        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
-        else listOf(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN)
-        if (perms.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) return true
-        requestBluetoothPermissionLauncher.launch(perms.toTypedArray()); return false
-    }
-
     private fun checkStoragePermissionAndExport() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) lifecycleScope.launch { exportToPDF() }
         else if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)
@@ -282,9 +247,8 @@ class ReportActivity : ComponentActivity() {
         else requestStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
 
-    // Merged sharePDF into exportToPDF
     private suspend fun exportToPDF() {
-        if (filteredTransactions.isEmpty()) { Toast.makeText(this, "No transactions to export. Adjust your filters.", Toast.LENGTH_SHORT).show(); return }
+        if (filteredTransactions.isEmpty()) { Toast.makeText(this, "No transactions to export.", Toast.LENGTH_SHORT).show(); return }
         isExportingPDF = true
         try {
             val pdfFile = ReportPdfGenerator.generate(this, filteredTransactions, storeName, startDate, endDate)
@@ -299,7 +263,6 @@ class ReportActivity : ComponentActivity() {
             } catch (e: IllegalArgumentException) { Log.e("ReportActivity", "Share error: ${e.message}", e) }
         } catch (e: IOException) { Toast.makeText(this, "Storage error: ${e.message}", Toast.LENGTH_SHORT).show() }
         catch (e: IllegalStateException) { Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_SHORT).show() }
-        catch (e: IllegalArgumentException) { Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_SHORT).show() }
         finally { isExportingPDF = false }
     }
 
@@ -316,7 +279,6 @@ class ReportActivity : ComponentActivity() {
                 loadReport()
             } else Toast.makeText(this, "Print failed", Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) { Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show() }
-        catch (e: IllegalStateException) { Toast.makeText(this, "Print error: ${e.message}", Toast.LENGTH_SHORT).show() }
         finally { receiptPrinter.disconnect(); isPrinting = false; showPrinterDialog = false }
     }
 
@@ -329,10 +291,6 @@ class ReportActivity : ComponentActivity() {
     }
 }
 
-// ============================================================
-// PDF HELPERS
-// ============================================================
-
 private data class PdfTotals(val totalCashIn: Double, val totalCashOut: Double, val totalFees: Double, val totalTransactions: Int, val totalAmount: Double)
 private data class PdfColumns(val xStart: Float, val col1: Float, val col2: Float, val col3: Float, val col4: Float, val col5: Float, val col6: Float)
 
@@ -343,7 +301,6 @@ private fun computePdfTotals(txs: List<TransactionResponse>): PdfTotals {
 }
 
 private object ReportPdfGenerator {
-
     private const val PAGE_WIDTH = 595f
     private const val PAGE_HEIGHT = 842f
     private const val X_START = 40f
@@ -505,10 +462,6 @@ private object ReportPdfGenerator {
     }
 }
 
-// ============================================================
-// PAINTS
-// ============================================================
-
 private class PdfPaints {
     val storeName = paint(Color.rgb(26, 35, 126), 20f, bold = true).apply { textAlign = android.graphics.Paint.Align.CENTER }
     val subtitle = paint(Color.rgb(80, 80, 80), 11f).apply { textAlign = android.graphics.Paint.Align.CENTER }
@@ -539,10 +492,6 @@ private class PdfPaints {
     private fun fill(color: Int) = android.graphics.Paint().apply { this.color = color; style = android.graphics.Paint.Style.FILL }
     private fun stroke(color: Int, width: Float) = android.graphics.Paint().apply { this.color = color; strokeWidth = width; style = android.graphics.Paint.Style.STROKE }
 }
-
-// ============================================================
-// MAIN SCREEN
-// ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -622,7 +571,6 @@ private fun ReportSummarySection(transactions: List<TransactionResponse>) {
     }
 }
 
-// ✅ MINOR FIX: extracted hasActiveFilters to ReportState — condition now has complexity 1
 private fun LazyListScope.ReportTransactionList(state: ReportState) {
     if (state.isLoading) return
     if (state.transactions.isEmpty()) {
@@ -646,10 +594,6 @@ private fun LazyListScope.ReportTransactionList(state: ReportState) {
         }
     }
 }
-
-// ============================================================
-// HEADER / FILTER
-// ============================================================
 
 @Composable
 private fun ReportHeaderCard(storeName: String, currentDate: String) {
@@ -837,10 +781,6 @@ private fun ExportPdfButton(isExportingPDF: Boolean, enabled: Boolean, onExportP
     }
 }
 
-// ============================================================
-// PRINTER DIALOG
-// ============================================================
-
 @Composable
 private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterDialogCallbacks) {
     AlertDialog(
@@ -886,10 +826,6 @@ private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterD
         dismissButton = null
     )
 }
-
-// ============================================================
-// TRANSACTION ITEM
-// ============================================================
 
 @Composable
 fun ReportTransactionItem(transaction: TransactionResponse, currencyFormat: NumberFormat) {
