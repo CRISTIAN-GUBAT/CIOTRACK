@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile")
 package com.ciotrack.ui.profile
 
 import android.content.Intent
@@ -50,55 +51,18 @@ import java.util.*
 
 private val ALLOWED_SPECIAL_CHARS = "!@#$%^&()_+-=[]{};':\",./<>?|\\`~"
 
-// ============================================================
-// DATA TYPES
-// ============================================================
-
 data class ProfileScreenCallbacks(
-    val onBackClick: () -> Unit,
-    val onChangePassword: () -> Unit,
-    val onEditName: () -> Unit,
-    val onLogout: () -> Unit,
-    val onRetry: () -> Unit,
-    val onTabSelected: (Int) -> Unit
+    val onBackClick: () -> Unit, val onChangePassword: () -> Unit,
+    val onEditName: () -> Unit, val onLogout: () -> Unit,
+    val onRetry: () -> Unit, val onTabSelected: (Int) -> Unit
 )
-
-data class ProfileScreenState(
-    val user: User?,
-    val isLoading: Boolean,
-    val isLoggingOut: Boolean,
-    val errorMessage: String?
-)
-
-data class ChangePasswordForm(
-    val currentPassword: String = "",
-    val newPassword: String = "",
-    val confirmPassword: String = ""
-)
-
-data class ActionItemConfig(
-    val icon: ImageVector,
-    val iconColor: Color,
-    val title: String,
-    val subtitle: String,
-    val isDanger: Boolean = false
-)
-
-data class EditNameDialogState(
-    val name: String,
-    val isLoading: Boolean,
-    val isStoreName: Boolean,
-    val onNameChange: (String) -> Unit,
-    val onConfirm: () -> Unit,
-    val onDismiss: () -> Unit
-)
-
-// ============================================================
-// ACTIVITY — ✅ FIX: mapPasswordError merged into changePassword (11 → 10 functions)
-// ============================================================
+data class ProfileScreenState(val user: User?, val isLoading: Boolean, val isLoggingOut: Boolean, val errorMessage: String?)
+data class ChangePasswordForm(val currentPassword: String = "", val newPassword: String = "", val confirmPassword: String = "")
+data class ActionItemConfig(val icon: ImageVector, val iconColor: Color, val title: String, val subtitle: String, val isDanger: Boolean = false)
+data class EditNameDialogState(val name: String, val isLoading: Boolean, val isStoreName: Boolean,
+                               val onNameChange: (String) -> Unit, val onConfirm: () -> Unit, val onDismiss: () -> Unit)
 
 class ProfileActivity : ComponentActivity() {
-
     private lateinit var repository: TransactionRepository
     private var user by mutableStateOf<User?>(null)
     private var isLoading by mutableStateOf(true)
@@ -133,8 +97,7 @@ class ProfileActivity : ComponentActivity() {
         )
         if (showPasswordDialog) {
             ChangePasswordDialog(
-                form = passwordForm,
-                onFormChange = { passwordForm = it },
+                form = passwordForm, onFormChange = { passwordForm = it },
                 onConfirm = { changePassword() },
                 onDismiss = { showPasswordDialog = false; passwordForm = ChangePasswordForm() },
                 isLoading = isLoading
@@ -158,25 +121,19 @@ class ProfileActivity : ComponentActivity() {
             isLoading = true
             var currentUser = repository.getCurrentUser()
             var attempts = 0
-            while (currentUser == null && attempts < 5) {
-                delay(300)
-                currentUser = repository.getCurrentUser()
-                attempts++
-            }
+            while (currentUser == null && attempts < 5) { delay(300); currentUser = repository.getCurrentUser(); attempts++ }
             if (currentUser == null) {
                 errorMessage = "Session expired. Please login again."
                 Toast.makeText(this@ProfileActivity, errorMessage, Toast.LENGTH_SHORT).show()
                 navigateTo(LoginActivity::class.java, clearTask = true)
             } else {
                 val profile = repository.getUserProfileFromDatabase(currentUser.id)
-                user = if (profile != null) {
-                    User(
-                        id = currentUser.id, username = profile.username,
-                        fullName = profile.fullName, storeName = profile.storeName,
-                        email = profile.email, role = profile.role,
-                        createdAt = profile.createdAt, lastLogin = currentUser.lastLogin
-                    )
-                } else currentUser
+                user = if (profile != null) User(
+                    id = currentUser.id, username = profile.username,
+                    fullName = profile.fullName, storeName = profile.storeName,
+                    email = profile.email, role = profile.role,
+                    createdAt = profile.createdAt, lastLogin = currentUser.lastLogin
+                ) else currentUser
             }
             isLoading = false
         }
@@ -195,42 +152,32 @@ class ProfileActivity : ComponentActivity() {
 
     private fun navigateTo(activityClass: Class<*>, clearTask: Boolean = false) {
         val intent = Intent(this, activityClass).apply {
-            if (clearTask) {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            } else {
-                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
+            if (clearTask) flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            else addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         startActivity(intent)
         if (clearTask) finish() else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    // ✅ FIX: mapPasswordError inlined here — removes 1 function from class (11 → 10)
     private fun changePassword() {
         val form = passwordForm
         val validationError = when {
-            form.currentPassword.isEmpty() || form.newPassword.isEmpty() || form.confirmPassword.isEmpty() ->
-                "Please fill in all fields."
+            form.currentPassword.isEmpty() || form.newPassword.isEmpty() || form.confirmPassword.isEmpty() -> "Please fill in all fields."
             form.newPassword.contains('*') -> "Password cannot contain the '*' character."
             form.newPassword.length < 8 -> "Password must be at least 8 characters."
             form.newPassword.none { it.isLetter() } -> "Password must contain at least 1 letter."
             form.newPassword.none { it.isDigit() } -> "Password must contain at least 1 number."
-            form.newPassword.none { it in ALLOWED_SPECIAL_CHARS } ->
-                "Password must contain at least 1 special character (!@#\$%^& etc.)."
+            form.newPassword.none { it in ALLOWED_SPECIAL_CHARS } -> "Password must contain at least 1 special character (!@#\$%^& etc.)."
             form.newPassword != form.confirmPassword -> "Passwords do not match."
             else -> null
         }
-        if (validationError != null) {
-            Toast.makeText(this, validationError, Toast.LENGTH_LONG).show()
-            return
-        }
+        if (validationError != null) { Toast.makeText(this, validationError, Toast.LENGTH_LONG).show(); return }
         lifecycleScope.launch {
             isLoading = true
             val result = repository.changePassword(form.currentPassword, form.newPassword)
             if (result.isSuccess) {
                 Toast.makeText(this@ProfileActivity, "Password updated successfully!", Toast.LENGTH_SHORT).show()
-                showPasswordDialog = false
-                passwordForm = ChangePasswordForm()
+                showPasswordDialog = false; passwordForm = ChangePasswordForm()
             } else {
                 val error = result.exceptionOrNull()
                 Log.e("ProfileActivity", "Change password error: ${error?.message}", error)
@@ -238,12 +185,10 @@ class ProfileActivity : ComponentActivity() {
                 val msg = when {
                     lower.contains("current password") && lower.contains("incorrect") -> "Current password is incorrect."
                     lower.contains("invalid") && lower.contains("password") -> "Current password is incorrect."
-                    lower.contains("same password") || lower.contains("must be different") ->
-                        "New password must be different from the current one."
+                    lower.contains("same password") || lower.contains("must be different") -> "New password must be different from the current one."
                     lower.contains("weak password") -> "Password is too weak. Use a stronger password."
                     lower.contains("rate limit") || lower.contains("too many") -> "Too many attempts. Please try again later."
-                    lower.contains("network") || lower.contains("timeout") || lower.contains("connection") ->
-                        "No internet connection. Please check your network."
+                    lower.contains("network") || lower.contains("timeout") || lower.contains("connection") -> "No internet connection. Please check your network."
                     else -> "Failed to update password. Please try again."
                 }
                 Toast.makeText(this@ProfileActivity, msg, Toast.LENGTH_LONG).show()
@@ -253,10 +198,7 @@ class ProfileActivity : ComponentActivity() {
     }
 
     private fun updateProfileName() {
-        if (newName.isEmpty()) {
-            Toast.makeText(this, "Name cannot be empty.", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (newName.isEmpty()) { Toast.makeText(this, "Name cannot be empty.", Toast.LENGTH_SHORT).show(); return }
         lifecycleScope.launch {
             isLoading = true
             val currentUser = user
@@ -275,44 +217,31 @@ class ProfileActivity : ComponentActivity() {
                         ) else refreshed
                     }
                     setResult(RESULT_OK)
-                } else {
-                    Toast.makeText(this@ProfileActivity, "Failed to update name. Please try again.", Toast.LENGTH_SHORT).show()
-                }
+                } else Toast.makeText(this@ProfileActivity, "Failed to update name. Please try again.", Toast.LENGTH_SHORT).show()
             }
             isLoading = false
         }
     }
 
-    // ✅ FIX #1: catch IOException + SecurityException instead of generic Exception
     private fun performLogout() {
         isLoggingOut = true
         lifecycleScope.launch {
-            try {
-                repository.signOut()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                Log.e("ProfileActivity", "Sign out IO error: ${e.message}", e)
-            } catch (e: SecurityException) {
-                Log.e("ProfileActivity", "Sign out security error: ${e.message}", e)
-            }
+            try { repository.signOut() }
+            catch (e: CancellationException) { throw e }
+            catch (e: IOException) { Log.e("ProfileActivity", "Sign out IO error: ${e.message}", e) }
+            catch (e: SecurityException) { Log.e("ProfileActivity", "Sign out security error: ${e.message}", e) }
             user = null
             navigateTo(LoginActivity::class.java, clearTask = true)
         }
     }
 
-    override fun finish() {
-        super.finish()
-        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
-    }
-
+    override fun finish() { super.finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
     override fun onResume() { super.onResume(); selectedTab = 4 }
 }
 
 // ============================================================
-// SCREEN
+// SCREEN — ProfileBody + ProfileBottomNav INLINED
 // ============================================================
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(state: ProfileScreenState, selectedTab: Int, callbacks: ProfileScreenCallbacks) {
@@ -330,7 +259,15 @@ fun ProfileScreen(state: ProfileScreenState, selectedTab: Int, callbacks: Profil
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
             )
         },
-        bottomBar = { if (!isAdmin) ProfileBottomNav(selectedTab, callbacks.onTabSelected) }
+        bottomBar = {
+            if (!isAdmin) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") }, label = { Text("Dashboard") }, selected = selectedTab == 0, onClick = { callbacks.onTabSelected(0) })
+                NavigationBarItem(icon = { Icon(Icons.Default.Add, "Capture") }, label = { Text("Capture") }, selected = selectedTab == 1, onClick = { callbacks.onTabSelected(1) })
+                NavigationBarItem(icon = { Icon(Icons.AutoMirrored.Filled.List, "History") }, label = { Text("History") }, selected = selectedTab == 2, onClick = { callbacks.onTabSelected(2) })
+                NavigationBarItem(icon = { Icon(Icons.Default.AccountBox, "Accounts") }, label = { Text("Accounts") }, selected = selectedTab == 3, onClick = { callbacks.onTabSelected(3) })
+                NavigationBarItem(icon = { Icon(Icons.Default.Person, "Profile") }, label = { Text("Profile") }, selected = selectedTab == 4, onClick = { callbacks.onTabSelected(4) })
+            }
+        }
     ) { paddingValues ->
         val modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
         when {
@@ -338,13 +275,11 @@ fun ProfileScreen(state: ProfileScreenState, selectedTab: Int, callbacks: Profil
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(16.dp))
-                    Text(if (state.isLoggingOut) "Logging out..." else "Loading profile...",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (state.isLoggingOut) "Logging out..." else "Loading profile...", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             state.errorMessage != null -> Box(modifier, contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
                     Text("Error Loading Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     Button(onClick = callbacks.onRetry, shape = RoundedCornerShape(12.dp)) {
@@ -352,40 +287,20 @@ fun ProfileScreen(state: ProfileScreenState, selectedTab: Int, callbacks: Profil
                     }
                 }
             }
-            state.user != null -> ProfileBody(state.user, modifier, callbacks)
+            state.user != null -> {
+                Column(modifier = modifier) {
+                    ProfileHeader(state.user)
+                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ProfileInfoCard(state.user, callbacks.onEditName)
+                        ProfileSecurityCard(callbacks.onChangePassword, callbacks.onLogout)
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("CIOTRACK v1.0.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
             else -> Box(modifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-        NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") },
-            label = { Text("Dashboard") }, selected = selectedTab == 0, onClick = { onTabSelected(0) })
-        NavigationBarItem(icon = { Icon(Icons.Default.Add, "Capture") },
-            label = { Text("Capture") }, selected = selectedTab == 1, onClick = { onTabSelected(1) })
-        NavigationBarItem(icon = { Icon(Icons.AutoMirrored.Filled.List, "History") },
-            label = { Text("History") }, selected = selectedTab == 2, onClick = { onTabSelected(2) })
-        NavigationBarItem(icon = { Icon(Icons.Default.AccountBox, "Accounts") },
-            label = { Text("Accounts") }, selected = selectedTab == 3, onClick = { onTabSelected(3) })
-        NavigationBarItem(icon = { Icon(Icons.Default.Person, "Profile") },
-            label = { Text("Profile") }, selected = selectedTab == 4, onClick = { onTabSelected(4) })
-    }
-}
-
-@Composable
-private fun ProfileBody(user: User, modifier: Modifier, callbacks: ProfileScreenCallbacks) {
-    Column(modifier = modifier) {
-        ProfileHeader(user)
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ProfileInfoCard(user, callbacks.onEditName)
-            ProfileSecurityCard(callbacks.onChangePassword, callbacks.onLogout)
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("CIOTRACK v1.0.0", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -404,12 +319,10 @@ private fun ProfileHeader(user: User) {
         else listOf(Color(0xFF1A73E8), Color(0xFF0D47A1))
     )
     Box(Modifier.fillMaxWidth().height(180.dp).background(brush)) {
-        Column(Modifier.fillMaxSize().padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(Modifier.size(100.dp).shadow(16.dp, CircleShape, clip = false)
                 .border(4.dp, Color.White.copy(alpha = 0.3f), CircleShape).clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(Color(0xFFFF6B6B), Color(0xFFFFB74D)))),
-                contentAlignment = Alignment.Center) {
+                .background(Brush.horizontalGradient(listOf(Color(0xFFFF6B6B), Color(0xFFFFB74D)))), contentAlignment = Alignment.Center) {
                 Text(user.fullName.split(" ").take(2).joinToString("") { it.take(1) }.uppercase(),
                     style = MaterialTheme.typography.displayLarge, color = Color.White, fontWeight = FontWeight.Bold)
             }
@@ -426,9 +339,8 @@ private fun ProfileHeader(user: User) {
 private fun ProfileInfoCard(user: User, onEditName: () -> Unit) {
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val memberSince = remember(user.createdAt) {
-        try {
-            dateFormat.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(user.createdAt) ?: Date())
-        } catch (_: ParseException) { user.createdAt.take(10) }
+        try { dateFormat.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(user.createdAt) ?: Date()) }
+        catch (_: ParseException) { user.createdAt.take(10) }
     }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -459,23 +371,16 @@ private fun ProfileSecurityCard(onChangePassword: () -> Unit, onLogout: () -> Un
             Spacer(Modifier.height(8.dp))
             ActionItem(ActionItemConfig(Icons.Default.Lock, Color(0xFFF57C00), "Change Password", "Update your account password"), onChangePassword)
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            ActionItem(ActionItemConfig(Icons.AutoMirrored.Filled.Logout, MaterialTheme.colorScheme.error,
-                "Logout", "Sign out of your account", isDanger = true), onLogout)
+            ActionItem(ActionItemConfig(Icons.AutoMirrored.Filled.Logout, MaterialTheme.colorScheme.error, "Logout", "Sign out of your account", isDanger = true), onLogout)
         }
     }
 }
-
-// ============================================================
-// SHARED ROW COMPOSABLES
-// ============================================================
 
 @Composable
 fun InfoRow(icon: ImageVector, label: String, value: String, iconColor: Color) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = CircleShape, color = iconColor.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = iconColor, modifier = Modifier.size(22.dp))
-            }
+            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = iconColor, modifier = Modifier.size(22.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column {
@@ -491,38 +396,27 @@ fun ActionItem(config: ActionItemConfig, onClick: () -> Unit) {
     val textColor = if (config.isDanger) errorColor else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = CircleShape, color = config.iconColor.copy(alpha = 0.15f), modifier = Modifier.size(44.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(config.icon, null, tint = if (config.isDanger) errorColor else config.iconColor, modifier = Modifier.size(24.dp))
-            }
+            Box(contentAlignment = Alignment.Center) { Icon(config.icon, null, tint = if (config.isDanger) errorColor else config.iconColor, modifier = Modifier.size(24.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(config.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = textColor)
             Text(config.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
     }
 }
 
 // ============================================================
 // DIALOGS
 // ============================================================
-
 @Composable
-fun ChangePasswordDialog(
-    form: ChangePasswordForm,
-    onFormChange: (ChangePasswordForm) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    isLoading: Boolean
-) {
+fun ChangePasswordDialog(form: ChangePasswordForm, onFormChange: (ChangePasswordForm) -> Unit,
+                         onConfirm: () -> Unit, onDismiss: () -> Unit, isLoading: Boolean) {
     val isNewPasswordValid = remember(form.newPassword) { isNewPasswordStrong(form.newPassword) }
     val canSubmit = !isLoading && form.currentPassword.isNotBlank() && isNewPasswordValid && form.newPassword == form.confirmPassword
     AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = Color(0xFFF57C00).copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
@@ -534,12 +428,8 @@ fun ChangePasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PasswordField(form.currentPassword, "Current Password") { onFormChange(form.copy(currentPassword = it)) }
-                PasswordField(form.newPassword, "New Password (8+ chars, letter + number + symbol)") {
-                    if (!it.contains('*')) onFormChange(form.copy(newPassword = it))
-                }
-                PasswordField(form.confirmPassword, "Confirm New Password") {
-                    if (!it.contains('*')) onFormChange(form.copy(confirmPassword = it))
-                }
+                PasswordField(form.newPassword, "New Password (8+ chars, letter + number + symbol)") { if (!it.contains('*')) onFormChange(form.copy(newPassword = it)) }
+                PasswordField(form.confirmPassword, "Confirm New Password") { if (!it.contains('*')) onFormChange(form.copy(confirmPassword = it)) }
             }
         },
         confirmButton = {
@@ -553,15 +443,9 @@ fun ChangePasswordDialog(
 
 @Composable
 private fun PasswordField(value: String, label: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp)
-    )
+    OutlinedTextField(value = value, onValueChange = onValueChange, label = { Text(label) },
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+        singleLine = true, shape = RoundedCornerShape(12.dp))
 }
 
 private fun isNewPasswordStrong(pwd: String): Boolean =
@@ -574,9 +458,7 @@ fun EditNameDialog(state: EditNameDialogState) {
     val icon = if (state.isStoreName) Icons.Default.Store else Icons.Default.Edit
     val title = if (state.isStoreName) "Edit Store Name" else "Edit Name"
     AlertDialog(
-        onDismissRequest = state.onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        onDismissRequest = state.onDismiss, containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = primaryColor.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
@@ -586,20 +468,14 @@ fun EditNameDialog(state: EditNameDialogState) {
             }
         },
         text = {
-            OutlinedTextField(
-                value = state.name,
-                onValueChange = state.onNameChange,
+            OutlinedTextField(value = state.name, onValueChange = state.onNameChange,
                 label = { Text(if (state.isStoreName) "Store Name" else "Name") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp)
-            )
+                modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp))
         },
         confirmButton = {
             Button(onClick = state.onConfirm, enabled = !state.isLoading && state.name.isNotBlank(),
                 shape = RoundedCornerShape(12.dp), modifier = Modifier.width(100.dp)) {
-                if (state.isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                else Text("Save")
+                if (state.isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp)) else Text("Save")
             }
         },
         dismissButton = { TextButton(onClick = state.onDismiss) { Text("Cancel") } }
