@@ -494,6 +494,7 @@ private fun HistoryFilterDialog(
     )
 }
 
+// ✅ FIX: TransactionCard split into 4 composables — main function now ~22 lines
 @Composable
 fun TransactionCard(transaction: TransactionResponse, currencyFormat: NumberFormat, onClick: () -> Unit) {
     val isCashIn = transaction.transaction_type == "cash-in"
@@ -505,59 +506,79 @@ fun TransactionCard(transaction: TransactionResponse, currencyFormat: NumberForm
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(transaction.customer_name ?: "Unknown Customer",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.width(8.dp))
-                Surface(shape = RoundedCornerShape(4.dp),
-                    color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)) {
-                    Text(if (isCashIn) "Cash In" else "Cash Out",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
-                        color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
-                }
-            }
+            TransactionCardHeader(transaction, isCashIn)
             Spacer(Modifier.height(4.dp))
             Text(transaction.reference_number, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(transaction.wallet_type, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
-                if (hasValidDate && displayDate.isNotEmpty()) {
-                    Text("•", style = MaterialTheme.typography.bodySmall)
-                    Text(displayDate, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
+            TransactionCardMeta(transaction, hasValidDate, displayDate)
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("${if (isCashIn) "+" else "-"}${currencyFormat.format(transaction.amount)}",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (transaction.service_fee > 0) {
-                        Text("Fee: ${currencyFormat.format(transaction.service_fee)}",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    val (bg, tc) = when (transaction.status.lowercase()) {
-                        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
-                        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
-                        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
-                        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
-                        Text(transaction.status.replaceFirstChar { it.uppercase() },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = tc)
-                    }
-                }
-            }
+            TransactionCardFooter(transaction, isCashIn, currencyFormat)
         }
+    }
+}
+
+@Composable
+private fun TransactionCardHeader(transaction: TransactionResponse, isCashIn: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(transaction.customer_name ?: "Unknown Customer",
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Spacer(Modifier.width(8.dp))
+        Surface(shape = RoundedCornerShape(4.dp),
+            color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)) {
+            Text(if (isCashIn) "Cash In" else "Cash Out",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
+        }
+    }
+}
+
+@Composable
+private fun TransactionCardMeta(transaction: TransactionResponse, hasValidDate: Boolean, displayDate: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(transaction.wallet_type, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+        if (hasValidDate && displayDate.isNotEmpty()) {
+            Text("•", style = MaterialTheme.typography.bodySmall)
+            Text(displayDate, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun TransactionCardFooter(transaction: TransactionResponse, isCashIn: Boolean, currencyFormat: NumberFormat) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("${if (isCashIn) "+" else "-"}${currencyFormat.format(transaction.amount)}",
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (transaction.service_fee > 0) {
+                Text("Fee: ${currencyFormat.format(transaction.service_fee)}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            TransactionStatusPill(transaction.status)
+        }
+    }
+}
+
+@Composable
+private fun TransactionStatusPill(status: String) {
+    val (bg, tc) = when (status.lowercase()) {
+        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
+        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
+        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
+        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
+        Text(status.replaceFirstChar { it.uppercase() },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = tc)
     }
 }
