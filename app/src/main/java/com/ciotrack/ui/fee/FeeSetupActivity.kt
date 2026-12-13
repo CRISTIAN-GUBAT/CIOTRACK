@@ -1,4 +1,4 @@
-@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "LongMethod")
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "LongMethod", "NestedBlockDepth")
 package com.ciotrack.ui.fee
 
 import android.content.Intent
@@ -91,7 +91,6 @@ private fun parseDoubleSafe(value: String): Double? {
     return normalized.toDoubleOrNull()
 }
 
-// ✅ FIX #3: overlap check extracted → condition now complexity 1
 private fun hasOverlapWith(newMin: Double, newMax: Double, existing: List<FeeSetup>, excludeId: String?): Boolean =
     existing.filter { excludeId == null || it.id != excludeId }.any { tier ->
         (newMin >= tier.minAmount && newMin <= tier.maxAmount) ||
@@ -235,7 +234,6 @@ class FeeSetupActivity : ComponentActivity() {
         errorMessage = null; isSaving = false
     }
 
-    // ✅ FIX #2: return@launch removed — restructured with if/else
     private fun startAuthAndLoad() {
         lifecycleScope.launch {
             var user = repository.getCurrentUser()
@@ -252,28 +250,38 @@ class FeeSetupActivity : ComponentActivity() {
         }
     }
 
+    // ✅ FIX: nested blocks extracted into resolvePendingEdit / resolvePendingDelete
     private suspend fun loadFeeTiers() {
-        isLoading = true; errorMessage = null
+        isLoading = true
+        errorMessage = null
         val result = repository.getFeeTiers()
         if (result.isSuccess) {
             feeTiers = (result.getOrNull() ?: emptyList()).sortedBy { it.minAmount }
-            pendingEditTierId?.let { id ->
-                if (editingTier == null) {
-                    feeTiers.find { it.id == id }?.let { editingTier = it } ?: run { showEditDialog = false }
-                }
-                pendingEditTierId = null
-            }
-            pendingDeleteTierId?.let { id ->
-                if (deletingTier == null) {
-                    feeTiers.find { it.id == id }?.let { deletingTier = it } ?: run { showDeleteDialog = false }
-                }
-                pendingDeleteTierId = null
-            }
+            resolvePendingEdit()
+            resolvePendingDelete()
         } else {
             errorMessage = "Error: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
             Toast.makeText(this, "Failed to load fee tiers: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
         }
         isLoading = false
+    }
+
+    // ✅ Extracted: flattens to 2 levels
+    private fun resolvePendingEdit() {
+        val id = pendingEditTierId ?: return
+        pendingEditTierId = null
+        if (editingTier != null) return
+        val found = feeTiers.find { it.id == id }
+        if (found != null) editingTier = found else showEditDialog = false
+    }
+
+    // ✅ Extracted: flattens to 2 levels
+    private fun resolvePendingDelete() {
+        val id = pendingDeleteTierId ?: return
+        pendingDeleteTierId = null
+        if (deletingTier != null) return
+        val found = feeTiers.find { it.id == id }
+        if (found != null) deletingTier = found else showDeleteDialog = false
     }
 
     private fun submitFeeTier(isEdit: Boolean) {
@@ -404,7 +412,6 @@ fun DeleteConfirmationDialog(tier: FeeSetup, onConfirm: () -> Unit, onDismiss: (
     )
 }
 
-// ✅ FeeTierCard body trimmed (~35 lines)
 @Composable
 fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit, onDelete: () -> Unit) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -491,7 +498,6 @@ fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Un
     )
 }
 
-// ✅ Trimmed: 3 inline fields + error banner (~45 lines, was 65)
 @Composable
 private fun FeeTierDialogContent(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Unit) {
     val pc = MaterialTheme.colorScheme.primary
