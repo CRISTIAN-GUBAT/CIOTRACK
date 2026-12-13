@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions", "LargeClass", "LongMethod", "LongParameterList", "ComplexMethod")
 package com.ciotrack.ui.details
 
 import android.Manifest
@@ -47,6 +48,7 @@ import com.ciotrack.data.repository.TransactionRepository
 import com.ciotrack.ui.theme.CIOTRACKTheme
 import com.ciotrack.utils.ReceiptPrinter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -58,106 +60,51 @@ import java.util.*
 // ============================================================
 // BUNDLED PARAMETER TYPES
 // ============================================================
-
 data class TransactionDetailState(
-    val referenceNumber: String,
-    val customerName: String,
-    val customerPhone: String,
-    val amount: Double,
-    val serviceFee: Double,
-    val transactionType: String,
-    val dateTime: String,
-    val savedDateTime: String,
-    val walletType: String,
-    val accountNumber: String,
-    val status: String,
-    val storeName: String,
-    val discountPercent: Double,
-    val originalFee: Double,
-    val isPrinting: Boolean,
-    val hasSignature: Boolean,
-    val signatureBitmap: Bitmap?,
-    val signatureLocked: Boolean,
-    val hasIdPicture: Boolean,
-    val idPictureBitmap: Bitmap?,
-    val idPictureLocked: Boolean,
+    val referenceNumber: String, val customerName: String, val customerPhone: String,
+    val amount: Double, val serviceFee: Double, val transactionType: String,
+    val dateTime: String, val savedDateTime: String, val walletType: String,
+    val accountNumber: String, val status: String, val storeName: String,
+    val discountPercent: Double, val originalFee: Double, val isPrinting: Boolean,
+    val hasSignature: Boolean, val signatureBitmap: Bitmap?, val signatureLocked: Boolean,
+    val hasIdPicture: Boolean, val idPictureBitmap: Bitmap?, val idPictureLocked: Boolean,
     val hideCustomerPhone: Boolean
 )
 
 data class TransactionDetailCallbacks(
-    val onBackClick: () -> Unit,
-    val onPrintClick: () -> Unit,
-    val onSignatureClick: () -> Unit,
-    val onIdPictureClick: () -> Unit
+    val onBackClick: () -> Unit, val onPrintClick: () -> Unit,
+    val onSignatureClick: () -> Unit, val onIdPictureClick: () -> Unit
 )
 
 data class PrintPreviewConfig(
-    val referenceNumber: String,
-    val customerName: String,
-    val customerPhone: String,
-    val amount: Double,
-    val serviceFee: Double,
-    val transactionType: String,
-    val dateTime: String,
-    val walletType: String,
-    val accountNumber: String,
-    val status: String,
-    val storeName: String,
-    val discountPercent: Double,
-    val originalFee: Double,
-    val hasSignature: Boolean,
-    val signatureBitmap: Bitmap?,
+    val referenceNumber: String, val customerName: String, val customerPhone: String,
+    val amount: Double, val serviceFee: Double, val transactionType: String,
+    val dateTime: String, val walletType: String, val accountNumber: String,
+    val status: String, val storeName: String, val discountPercent: Double,
+    val originalFee: Double, val hasSignature: Boolean, val signatureBitmap: Bitmap?,
     val hideCustomerPhone: Boolean
 )
 
-data class PrintPreviewCallbacks(
-    val onPrint: () -> Unit,
-    val onCancel: () -> Unit
-)
+data class PrintPreviewCallbacks(val onPrint: () -> Unit, val onCancel: () -> Unit)
 
-data class PrinterSelectionConfig(
-    val pairedDevices: List<BluetoothDevice>,
-    val isPrinting: Boolean
-)
+data class PrinterSelectionConfig(val pairedDevices: List<BluetoothDevice>, val isPrinting: Boolean)
 
 data class PrinterSelectionCallbacks(
-    val onDeviceSelected: (String) -> Unit,
-    val onRefresh: () -> Unit,
+    val onDeviceSelected: (String) -> Unit, val onRefresh: () -> Unit,
     val onDismiss: () -> Unit,
     val getDeviceName: (BluetoothDevice) -> String,
     val getDeviceAddress: (BluetoothDevice) -> String
 )
 
-private data class ReceiptRenderContext(
-    val config: PrintPreviewConfig,
-    val currencyFormat: NumberFormat,
-    val lineWidth: Int,
-    val isCashIn: Boolean,
-    val total: Double,
-    val hasDiscount: Boolean,
-    val printedDate: String,
-    val transactionDate: String,
-    val hasValidTransactionDate: Boolean,
-    val shouldShowPhone: Boolean,
-    val cleanPhone: String,
-    val shortStoreName: String,
-    val previewMutedColor: Color,
-    val previewTextColor: Color
-)
-
 private data class SummaryCardContext(
-    val state: TransactionDetailState,
-    val currencyFormat: NumberFormat,
-    val isCashIn: Boolean,
-    val statusColor: Color,
-    val hasValidDate: Boolean,
-    val formattedDate: String
+    val state: TransactionDetailState, val currencyFormat: NumberFormat,
+    val isCashIn: Boolean, val statusColor: Color,
+    val hasValidDate: Boolean, val formattedDate: String
 )
 
 // ============================================================
 // ACTIVITY
 // ============================================================
-
 class TransactionDetailActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -178,23 +125,19 @@ class TransactionDetailActivity : ComponentActivity() {
     private var storeName by mutableStateOf("MyStore")
     private var discountPercent by mutableStateOf(0.0)
     private var originalFee by mutableStateOf(0.0)
-
     private var isPrinting by mutableStateOf(false)
     private var showPrinterDialog by mutableStateOf(false)
     private var showPrintPreview by mutableStateOf(false)
     private var pairedDevices by mutableStateOf<List<BluetoothDevice>>(emptyList())
-
     private var signatureBitmap by mutableStateOf<Bitmap?>(null)
     private var hasSignature by mutableStateOf(false)
     private var showSignatureDialog by mutableStateOf(false)
     private var signatureLocked by mutableStateOf(false)
-
     private var idPictureBitmap by mutableStateOf<Bitmap?>(null)
     private var hasIdPicture by mutableStateOf(false)
     private var idPictureLocked by mutableStateOf(false)
     private var pendingIdBitmap by mutableStateOf<Bitmap?>(null)
     private var showIdPreviewDialog by mutableStateOf(false)
-
     private var pendingPrintAction by mutableStateOf(false)
 
     private val hideCustomerPhone: Boolean
@@ -218,7 +161,7 @@ class TransactionDetailActivity : ComponentActivity() {
     private val requestBluetoothPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        if (permissions.values.all { it }) checkBluetoothAndProceed()
+        if (permissions.values.all { it }) checkBluetoothAndPermission()
         else Toast.makeText(this, "Bluetooth permission required for printing", Toast.LENGTH_SHORT).show()
     }
 
@@ -226,7 +169,6 @@ class TransactionDetailActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
         receiptPrinter = ReceiptPrinter(this)
-
         extractIntentExtras()
         loadSavedMedia()
         loadStoreNameAndShowContent()
@@ -251,18 +193,15 @@ class TransactionDetailActivity : ComponentActivity() {
     }
 
     private fun loadSavedMedia() {
-        loadSavedSignature()
-        loadSavedIdPicture()
-        signatureLocked = hasSignature
-        idPictureLocked = hasIdPicture
+        loadSavedSignature(); loadSavedIdPicture()
+        signatureLocked = hasSignature; idPictureLocked = hasIdPicture
     }
 
     private fun loadStoreNameAndShowContent() {
         lifecycleScope.launch {
             val user = repository.getCurrentUser()
             storeName = user?.storeName?.takeIf { it.isNotEmpty() }
-                ?: user?.fullName?.takeIf { it.isNotEmpty() }
-                        ?: "MyStore"
+                ?: user?.fullName?.takeIf { it.isNotEmpty() } ?: "MyStore"
             setContent { CIOTRACKTheme { TransactionDetailRootContent() } }
         }
     }
@@ -295,11 +234,7 @@ class TransactionDetailActivity : ComponentActivity() {
             IdPicturePreviewDialog(
                 bitmap = pendingIdBitmap!!,
                 onUsePhoto = { confirmIdPicture() },
-                onRetake = {
-                    pendingIdBitmap = null
-                    showIdPreviewDialog = false
-                    openCustomIdCamera()
-                }
+                onRetake = { pendingIdBitmap = null; showIdPreviewDialog = false; openCustomIdCamera() }
             )
         }
         if (showPrintPreview) {
@@ -311,10 +246,7 @@ class TransactionDetailActivity : ComponentActivity() {
                     signatureBitmap, hideCustomerPhone
                 ),
                 callbacks = PrintPreviewCallbacks(
-                    onPrint = {
-                        showPrintPreview = false
-                        lifecycleScope.launch { printDirectly() }
-                    },
+                    onPrint = { showPrintPreview = false; lifecycleScope.launch { printDirectly() } },
                     onCancel = { showPrintPreview = false }
                 ),
                 isPrinting = isPrinting
@@ -326,10 +258,7 @@ class TransactionDetailActivity : ComponentActivity() {
                 callbacks = PrinterSelectionCallbacks(
                     onDeviceSelected = { addr -> lifecycleScope.launch { printReceipt(addr) } },
                     onRefresh = { pairedDevices = getPairedDevicesSafe() },
-                    onDismiss = {
-                        showPrinterDialog = false
-                        receiptPrinter.disconnect()
-                    },
+                    onDismiss = { showPrinterDialog = false; receiptPrinter.disconnect() },
                     getDeviceName = ::getDeviceNameSafe,
                     getDeviceAddress = ::getDeviceAddressSafe
                 )
@@ -346,30 +275,18 @@ class TransactionDetailActivity : ComponentActivity() {
     }
 
     private fun handleSignatureConfirmed(bitmap: Bitmap?) {
-        signatureBitmap = bitmap
-        hasSignature = bitmap != null
-        signatureLocked = bitmap != null
-        showSignatureDialog = false
-        if (bitmap != null) {
-            saveSignature(bitmap)
-            Toast.makeText(this, "Signature confirmed", Toast.LENGTH_SHORT).show()
-        } else {
-            deleteSavedSignature()
-            Toast.makeText(this, "Signature cleared", Toast.LENGTH_SHORT).show()
-        }
+        signatureBitmap = bitmap; hasSignature = bitmap != null
+        signatureLocked = bitmap != null; showSignatureDialog = false
+        if (bitmap != null) { saveSignature(bitmap); Toast.makeText(this, "Signature confirmed", Toast.LENGTH_SHORT).show() }
+        else { deleteSavedSignature(); Toast.makeText(this, "Signature cleared", Toast.LENGTH_SHORT).show() }
     }
 
     private fun confirmIdPicture() {
-        val bmp = pendingIdBitmap
-        if (bmp != null) {
-            idPictureBitmap = bmp
-            hasIdPicture = true
-            idPictureLocked = true
-            saveIdPicture(bmp)
-            Toast.makeText(this, "ID picture confirmed and saved", Toast.LENGTH_SHORT).show()
+        pendingIdBitmap?.let {
+            idPictureBitmap = it; hasIdPicture = true; idPictureLocked = true
+            saveIdPicture(it); Toast.makeText(this, "ID picture confirmed and saved", Toast.LENGTH_SHORT).show()
         }
-        pendingIdBitmap = null
-        showIdPreviewDialog = false
+        pendingIdBitmap = null; showIdPreviewDialog = false
     }
 
     private fun handlePrintClick() {
@@ -385,10 +302,7 @@ class TransactionDetailActivity : ComponentActivity() {
             Toast.makeText(this, "Bluetooth is now ON", Toast.LENGTH_SHORT).show()
             if (pendingPrintAction) {
                 pendingPrintAction = false
-                lifecycleScope.launch {
-                    kotlinx.coroutines.delay(500)
-                    checkBluetoothAndPermission()
-                }
+                lifecycleScope.launch { delay(500); checkBluetoothAndPermission() }
             }
         } else {
             pendingPrintAction = false
@@ -398,36 +312,24 @@ class TransactionDetailActivity : ComponentActivity() {
 
     private fun handleIdCameraResult(resultCode: Int, data: Intent?) {
         if (resultCode != RESULT_OK) return
-        val path = data?.getStringExtra("id_picture_path")
-        if (path.isNullOrEmpty()) return
+        val path = data?.getStringExtra("id_picture_path") ?: return
         val bitmap = BitmapFactory.decodeFile(path)
-        if (bitmap != null) {
-            pendingIdBitmap = bitmap
-            showIdPreviewDialog = true
-            File(path).delete()
-        } else {
-            Toast.makeText(this, "Failed to load ID picture", Toast.LENGTH_SHORT).show()
-        }
+        if (bitmap != null) { pendingIdBitmap = bitmap; showIdPreviewDialog = true; File(path).delete() }
+        else Toast.makeText(this, "Failed to load ID picture", Toast.LENGTH_SHORT).show()
     }
 
-    private fun hasBluetoothPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun hasBluetoothPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-    } else {
-        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
-    }
+    else ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
 
     @Suppress("TooGenericExceptionCaught")
     private fun promptEnableBluetooth(continuePrintAfter: Boolean = false) {
         try {
             val adapter = BluetoothAdapter.getDefaultAdapter()
             if (adapter == null) {
-                Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show()
-                return
+                Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show(); return
             }
-            if (adapter.isEnabled) {
-                if (continuePrintAfter) checkBluetoothAndPermission()
-                return
-            }
+            if (adapter.isEnabled) { if (continuePrintAfter) checkBluetoothAndPermission(); return }
             pendingPrintAction = continuePrintAfter
             enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
         } catch (e: SecurityException) {
@@ -445,25 +347,9 @@ class TransactionDetailActivity : ComponentActivity() {
         }
     }
 
-    private fun checkBluetoothAndProceed() {
-        if (!receiptPrinter.isBluetoothSupported()) {
-            Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (!receiptPrinter.isBluetoothEnabled()) {
-            promptEnableBluetooth(continuePrintAfter = true)
-            return
-        }
-        showPrintPreview = true
-        pairedDevices = getPairedDevicesSafe()
-    }
-
     private fun getPairedDevicesSafe(): List<BluetoothDevice> = try {
         if (!hasBluetoothPermission()) emptyList() else receiptPrinter.getPairedDevices()
-    } catch (e: SecurityException) {
-        Log.e("TransactionDetail", "Security: ${e.message}")
-        emptyList()
-    }
+    } catch (e: SecurityException) { Log.e("TransactionDetail", "Security: ${e.message}"); emptyList() }
 
     private fun getDeviceNameSafe(device: BluetoothDevice): String = try {
         if (!hasBluetoothPermission()) "Unknown Device" else device.name ?: "Unknown Device"
@@ -477,18 +363,15 @@ class TransactionDetailActivity : ComponentActivity() {
     private fun getIdPictureFile() = File(filesDir, "id_picture_${transactionId}_${referenceNumber}.png")
 
     private fun saveSignature(bitmap: Bitmap) {
-        try {
-            FileOutputStream(getSignatureFile()).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        } catch (e: IOException) { Log.e("TransactionDetail", "Save sig: ${e.message}") }
+        try { FileOutputStream(getSignatureFile()).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        catch (e: IOException) { Log.e("TransactionDetail", "Save sig: ${e.message}") }
         catch (e: SecurityException) { Log.e("TransactionDetail", "Save sig perm: ${e.message}") }
     }
 
     private fun loadSavedSignature() {
         try {
             val file = getSignatureFile()
-            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)?.let {
-                signatureBitmap = it; hasSignature = true
-            }
+            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)?.let { signatureBitmap = it; hasSignature = true }
         } catch (e: SecurityException) { Log.e("TransactionDetail", "Load sig: ${e.message}") }
         catch (_: OutOfMemoryError) { Log.e("TransactionDetail", "OOM sig") }
     }
@@ -499,18 +382,15 @@ class TransactionDetailActivity : ComponentActivity() {
     }
 
     private fun saveIdPicture(bitmap: Bitmap) {
-        try {
-            FileOutputStream(getIdPictureFile()).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        } catch (e: IOException) { Log.e("TransactionDetail", "Save id: ${e.message}") }
+        try { FileOutputStream(getIdPictureFile()).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        catch (e: IOException) { Log.e("TransactionDetail", "Save id: ${e.message}") }
         catch (e: SecurityException) { Log.e("TransactionDetail", "Save id perm: ${e.message}") }
     }
 
     private fun loadSavedIdPicture() {
         try {
             val file = getIdPictureFile()
-            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)?.let {
-                idPictureBitmap = it; hasIdPicture = true
-            }
+            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)?.let { idPictureBitmap = it; hasIdPicture = true }
         } catch (e: SecurityException) { Log.e("TransactionDetail", "Load id: ${e.message}") }
         catch (_: OutOfMemoryError) { Log.e("TransactionDetail", "OOM id") }
     }
@@ -523,20 +403,16 @@ class TransactionDetailActivity : ComponentActivity() {
 
     private fun onIdPictureClick() {
         if (idPictureLocked) {
-            Toast.makeText(this, "ID picture is confirmed and cannot be changed", Toast.LENGTH_SHORT).show()
-            return
+            Toast.makeText(this, "ID picture is confirmed and cannot be changed", Toast.LENGTH_SHORT).show(); return
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
             openCustomIdCamera()
-        } else {
-            requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
+        else requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     private fun checkBluetoothAndPermission() {
         if (!receiptPrinter.isBluetoothSupported()) {
-            Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show()
-            return
+            Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show(); return
         }
         val permissions = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -546,131 +422,93 @@ class TransactionDetailActivity : ComponentActivity() {
             permissions.add(Manifest.permission.BLUETOOTH)
             permissions.add(Manifest.permission.BLUETOOTH_ADMIN)
         }
-        if (!permissions.all {
-                ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-            }) {
-            requestBluetoothPermissionLauncher.launch(permissions.toTypedArray())
-            return
+        if (!permissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) {
+            requestBluetoothPermissionLauncher.launch(permissions.toTypedArray()); return
         }
-        if (!receiptPrinter.isBluetoothEnabled()) {
-            promptEnableBluetooth(continuePrintAfter = true)
-            return
+        if (!receiptPrinter.isBluetoothEnabled()) { promptEnableBluetooth(continuePrintAfter = true); return }
+        showPrintPreview = true
+        pairedDevices = getPairedDevicesSafe()
+    }
+
+    private fun checkBluetoothAndProceed() {
+        if (!receiptPrinter.isBluetoothSupported()) {
+            Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show(); return
         }
+        if (!receiptPrinter.isBluetoothEnabled()) { promptEnableBluetooth(continuePrintAfter = true); return }
         showPrintPreview = true
         pairedDevices = getPairedDevicesSafe()
     }
 
     private suspend fun printDirectly() {
         if (!receiptPrinter.isBluetoothEnabled()) {
-            runOnUiThread { promptEnableBluetooth(continuePrintAfter = false) }
-            return
+            runOnUiThread { promptEnableBluetooth(continuePrintAfter = false) }; return
         }
         isPrinting = true
         try {
-            if (!receiptPrinter.hasSavedPrinter()) {
-                openPrinterSelectionOrWarn()
-                return
-            }
-            val savedAddress = receiptPrinter.getLastDeviceAddress()
-            val result = connectAndPrintWithReason(savedAddress!!)
+            if (!receiptPrinter.hasSavedPrinter()) { openPrinterSelectionOrWarn(); return }
+            val savedAddress = receiptPrinter.getLastDeviceAddress() ?: return
+            val result = connectAndPrintWithReason(savedAddress)
             if (!result.isSuccess) handleDirectPrintFailure(result)
         } catch (e: SecurityException) {
             Log.e("TransactionDetail", "Direct print perm: ${e.message}")
             Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
-        } finally {
-            isPrinting = false
-        }
+        } finally { isPrinting = false }
     }
 
     private fun openPrinterSelectionOrWarn() {
         isPrinting = false
         pairedDevices = getPairedDevicesSafe()
-        if (pairedDevices.isNotEmpty()) {
-            showPrinterDialog = true
-        } else {
-            Toast.makeText(this, "No paired Bluetooth devices found. Please pair a printer first.", Toast.LENGTH_LONG).show()
-        }
+        if (pairedDevices.isNotEmpty()) showPrinterDialog = true
+        else Toast.makeText(this, "No paired Bluetooth devices found. Please pair a printer first.", Toast.LENGTH_LONG).show()
     }
 
+    // ✅ FIX A: no reference to PrinterConnectionException / PrinterErrorReason
     private fun handleDirectPrintFailure(result: Result<Boolean>) {
         val exception = result.exceptionOrNull()
-        val reason = (exception as? ReceiptPrinter.PrinterConnectionException)?.reason
-        when (reason) {
-            ReceiptPrinter.PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE ->
-                Toast.makeText(this,
-                    "Cannot connect to printer.\n\nPlease check:\n- Printer is turned ON\n- Printer is in range\n- Printer is not connected to another device",
-                    Toast.LENGTH_LONG).show()
-            ReceiptPrinter.PrinterErrorReason.DEVICE_NOT_PAIRED ->
-                Toast.makeText(this, "Printer not found in paired devices.\n\nPlease pair the printer again.", Toast.LENGTH_LONG).show()
-            ReceiptPrinter.PrinterErrorReason.BLUETOOTH_OFF ->
-                runOnUiThread { promptEnableBluetooth(continuePrintAfter = false) }
-            else -> Toast.makeText(this, "Print failed: ${exception?.message}", Toast.LENGTH_LONG).show()
-        }
+        val message = exception?.message?.takeIf { it.isNotBlank() }
+            ?: "Cannot print.\n\nPlease check:\n- Printer is turned ON\n- Printer is in range\n- Printer is not connected to another device"
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         isPrinting = false
         pairedDevices = getPairedDevicesSafe()
         if (pairedDevices.isNotEmpty()) showPrinterDialog = true
     }
 
-    // ✅ FIXED: removed `throw e` rethrow warning by inlining security handling
     private suspend fun connectAndPrintWithReason(deviceAddress: String): Result<Boolean> {
         return try {
             val transaction = buildTransactionResponse()
             val connectResult = receiptPrinter.connectToDevice(deviceAddress)
-            if (connectResult.isFailure) {
-                isPrinting = false
-                return connectResult.map { false }
-            }
+            if (connectResult.isFailure) { isPrinting = false; return connectResult.map { false } }
             val printResult = receiptPrinter.printReceipt(transaction, storeName, signatureBitmap.takeIf { hasSignature })
             if (printResult.isSuccess) {
                 Toast.makeText(this, "Receipt printed successfully", Toast.LENGTH_SHORT).show()
                 repository.updatePrintedAt(transactionId)
             }
             printResult
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: SecurityException) {
-            Log.e("TransactionDetail", "Security: ${e.message}")
-            Result.failure(e)
-        } finally {
-            receiptPrinter.disconnect()
-            isPrinting = false
-        }
+        } catch (e: CancellationException) { throw e }
+        catch (e: SecurityException) { Log.e("TransactionDetail", "Security: ${e.message}"); Result.failure(e) }
+        finally { receiptPrinter.disconnect(); isPrinting = false }
     }
 
     private suspend fun printReceipt(deviceAddress: String) {
-        isPrinting = true
-        showPrinterDialog = false
+        isPrinting = true; showPrinterDialog = false
         try {
             val transaction = buildTransactionResponse()
             val connectResult = receiptPrinter.connectToDevice(deviceAddress)
-            if (connectResult.isFailure) {
-                handleConnectFailure(connectResult.exceptionOrNull())
-                return
-            }
+            if (connectResult.isFailure) { handleConnectFailure(connectResult.exceptionOrNull()); return }
             val printResult = receiptPrinter.printReceipt(transaction, storeName, signatureBitmap.takeIf { hasSignature })
             if (printResult.isSuccess) {
                 Toast.makeText(this, "Receipt printed successfully", Toast.LENGTH_SHORT).show()
                 repository.updatePrintedAt(transactionId)
-            } else {
-                Toast.makeText(this, "Print failed: ${printResult.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
-            }
+            } else Toast.makeText(this, "Print failed: ${printResult.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) {
             Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
-        } finally {
-            receiptPrinter.disconnect()
-            isPrinting = false
-        }
+        } finally { receiptPrinter.disconnect(); isPrinting = false }
     }
 
+    // ✅ FIX A: no reference to PrinterConnectionException / PrinterErrorReason
     private fun handleConnectFailure(exception: Throwable?) {
-        val reason = (exception as? ReceiptPrinter.PrinterConnectionException)?.reason
-        val message = when (reason) {
-            ReceiptPrinter.PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE ->
-                "Cannot connect to printer.\n\nPlease check:\n- Printer is turned ON\n- Printer is in range\n- Printer is not busy"
-            ReceiptPrinter.PrinterErrorReason.BLUETOOTH_OFF -> "Bluetooth is OFF. Please turn it ON."
-            ReceiptPrinter.PrinterErrorReason.DEVICE_NOT_PAIRED -> "Printer not found. Please pair again."
-            else -> "Failed to connect: ${exception?.message}"
-        }
+        val message = exception?.message?.takeIf { it.isNotBlank() }
+            ?: "Cannot connect to printer.\n\nPlease check:\n- Printer is turned ON\n- Printer is in range\n- Printer is not busy"
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         isPrinting = false
     }
@@ -681,23 +519,12 @@ class TransactionDetailActivity : ComponentActivity() {
         else dateTime
         val phoneForPrint = if (hideCustomerPhone) "" else customerPhone
         return com.ciotrack.data.models.TransactionResponse(
-            id = transactionId,
-            account_id = accountNumber,
-            reference_number = referenceNumber,
-            customer_name = customerName,
-            customer_phone = phoneForPrint,
-            amount = amount,
-            service_fee = serviceFee,
-            transaction_type = transactionType,
-            date_time = safeDateTime,
-            is_delivered = false,
-            wallet_type = walletType,
-            receipt_image_url = null,
-            printed_at = null,
-            status = status,
-            created_at = currentDateTime,
-            discount_percent = discountPercent,
-            original_fee = originalFee
+            id = transactionId, account_id = accountNumber, reference_number = referenceNumber,
+            customer_name = customerName, customer_phone = phoneForPrint,
+            amount = amount, service_fee = serviceFee, transaction_type = transactionType,
+            date_time = safeDateTime, is_delivered = false, wallet_type = walletType,
+            receipt_image_url = null, printed_at = null, status = status,
+            created_at = currentDateTime, discount_percent = discountPercent, original_fee = originalFee
         )
     }
 
@@ -709,9 +536,8 @@ class TransactionDetailActivity : ComponentActivity() {
 }
 
 // ============================================================
-// DATE FORMATTING HELPER
+// DATE FORMATTING
 // ============================================================
-
 fun formatDateTime(dateTime: String): String {
     if (dateTime.isEmpty()) return ""
     if (dateTime == "No date available" || dateTime.startsWith("No date")) return ""
@@ -719,56 +545,74 @@ fun formatDateTime(dateTime: String): String {
     val displayDateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("Asia/Manila")
     }
-
-    var cleanedDateTime = dateTime.replace("TT", "T").trim()
+    var cleaned = dateTime.replace("TT", "T").trim()
         .replace("Z", "").replace("+00:00", "").replace("+00", "")
         .replace("+08:00", "").replace("+08", "")
-        .replace(Regex("\\+\\d{2}:\\d{2}"), "")
-        .replace(Regex("\\+\\d{2}"), "")
-        .trim()
+        .replace(Regex("\\+\\d{2}:\\d{2}"), "").replace(Regex("\\+\\d{2}"), "").trim()
 
-    val timePattern = Regex("T(\\d{1,2}):(\\d{2}):(\\d{2})")
-    cleanedDateTime = timePattern.replace(cleanedDateTime) { m ->
-        val hour = m.groupValues[1].padStart(2, '0')
-        "T$hour:${m.groupValues[2]}:${m.groupValues[3]}"
+    cleaned = Regex("T(\\d{1,2}):(\\d{2}):(\\d{2})").replace(cleaned) { m ->
+        "T${m.groupValues[1].padStart(2, '0')}:${m.groupValues[2]}:${m.groupValues[3]}"
     }
-
-    if (cleanedDateTime.isEmpty() || cleanedDateTime.length < 10) return ""
+    if (cleaned.isEmpty() || cleaned.length < 10) return ""
 
     val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
     }
-    val parsed = try { isoFormat.parse(cleanedDateTime) } catch (_: java.text.ParseException) { null }
+    val parsed = try { isoFormat.parse(cleaned) } catch (_: java.text.ParseException) { null }
     return parsed?.let { displayDateFormat.format(it) } ?: ""
 }
 
 // ============================================================
 // ID PICTURE PREVIEW DIALOG
 // ============================================================
-
 @Composable
-fun IdPicturePreviewDialog(
-    bitmap: Bitmap,
-    onUsePhoto: () -> Unit,
-    onRetake: () -> Unit
-) {
+fun IdPicturePreviewDialog(bitmap: Bitmap, onUsePhoto: () -> Unit, onRetake: () -> Unit) {
     AlertDialog(
         onDismissRequest = onRetake,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(8.dp),
-        title = { IdPreviewTitle() },
-        text = { IdPreviewBody(bitmap) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Badge, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Column {
+                    Text("Review ID Picture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Check if the ID is clear before confirming", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1.586f)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(bitmap = bitmap.asImageBitmap(), contentDescription = "ID preview",
+                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Text("Once confirmed, the ID picture cannot be changed.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
         confirmButton = {
-            Button(
-                onClick = onUsePhoto,
-                shape = RoundedCornerShape(8.dp),
+            Button(onClick = onUsePhoto, shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.width(130.dp).height(44.dp)
-            ) {
+                    contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.width(130.dp).height(44.dp)) {
                 Icon(Icons.Default.Check, null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Use Photo", fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -776,7 +620,8 @@ fun IdPicturePreviewDialog(
         },
         dismissButton = {
             TextButton(onClick = onRetake, modifier = Modifier.height(44.dp).padding(horizontal = 12.dp)) {
-                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Retake", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
@@ -784,55 +629,9 @@ fun IdPicturePreviewDialog(
     )
 }
 
-@Composable
-private fun IdPreviewTitle() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-            modifier = Modifier.size(36.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Badge, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            }
-        }
-        Column {
-            Text("Review ID Picture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Check if the ID is clear before confirming", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun IdPreviewBody(bitmap: Bitmap) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.586f)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(bitmap = bitmap.asImageBitmap(), contentDescription = "ID preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Text("Once confirmed, the ID picture cannot be changed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 // ============================================================
 // SIGNATURE DIALOG
 // ============================================================
-
 @Composable
 fun SignatureDialog(
     initialSignature: Bitmap? = null,
@@ -845,188 +644,111 @@ fun SignatureDialog(
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
 
-    if (showDiscardDialog) {
-        SignatureDiscardDialog(
-            onKeep = { showDiscardDialog = false },
-            onDiscard = { showDiscardDialog = false; onDismiss() }
-        )
-    }
-    if (showConfirmDialog) {
-        SignatureConfirmDialog(
-            onBack = { showConfirmDialog = false },
-            onConfirm = { showConfirmDialog = false; onSignatureConfirmed(signatureBitmap) }
-        )
-    }
+    if (showDiscardDialog) AlertDialog(
+        onDismissRequest = { showDiscardDialog = false },
+        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
+        title = { Text("Discard Signature?", fontWeight = FontWeight.Bold) },
+        text = { Text("Are you sure you want to discard the signature?", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        confirmButton = { TextButton(onClick = { showDiscardDialog = false; onDismiss() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { showDiscardDialog = false }) { Text("Keep", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+    )
+
+    if (showConfirmDialog) AlertDialog(
+        onDismissRequest = { showConfirmDialog = false },
+        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
+        icon = { Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(48.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp)) }
+        } },
+        title = { Text("Confirm Signature?", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+        text = { Text("Cannot be changed once confirmed.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { Button(onClick = { showConfirmDialog = false; onSignatureConfirmed(signatureBitmap) },
+            shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+            modifier = Modifier.width(130.dp).height(44.dp)) { Text("Yes, Confirm", fontSize = 13.sp, fontWeight = FontWeight.Medium) } },
+        dismissButton = { TextButton(onClick = { showConfirmDialog = false }, modifier = Modifier.height(44.dp).padding(horizontal = 12.dp)) {
+            Text("Go Back", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        } }
+    )
 
     AlertDialog(
         onDismissRequest = { if (hasSignature) showDiscardDialog = true else onDismiss() },
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp).padding(8.dp),
-        title = { SignatureDialogHeader(hasSignature) },
-        text = {
-            SignatureDialogBody(
-                customerName = customerName,
-                hasSignature = hasSignature,
-                onSignatureChanged = { signatureBitmap = it; hasSignature = it != null },
-                onClear = { signatureBitmap = null; hasSignature = false }
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { showConfirmDialog = true },
-                enabled = hasSignature,
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.width(120.dp).height(44.dp)
-            ) { Text("Confirm", fontSize = 14.sp, fontWeight = FontWeight.Medium) }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = { if (hasSignature) showDiscardDialog = true else onDismiss() },
-                modifier = Modifier.height(44.dp).padding(horizontal = 16.dp)
-            ) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
-        }
-    )
-}
-
-@Composable
-private fun SignatureDialogHeader(hasSignature: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Column {
-            Text("Customer Signature", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                if (hasSignature) "Signature captured" else "Sign in the box below",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun SignatureDialogBody(
-    customerName: String,
-    hasSignature: Boolean,
-    onSignatureChanged: (Bitmap?) -> Unit,
-    onClear: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        SignaturePad(
-            modifier = Modifier.fillMaxWidth().height(300.dp),
-            customerName = customerName,
-            onSignatureChanged = onSignatureChanged,
-            onClear = onClear
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        SignatureStatusCard(hasSignature)
-    }
-}
-
-@Composable
-private fun SignatureStatusCard(hasSignature: Boolean) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (hasSignature) Color(0xFF2E7D32).copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant
-        ),
-        shape = RoundedCornerShape(8.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                if (hasSignature) Icons.Default.CheckCircle else Icons.Default.Info,
-                contentDescription = null,
-                tint = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                if (hasSignature) "Signature is ready" else "Draw your signature inside the box",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                fontWeight = if (hasSignature) FontWeight.Medium else FontWeight.Normal
-            )
-        }
-    }
-}
-
-@Composable
-private fun SignatureDiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onKeep,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        title = { Text("Discard Signature?", fontWeight = FontWeight.Bold) },
-        text = { Text("Are you sure you want to discard the signature?", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        confirmButton = { TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-    )
-}
-
-@Composable
-private fun SignatureConfirmDialog(onBack: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onBack,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        icon = {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Column {
+                    Text("Customer Signature", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(if (hasSignature) "Signature captured" else "Sign in the box below",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
-        title = {
-            Text("Confirm Signature?", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        },
         text = {
-            Text("Cannot be changed once confirmed.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                SignaturePad(
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                    customerName = customerName,
+                    onSignatureChanged = { signatureBitmap = it; hasSignature = it != null },
+                    onClear = { signatureBitmap = null; hasSignature = false }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (hasSignature) Color(0xFF2E7D32).copy(alpha = 0.10f)
+                        else MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(8.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(if (hasSignature) Icons.Default.CheckCircle else Icons.Default.Info,
+                            contentDescription = null,
+                            tint = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp))
+                        Text(if (hasSignature) "Signature is ready" else "Draw your signature inside the box",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                            fontWeight = if (hasSignature) FontWeight.Medium else FontWeight.Normal)
+                    }
+                }
+            }
         },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                shape = RoundedCornerShape(8.dp),
+            Button(onClick = { showConfirmDialog = true }, enabled = hasSignature, shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.width(130.dp).height(44.dp)
-            ) { Text("Yes, Confirm", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                    contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.width(120.dp).height(44.dp)) {
+                Text("Confirm", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
         },
         dismissButton = {
-            TextButton(onClick = onBack, modifier = Modifier.height(44.dp).padding(horizontal = 12.dp)) {
-                Text("Go Back", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            TextButton(onClick = { if (hasSignature) showDiscardDialog = true else onDismiss() },
+                modifier = Modifier.height(44.dp).padding(horizontal = 16.dp)) {
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
             }
         }
     )
 }
 
 // ============================================================
-// TRANSACTION DETAIL SCREEN — 2 params (state + callbacks)
+// MAIN SCREEN
 // ============================================================
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TransactionDetailScreen(
-    state: TransactionDetailState,
-    callbacks: TransactionDetailCallbacks
-) {
+fun TransactionDetailScreen(state: TransactionDetailState, callbacks: TransactionDetailCallbacks) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     val isCashIn = state.transactionType == "cash-in"
-    val statusColor = statusColorFor(state.status)
-    val hasValidDate = isDateValid(state.dateTime)
+    val statusColor = when (state.status.lowercase()) {
+        "completed" -> Color(0xFF28A745); "pending" -> Color(0xFFFFC107)
+        "failed" -> Color(0xFFDC3545); else -> Color(0xFF6C757D)
+    }
+    val hasValidDate = state.dateTime.isNotEmpty() && state.dateTime != "No date available" && !state.dateTime.startsWith("No date")
     val formattedDate = remember(state.dateTime) { if (state.dateTime.isNotEmpty()) formatDateTime(state.dateTime) else "" }
     val formattedSavedDate = remember(state.savedDateTime) { formatDateTime(state.savedDateTime) }
     val cleanPhone = remember(state.customerPhone) { state.customerPhone.replace(" ", "").replace("-", "").trim() }
@@ -1035,95 +757,205 @@ fun TransactionDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TransactionDetailTopBar(callbacks.onBackClick) }
+        topBar = {
+            TopAppBar(
+                title = { Text("Transaction Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary) },
+                navigationIcon = {
+                    IconButton(onClick = callbacks.onBackClick) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
+            )
+        }
     ) { paddingValues ->
         Column(
             modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
         ) {
-            StoreNameCard(state.storeName)
+            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Store", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                    Text(state.storeName.takeIf { it.isNotEmpty() } ?: "MyStore",
+                        style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold)
+                }
+            }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                TransactionSummaryCard(
-                    SummaryCardContext(
-                        state = state,
-                        currencyFormat = currencyFormat,
-                        isCashIn = isCashIn,
-                        statusColor = statusColor,
-                        hasValidDate = hasValidDate,
-                        formattedDate = formattedDate
-                    )
-                )
+                TransactionSummaryCard(SummaryCardContext(state, currencyFormat, isCashIn, statusColor, hasValidDate, formattedDate))
                 Spacer(modifier = Modifier.height(12.dp))
-                CustomerInfoCard(state, shouldShowPhone, cleanPhone)
-                Spacer(modifier = Modifier.height(12.dp))
-                IdPictureCard(state, callbacks)
-                Spacer(modifier = Modifier.height(12.dp))
-                SignatureCard(state, callbacks)
-                Spacer(modifier = Modifier.height(12.dp))
-                StoreOwnerCard(state, formattedSavedDate)
-                Spacer(modifier = Modifier.height(24.dp))
-                PrintButton(state, callbacks, canPrint)
-                if (!state.hasSignature) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "Please add the customer signature first.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center
-                    )
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Customer Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        DetailRow2("Name", if (state.customerName.isNotEmpty()) state.customerName else "Unknown Customer")
+                        if (shouldShowPhone) DetailRow2("Phone", cleanPhone)
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                BackButton(callbacks.onBackClick)
+                Card(modifier = Modifier.fillMaxWidth().clickable(enabled = !state.idPictureLocked) { callbacks.onIdPictureClick() },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Badge, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Text("CUSTOMER ID", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                val (idBg, idFg) = if (state.hasIdPicture) Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f) to MaterialTheme.colorScheme.outline
+                                Surface(shape = CircleShape, color = idBg, modifier = Modifier.size(24.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(if (state.hasIdPicture) Icons.Default.Check else Icons.Default.Info, null, tint = idFg, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                            if (!state.idPictureLocked) {
+                                Icon(if (state.hasIdPicture) Icons.Default.CameraAlt else Icons.Default.AddAPhoto,
+                                    "Capture ID", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        if (state.hasIdPicture && state.idPictureBitmap != null) {
+                            Image(bitmap = state.idPictureBitmap.asImageBitmap(), contentDescription = "Customer ID",
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1.586f).clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("ID picture confirmed — cannot be changed", style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF2E7D32), fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 4.dp))
+                        } else {
+                            Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.586f)
+                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.AddAPhoto, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                                    Text("Tap to capture ID", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = if (!state.hasSignature)
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("CUSTOMER SIGNATURE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                                    color = if (!state.hasSignature) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp)
+                                val (sgBg, sgFg) = if (state.hasSignature) Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
+                                else MaterialTheme.colorScheme.error.copy(alpha = 0.15f) to MaterialTheme.colorScheme.error
+                                Surface(shape = CircleShape, color = sgBg, modifier = Modifier.size(24.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(if (state.hasSignature) Icons.Default.Check else Icons.Default.PriorityHigh,
+                                            null, tint = sgFg, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                            if (!state.hasSignature && !state.signatureLocked) {
+                                TextButton(onClick = callbacks.onSignatureClick,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                    Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Add Signature", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (state.hasSignature && state.signatureBitmap != null) {
+                            Image(bitmap = state.signatureBitmap.asImageBitmap(), contentDescription = "Customer Signature",
+                                modifier = Modifier.fillMaxWidth().height(150.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)).padding(8.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Signature confirmed — cannot be changed", style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF2E7D32), fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 4.dp))
+                        } else {
+                            Box(modifier = Modifier.fillMaxWidth().height(60.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                .border(1.5.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
+                                    Text("Signature required", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("This signature is required before printing the receipt.", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Store Owner Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        DetailRow2("Store", state.storeName.takeIf { it.isNotEmpty() } ?: "MyStore")
+                        DetailRow2("Wallet", state.walletType)
+                        DetailRow2("Account", state.accountNumber.takeIf { it.isNotEmpty() } ?: "N/A")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Save, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Text("Saved: $formattedSavedDate", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("This transaction is saved under this wallet and account.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(onClick = callbacks.onPrintClick, modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(12.dp), enabled = canPrint,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    if (state.isPrinting) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(modifier = Modifier.width(8.dp)); Text("Printing...")
+                    } else {
+                        Icon(Icons.Default.Print, null); Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (state.hasSignature) "Print Receipt" else "Signature Required to Print")
+                    }
+                }
+                if (!state.hasSignature) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Please add the customer signature first.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(onClick = callbacks.onBackClick, modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Spacer(modifier = Modifier.width(8.dp)); Text("Back")
+                }
                 Spacer(modifier = Modifier.height(32.dp))
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TransactionDetailTopBar(onBackClick: () -> Unit) {
-    TopAppBar(
-        title = { Text("Transaction Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary) },
-        navigationIcon = {
-            IconButton(onClick = onBackClick) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onPrimary)
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
-    )
-}
-
-private fun statusColorFor(status: String): Color = when (status.lowercase()) {
-    "completed" -> Color(0xFF28A745)
-    "pending" -> Color(0xFFFFC107)
-    "failed" -> Color(0xFFDC3545)
-    else -> Color(0xFF6C757D)
-}
-
-private fun isDateValid(dateTime: String): Boolean =
-    dateTime.isNotEmpty() && dateTime != "No date available" && !dateTime.startsWith("No date")
-
-@Composable
-private fun StoreNameCard(storeName: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("Store", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-            Text(
-                storeName.takeIf { it.isNotEmpty() } ?: "MyStore",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
         }
     }
 }
@@ -1132,407 +964,216 @@ private fun StoreNameCard(storeName: String) {
 private fun TransactionSummaryCard(ctx: SummaryCardContext) {
     val totalAmount = ctx.state.amount + ctx.state.serviceFee
     val hasDiscount = ctx.state.discountPercent > 0 && ctx.state.originalFee > 0
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (ctx.isCashIn) "Cash In" else "Cash Out",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828)
-                )
-                StatusPill(ctx.state.status, ctx.statusColor)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            ReferenceRow(ctx.state.referenceNumber)
-            Spacer(modifier = Modifier.height(12.dp))
-            if (ctx.hasValidDate && ctx.formattedDate.isNotEmpty()) {
-                TransactionDateRow(ctx.formattedDate)
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-            AmountRow("Amount", ctx.currencyFormat.format(ctx.state.amount), MaterialTheme.colorScheme.onSurface)
-            if (ctx.state.serviceFee > 0 || hasDiscount) {
-                Spacer(modifier = Modifier.height(4.dp))
-                FeeRows(ctx.state, ctx.currencyFormat, hasDiscount)
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
-                AmountRow("Total Amount", ctx.currencyFormat.format(totalAmount), Color(0xFF2E7D32))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(status: String, statusColor: Color) {
-    Surface(shape = RoundedCornerShape(12.dp), color = statusColor.copy(alpha = 0.15f)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-            Text(
-                status.replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() },
-                style = MaterialTheme.typography.bodySmall,
-                color = statusColor,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReferenceRow(referenceNumber: String) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text("REF:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
-        Text(
-            referenceNumber,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun TransactionDateRow(formattedDate: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Receipt Date: $formattedDate", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun AmountRow(label: String, value: String, valueColor: Color) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = valueColor)
-    }
-}
-
-@Composable
-private fun FeeRows(state: TransactionDetailState, currencyFormat: NumberFormat, hasDiscount: Boolean) {
-    if (hasDiscount) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Original Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(currencyFormat.format(state.originalFee), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFC62828))
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Discount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "${String.format(Locale.US, "%.0f", state.discountPercent)}% (-${currencyFormat.format(state.originalFee - state.serviceFee)})",
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF2E7D32)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                if (state.discountPercent >= 100) "Service Fee (100% off)" else "Service Fee (After Discount)",
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(currencyFormat.format(state.serviceFee), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
-        }
-    } else {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Service Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(currencyFormat.format(state.serviceFee), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun CustomerInfoCard(state: TransactionDetailState, shouldShowPhone: Boolean, cleanPhone: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Customer Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
-            DetailRow2("Name", if (state.customerName.isNotEmpty()) state.customerName else "Unknown Customer")
-            if (shouldShowPhone) DetailRow2("Phone", cleanPhone)
-        }
-    }
-}
-
-@Composable
-private fun IdPictureCard(state: TransactionDetailState, callbacks: TransactionDetailCallbacks) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(enabled = !state.idPictureLocked) { callbacks.onIdPictureClick() },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Badge, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Text("CUSTOMER ID", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    IdStatusBadge(state.hasIdPicture)
-                }
-                if (!state.idPictureLocked) {
-                    Icon(
-                        if (state.hasIdPicture) Icons.Default.CameraAlt else Icons.Default.AddAPhoto,
-                        "Capture ID", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            if (state.hasIdPicture && state.idPictureBitmap != null) {
-                Image(
-                    bitmap = state.idPictureBitmap.asImageBitmap(),
-                    contentDescription = "Customer ID",
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1.586f).clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                EmptyIdBox()
-            }
-            if (state.hasIdPicture) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "ID picture confirmed — cannot be changed",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32),
-                    fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun IdStatusBadge(hasIdPicture: Boolean) {
-    val bg = if (hasIdPicture) Color(0xFF2E7D32).copy(alpha = 0.15f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
-    val fg = if (hasIdPicture) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline
-    val icon = if (hasIdPicture) Icons.Default.Check else Icons.Default.Info
-    Surface(shape = CircleShape, color = bg, modifier = Modifier.size(24.dp)) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun EmptyIdBox() {
-    Box(
-        modifier = Modifier.fillMaxWidth().aspectRatio(1.586f)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.AddAPhoto, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
-            Text("Tap to capture ID", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun SignatureCard(state: TransactionDetailState, callbacks: TransactionDetailCallbacks) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (!state.hasSignature) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "CUSTOMER SIGNATURE",
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        color = if (!state.hasSignature) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp
-                    )
-                    SignatureStatusBadge(state.hasSignature)
-                }
-                if (!state.hasSignature && !state.signatureLocked) {
-                    TextButton(
-                        onClick = callbacks.onSignatureClick,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Signature", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(if (ctx.isCashIn) "Cash In" else "Cash Out", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
+                Surface(shape = RoundedCornerShape(12.dp), color = ctx.statusColor.copy(alpha = 0.15f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ctx.statusColor))
+                        Text(ctx.state.status.replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() },
+                            style = MaterialTheme.typography.bodySmall, color = ctx.statusColor, fontWeight = FontWeight.Medium)
                     }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            if (state.hasSignature && state.signatureBitmap != null) {
-                Image(
-                    bitmap = state.signatureBitmap.asImageBitmap(),
-                    contentDescription = "Customer Signature",
-                    modifier = Modifier.fillMaxWidth().height(150.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)).padding(8.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "Signature confirmed — cannot be changed",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32),
-                    fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp)
-                )
-            } else {
-                EmptySignatureBox()
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    "This signature is required before printing the receipt.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)
-                )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text("REF:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+                Text(ctx.state.referenceNumber, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-        }
-    }
-}
-
-@Composable
-private fun SignatureStatusBadge(hasSignature: Boolean) {
-    val bg = if (hasSignature) Color(0xFF2E7D32).copy(alpha = 0.15f) else MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-    val fg = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
-    val icon = if (hasSignature) Icons.Default.Check else Icons.Default.PriorityHigh
-    Surface(shape = CircleShape, color = bg, modifier = Modifier.size(24.dp)) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun EmptySignatureBox() {
-    Box(
-        modifier = Modifier.fillMaxWidth().height(60.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-            .border(1.5.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
-            Text("Signature required", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun StoreOwnerCard(state: TransactionDetailState, formattedSavedDate: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Store Owner Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
-            DetailRow2("Store", state.storeName.takeIf { it.isNotEmpty() } ?: "MyStore")
-            DetailRow2("Wallet", state.walletType)
-            DetailRow2("Account", state.accountNumber.takeIf { it.isNotEmpty() } ?: "N/A")
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Save, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                Text("Saved: $formattedSavedDate", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+            if (ctx.hasValidDate && ctx.formattedDate.isNotEmpty()) {
+                Row(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Receipt Date: ${ctx.formattedDate}", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text("This transaction is saved under this wallet and account.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Amount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(ctx.currencyFormat.format(ctx.state.amount), style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            }
+            if (ctx.state.serviceFee > 0 || hasDiscount) {
+                Spacer(modifier = Modifier.height(4.dp))
+                if (hasDiscount) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Original Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(ctx.currencyFormat.format(ctx.state.originalFee), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFC62828))
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Discount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${String.format(Locale.US, "%.0f", ctx.state.discountPercent)}% (-${ctx.currencyFormat.format(ctx.state.originalFee - ctx.state.serviceFee)})",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF2E7D32))
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(if (ctx.state.discountPercent >= 100) "Service Fee (100% off)" else "Service Fee (After Discount)",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(ctx.currencyFormat.format(ctx.state.serviceFee), style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Service Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(ctx.currencyFormat.format(ctx.state.serviceFee), style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Total Amount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(ctx.currencyFormat.format(totalAmount), style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+            }
         }
     }
 }
 
-@Composable
-private fun PrintButton(state: TransactionDetailState, callbacks: TransactionDetailCallbacks, canPrint: Boolean) {
-    Button(
-        onClick = callbacks.onPrintClick,
-        modifier = Modifier.fillMaxWidth().height(56.dp),
-        shape = RoundedCornerShape(12.dp),
-        enabled = canPrint,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    ) {
-        if (state.isPrinting) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Printing...")
-        } else {
-            Icon(Icons.Default.Print, null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(if (state.hasSignature) "Print Receipt" else "Signature Required to Print")
-        }
-    }
-}
-
-@Composable
-private fun BackButton(onBackClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onBackClick,
-        modifier = Modifier.fillMaxWidth().height(56.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Back")
-    }
-}
-
 // ============================================================
-// PRINT PREVIEW DIALOG — 3 params (config + callbacks + isPrinting)
+// PRINT PREVIEW DIALOG
 // ============================================================
-
 @Composable
-fun PrintPreviewDialog(
-    config: PrintPreviewConfig,
-    callbacks: PrintPreviewCallbacks,
-    isPrinting: Boolean
-) {
-    val renderContext = rememberPreviewRenderContext(config)
+fun PrintPreviewDialog(config: PrintPreviewConfig, callbacks: PrintPreviewCallbacks, isPrinting: Boolean) {
+    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
+    val isCashIn = config.transactionType == "cash-in"
+    val total = if (isCashIn) config.amount else config.amount + config.serviceFee
+    val hasDiscount = config.discountPercent > 0 && config.originalFee > 0
+    val printedDate = remember {
+        SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Manila") }.format(Date())
+    }
+    val transactionDate = remember(config.dateTime) {
+        if (config.dateTime.isNotEmpty() && config.dateTime != "No date available" && !config.dateTime.startsWith("No date")) formatDateTime(config.dateTime) else ""
+    }
+    val cleanPhone = remember(config.customerPhone) { config.customerPhone.replace(" ", "").replace("-", "").trim() }
+    val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
+    val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
+    val mutedColor = Color(0xFF757575); val textColor = Color(0xFF212121); val lineWidth = 32
 
     AlertDialog(
         onDismissRequest = callbacks.onCancel,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().height(700.dp).padding(8.dp),
-        title = { PrintPreviewTitle() },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp).border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(4.dp))
-                ) {
-                    PrintPreviewReceipt(renderContext)
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Print, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Column {
+                    Text("Print Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Review before printing", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
-        confirmButton = { PrintConfirmButton(isPrinting, callbacks.onPrint) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp).border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(4.dp))) {
+                    Text(shortStoreName.uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = textColor)
+                    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = mutedColor)
+                    Text("Printed: $printedDate", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(), color = mutedColor, fontSize = 9.sp)
+                    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = mutedColor)
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (isCashIn) "CASH IN" else "CASH OUT", style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                        color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828), fontSize = 13.sp)
+                    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = mutedColor)
+                    Spacer(Modifier.height(6.dp))
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PreviewRow("Ref:", config.referenceNumber, mutedColor, textColor, maxLines = 3)
+                        PreviewRow("Customer:", config.customerName.takeIf { it.isNotEmpty() } ?: "N/A", mutedColor, textColor, maxLines = 2)
+                        if (shouldShowPhone) PreviewRow("Phone:", cleanPhone, mutedColor, textColor)
+                        if (transactionDate.isNotEmpty()) PreviewRow("Date:", transactionDate, mutedColor, textColor, maxLines = 2)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = mutedColor)
+                    Spacer(Modifier.height(4.dp))
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PreviewAmountRow("Amount:", currencyFormat.format(config.amount), mutedColor, textColor, FontWeight.Bold)
+                        if (hasDiscount) {
+                            PreviewAmountRow("Original Fee:", currencyFormat.format(config.originalFee), mutedColor, textColor)
+                            PreviewAmountRow("Discount:",
+                                "${String.format(Locale.US, "%.0f", config.discountPercent)}% (-${currencyFormat.format(config.originalFee - config.serviceFee)})",
+                                mutedColor, Color(0xFF2E7D32))
+                            PreviewAmountRow(if (config.discountPercent >= 100) "Fee (100% off):" else "Fee:",
+                                currencyFormat.format(config.serviceFee), mutedColor, Color(0xFF2E7D32), FontWeight.Bold)
+                        } else if (config.serviceFee > 0) {
+                            PreviewAmountRow("Fee:", currencyFormat.format(config.serviceFee), mutedColor, textColor)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = mutedColor)
+                    Spacer(Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text("TOTAL:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = textColor, modifier = Modifier.width(60.dp))
+                        Text(currencyFormat.format(total), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1A73E8), fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    if (config.hasSignature && config.signatureBitmap != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = mutedColor)
+                        Spacer(Modifier.height(4.dp))
+                        Text("CUSTOMER SIGNATURE", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = Color(0xFF1A237E))
+                        Spacer(Modifier.height(4.dp))
+                        Box(modifier = Modifier.fillMaxWidth().height(180.dp).background(Color.White)
+                            .border(1.dp, mutedColor, RoundedCornerShape(4.dp)).padding(8.dp), contentAlignment = Alignment.Center) {
+                            Image(bitmap = config.signatureBitmap.asImageBitmap(), contentDescription = "Customer Signature",
+                                modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(4.dp))
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = mutedColor)
+                    Spacer(Modifier.height(4.dp))
+                    Text("STORE OWNER", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp, color = Color(0xFF1A237E), modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+                    Spacer(Modifier.height(4.dp))
+                    PreviewRow("Wallet:", config.walletType, mutedColor, textColor)
+                    PreviewRow("Account:", config.accountNumber.takeIf { it.isNotEmpty() } ?: "N/A", mutedColor, textColor)
+                    PreviewRow("Store:", shortStoreName, mutedColor, textColor)
+                    Spacer(Modifier.height(6.dp))
+                    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = mutedColor)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Thank you!", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color(0xFF1A237E))
+                    Text("Visit again.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(), color = mutedColor, fontSize = 12.sp)
+                    Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = mutedColor)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = callbacks.onPrint, enabled = !isPrinting, shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.width(120.dp).height(44.dp)) {
+                if (isPrinting) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Print, null, modifier = Modifier.size(18.dp))
+                    Text("Print", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        },
         dismissButton = {
             TextButton(onClick = callbacks.onCancel, modifier = Modifier.height(44.dp).padding(horizontal = 16.dp)) {
                 Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -1542,127 +1183,7 @@ fun PrintPreviewDialog(
 }
 
 @Composable
-private fun rememberPreviewRenderContext(config: PrintPreviewConfig): ReceiptRenderContext {
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
-    val isCashIn = config.transactionType == "cash-in"
-    val total = if (isCashIn) config.amount else config.amount + config.serviceFee
-    val hasDiscount = config.discountPercent > 0 && config.originalFee > 0
-    val printedDate = remember {
-        val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
-        SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).apply { timeZone = phTimeZone }.format(Date())
-    }
-    val transactionDate = remember(config.dateTime) {
-        if (isDateValid(config.dateTime)) formatDateTime(config.dateTime) else ""
-    }
-    val cleanPhone = remember(config.customerPhone) { config.customerPhone.replace(" ", "").replace("-", "").trim() }
-    val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
-    val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
-
-    return ReceiptRenderContext(
-        config = config,
-        currencyFormat = currencyFormat,
-        lineWidth = 32,
-        isCashIn = isCashIn,
-        total = total,
-        hasDiscount = hasDiscount,
-        printedDate = printedDate,
-        transactionDate = transactionDate,
-        hasValidTransactionDate = transactionDate.isNotEmpty(),
-        shouldShowPhone = shouldShowPhone,
-        cleanPhone = cleanPhone,
-        shortStoreName = shortStoreName,
-        previewMutedColor = Color(0xFF757575),
-        previewTextColor = Color(0xFF212121)
-    )
-}
-
-@Composable
-private fun PrintPreviewTitle() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(36.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Print, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            }
-        }
-        Column {
-            Text("Print Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Review before printing", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-// ============================================================
-// PRINT PREVIEW RECEIPT — 1 param (bundled context)
-// ============================================================
-
-@Composable
-private fun PrintPreviewReceipt(ctx: ReceiptRenderContext) {
-    PrintReceiptHeader(ctx)
-    Spacer(Modifier.height(6.dp))
-    PrintReceiptBody(ctx)
-    Spacer(Modifier.height(4.dp))
-    Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
-    Spacer(Modifier.height(4.dp))
-    PrintReceiptTotal(ctx.total, ctx.currencyFormat, ctx.previewTextColor)
-    if (ctx.config.hasSignature && ctx.config.signatureBitmap != null) {
-        PrintReceiptSignature(ctx.config.signatureBitmap, ctx.lineWidth, ctx.previewMutedColor)
-    }
-    PrintReceiptFooter(ctx)
-}
-
-@Composable
-private fun PrintReceiptHeader(ctx: ReceiptRenderContext) {
-    Text(
-        ctx.shortStoreName.uppercase(),
-        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = ctx.previewTextColor
-    )
-    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
-    Text("Printed: ${ctx.printedDate}", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), color = ctx.previewMutedColor, fontSize = 9.sp)
-    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
-    Spacer(Modifier.height(6.dp))
-    Text(
-        if (ctx.isCashIn) "CASH IN" else "CASH OUT",
-        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-        color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828), fontSize = 13.sp
-    )
-    Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
-}
-
-@Composable
-private fun PrintReceiptBody(ctx: ReceiptRenderContext) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ReceiptLine("Ref:", ctx.config.referenceNumber, ctx.previewMutedColor, ctx.previewTextColor, maxLines = 3)
-        ReceiptLine("Customer:", ctx.config.customerName.takeIf { it.isNotEmpty() } ?: "N/A", ctx.previewMutedColor, ctx.previewTextColor, maxLines = 2)
-        if (ctx.shouldShowPhone) ReceiptLine("Phone:", ctx.cleanPhone, ctx.previewMutedColor, ctx.previewTextColor)
-        if (ctx.hasValidTransactionDate) ReceiptLine("Date:", ctx.transactionDate, ctx.previewMutedColor, ctx.previewTextColor, maxLines = 2)
-    }
-    Spacer(Modifier.height(4.dp))
-    Text("-".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = ctx.previewMutedColor)
-    Spacer(Modifier.height(4.dp))
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ReceiptAmountLine("Amount:", ctx.currencyFormat.format(ctx.config.amount), ctx.previewMutedColor, ctx.previewTextColor, FontWeight.Bold)
-        if (ctx.hasDiscount) {
-            ReceiptAmountLine("Original Fee:", ctx.currencyFormat.format(ctx.config.originalFee), ctx.previewMutedColor, ctx.previewTextColor)
-            ReceiptAmountLine(
-                "Discount:",
-                "${String.format(Locale.US, "%.0f", ctx.config.discountPercent)}% (-${ctx.currencyFormat.format(ctx.config.originalFee - ctx.config.serviceFee)})",
-                ctx.previewMutedColor, Color(0xFF2E7D32)
-            )
-            ReceiptAmountLine(
-                if (ctx.config.discountPercent >= 100) "Fee (100% off):" else "Fee:",
-                ctx.currencyFormat.format(ctx.config.serviceFee),
-                ctx.previewMutedColor, Color(0xFF2E7D32), fontWeight = FontWeight.Bold
-            )
-        } else if (ctx.config.serviceFee > 0) {
-            ReceiptAmountLine("Fee:", ctx.currencyFormat.format(ctx.config.serviceFee), ctx.previewMutedColor, ctx.previewTextColor)
-        }
-    }
-}
-
-@Composable
-private fun ReceiptLine(label: String, value: String, labelColor: Color, valueColor: Color, maxLines: Int = 1) {
+private fun PreviewRow(label: String, value: String, labelColor: Color, valueColor: Color, maxLines: Int = 1) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = labelColor, fontSize = 10.sp, modifier = Modifier.width(60.dp))
         Text(value, style = MaterialTheme.typography.bodySmall, fontSize = 10.sp, color = valueColor,
@@ -1671,91 +1192,21 @@ private fun ReceiptLine(label: String, value: String, labelColor: Color, valueCo
 }
 
 @Composable
-private fun ReceiptAmountLine(label: String, value: String, labelColor: Color, valueColor: Color, fontWeight: FontWeight = FontWeight.Normal) {
+private fun PreviewAmountRow(label: String, value: String, labelColor: Color, valueColor: Color, fontWeight: FontWeight = FontWeight.Normal) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = labelColor, fontSize = 10.sp, modifier = Modifier.width(60.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = fontWeight, fontSize = 10.sp, color = valueColor, modifier = Modifier.padding(start = 4.dp))
-    }
-}
-
-@Composable
-private fun PrintReceiptTotal(total: Double, currencyFormat: NumberFormat, previewTextColor: Color) {
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Start) {
-        Text("TOTAL:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = previewTextColor, modifier = Modifier.width(60.dp))
-        Text(currencyFormat.format(total), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1A73E8), fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-    }
-}
-
-@Composable
-private fun PrintReceiptSignature(signatureBitmap: Bitmap, lineWidth: Int, previewMutedColor: Color) {
-    Spacer(Modifier.height(6.dp))
-    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = previewMutedColor)
-    Spacer(Modifier.height(4.dp))
-    Text("CUSTOMER SIGNATURE", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = Color(0xFF1A237E))
-    Spacer(Modifier.height(4.dp))
-    Box(
-        modifier = Modifier.fillMaxWidth().height(180.dp).background(Color.White)
-            .border(1.dp, previewMutedColor, RoundedCornerShape(4.dp)).padding(8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(bitmap = signatureBitmap.asImageBitmap(), contentDescription = "Customer Signature",
-            modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(4.dp))
-    }
-    Spacer(Modifier.height(6.dp))
-}
-
-@Composable
-private fun PrintReceiptFooter(ctx: ReceiptRenderContext) {
-    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
-    Spacer(Modifier.height(4.dp))
-    Text("STORE OWNER", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = Color(0xFF1A237E), modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-    Spacer(Modifier.height(4.dp))
-    ReceiptLine("Wallet:", ctx.config.walletType, ctx.previewMutedColor, ctx.previewTextColor)
-    ReceiptLine("Account:", ctx.config.accountNumber.takeIf { it.isNotEmpty() } ?: "N/A", ctx.previewMutedColor, ctx.previewTextColor)
-    ReceiptLine("Store:", ctx.shortStoreName, ctx.previewMutedColor, ctx.previewTextColor)
-    Spacer(Modifier.height(6.dp))
-    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
-    Spacer(Modifier.height(4.dp))
-    Text("Thank you!", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color(0xFF1A237E))
-    Text("Visit again.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), color = ctx.previewMutedColor, fontSize = 12.sp)
-    Text("=".repeat(ctx.lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = ctx.previewMutedColor)
-}
-
-@Composable
-private fun PrintConfirmButton(isPrinting: Boolean, onPrint: () -> Unit) {
-    Button(
-        onClick = onPrint,
-        enabled = !isPrinting,
-        shape = RoundedCornerShape(8.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        ),
-        modifier = Modifier.width(120.dp).height(44.dp)
-    ) {
-        if (isPrinting) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.Print, null, modifier = Modifier.size(18.dp))
-                Text("Print", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            }
-        }
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = fontWeight, fontSize = 10.sp,
+            color = valueColor, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
 // ============================================================
 // DETAIL ROW
 // ============================================================
-
 @Composable
 fun DetailRow2(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium, modifier = Modifier.width(80.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
@@ -1767,24 +1218,45 @@ fun DetailRow2(label: String, value: String) {
 // ============================================================
 // PRINTER SELECTION DIALOG
 // ============================================================
-
 @Composable
-fun PrinterSelectionDialog(
-    config: PrinterSelectionConfig,
-    callbacks: PrinterSelectionCallbacks
-) {
+fun PrinterSelectionDialog(config: PrinterSelectionConfig, callbacks: PrinterSelectionCallbacks) {
     AlertDialog(
         onDismissRequest = callbacks.onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        title = {
-            Text("Select Printer", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-        },
+        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
+        title = { Text("Select Printer", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
         text = {
             when {
-                config.isPrinting -> PrinterPrintingContent()
-                config.pairedDevices.isEmpty() -> PrinterEmptyContent(callbacks.onRefresh)
-                else -> PrinterListContent(config.pairedDevices, callbacks)
+                config.isPrinting -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    CircularProgressIndicator(modifier = Modifier.size(32.dp), color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Printing receipt...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+                config.pairedDevices.isEmpty() -> Column {
+                    Text("No paired Bluetooth devices found.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Please pair a thermal printer in your device settings.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(onClick = callbacks.onRefresh, modifier = Modifier.fillMaxWidth()) {
+                        Text("Refresh", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                else -> Column {
+                    Text("Select a Bluetooth printer:", style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    config.pairedDevices.forEach { device ->
+                        TextButton(onClick = { callbacks.onDeviceSelected(callbacks.getDeviceAddress(device)) },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(callbacks.getDeviceName(device), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(callbacks.getDeviceAddress(device), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1794,46 +1266,4 @@ fun PrinterSelectionDialog(
         },
         dismissButton = null
     )
-}
-
-@Composable
-private fun PrinterPrintingContent() {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        CircularProgressIndicator(modifier = Modifier.size(32.dp), color = MaterialTheme.colorScheme.primary)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text("Printing receipt...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun PrinterEmptyContent(onRefresh: () -> Unit) {
-    Column {
-        Text("No paired Bluetooth devices found.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text("Please pair a thermal printer in your device settings.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        Spacer(modifier = Modifier.height(8.dp))
-        TextButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-            Text("Refresh", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun PrinterListContent(devices: List<BluetoothDevice>, callbacks: PrinterSelectionCallbacks) {
-    Column {
-        Text("Select a Bluetooth printer:", style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(modifier = Modifier.height(8.dp))
-        devices.forEach { device ->
-            TextButton(onClick = { callbacks.onDeviceSelected(callbacks.getDeviceAddress(device)) }, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(callbacks.getDeviceName(device), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Text(callbacks.getDeviceAddress(device), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-    }
 }

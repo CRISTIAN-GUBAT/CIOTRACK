@@ -47,14 +47,10 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 data class TransactionHistoryState(
-    val transactions: List<TransactionResponse>,
-    val isLoading: Boolean,
-    val searchQuery: String,
-    val selectedTypes: Set<String>,
-    val selectedWallets: Set<String>,
-    val selectedSort: String,
-    val hasAccounts: Boolean,
-    val selectedTab: Int
+    val transactions: List<TransactionResponse>, val isLoading: Boolean,
+    val searchQuery: String, val selectedTypes: Set<String>,
+    val selectedWallets: Set<String>, val selectedSort: String,
+    val hasAccounts: Boolean, val selectedTab: Int
 )
 
 data class TransactionHistoryCallbacks(
@@ -62,78 +58,58 @@ data class TransactionHistoryCallbacks(
     val onTypesChanged: (Set<String>) -> Unit,
     val onWalletsChanged: (Set<String>) -> Unit,
     val onSortSelected: (String) -> Unit,
-    val onRefresh: () -> Unit,
-    val onBackClick: () -> Unit,
-    val onClearFilters: () -> Unit,
-    val onManageAccounts: () -> Unit,
+    val onRefresh: () -> Unit, val onBackClick: () -> Unit,
+    val onClearFilters: () -> Unit, val onManageAccounts: () -> Unit,
     val onTransactionClick: (TransactionResponse) -> Unit,
     val onFrequentCustomersClick: () -> Unit,
     val onTabSelected: (Int) -> Unit
 )
 
 data class TransactionHistoryOptions(
-    val typeOptions: List<String>,
-    val walletOptions: List<String>,
-    val sortOptions: List<String>
+    val typeOptions: List<String>, val walletOptions: List<String>, val sortOptions: List<String>
 )
-
-// ============================================================
-// DATE + FILTER + SORT HELPERS
-// ============================================================
 
 private val DATE_PATTERNS = listOf(
-    "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-    "yyyy-MM-dd'T'HH:mm:ss'Z'",
-    "yyyy-MM-dd HH:mm:ss",
-    "yyyy-MM-dd",
-    "MMM dd, yyyy hh:mm a",
-    "MMM dd, yyyy"
+    "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
+    "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd",
+    "MMM dd, yyyy hh:mm a", "MMM dd, yyyy"
 )
 
-private fun parseTransactionDate(transaction: TransactionResponse): Long {
+private fun parseTransactionDate(t: TransactionResponse): Long {
     fun parse(raw: String?): Long {
         if (raw.isNullOrBlank() || raw.startsWith("No date")) return 0L
-        return DATE_PATTERNS.firstNotNullOfOrNull { pattern ->
+        return DATE_PATTERNS.firstNotNullOfOrNull { p ->
             try {
-                val fmt = SimpleDateFormat(pattern, Locale.US).apply {
-                    if (pattern.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
-                }
-                fmt.parse(raw)?.time
+                SimpleDateFormat(p, Locale.US).apply {
+                    if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(raw)?.time
             } catch (_: ParseException) { null }
         } ?: 0L
     }
-    return parse(transaction.created_at).takeIf { it > 0L } ?: parse(transaction.date_time)
+    return parse(t.created_at).takeIf { it > 0L } ?: parse(t.date_time)
 }
 
 private fun applyAllFilters(
-    transactions: List<TransactionResponse>,
-    selectedTypes: Set<String>,
-    selectedWallets: Set<String>,
-    searchQuery: String,
-    selectedSort: String
+    txs: List<TransactionResponse>, types: Set<String>,
+    wallets: Set<String>, q: String, sort: String
 ): List<TransactionResponse> {
-    val lowerQuery = searchQuery.lowercase()
-    val filtered = transactions.filter { t ->
-        val typeOk = selectedTypes.isEmpty() ||
-                (selectedTypes.contains("Cash In") && t.transaction_type == "cash-in") ||
-                (selectedTypes.contains("Cash Out") && t.transaction_type == "cash-out")
-        val walletOk = selectedWallets.isEmpty() || selectedWallets.contains(t.wallet_type)
-        val searchOk = searchQuery.isEmpty() ||
-                t.reference_number.lowercase().contains(lowerQuery) ||
-                (t.customer_name?.lowercase()?.contains(lowerQuery) ?: false)
+    val lq = q.lowercase()
+    val filtered = txs.filter { t ->
+        val typeOk = types.isEmpty() ||
+                (types.contains("Cash In") && t.transaction_type == "cash-in") ||
+                (types.contains("Cash Out") && t.transaction_type == "cash-out")
+        val walletOk = wallets.isEmpty() || wallets.contains(t.wallet_type)
+        val searchOk = q.isEmpty() || t.reference_number.lowercase().contains(lq) ||
+                (t.customer_name?.lowercase()?.contains(lq) ?: false)
         typeOk && walletOk && searchOk
     }
-    return when (selectedSort) {
+    return when (sort) {
         "Oldest" -> filtered.sortedBy { parseTransactionDate(it) }
         "Name A–Z" -> filtered.sortedBy { (it.customer_name ?: "").lowercase() }
         "Name Z–A" -> filtered.sortedByDescending { (it.customer_name ?: "").lowercase() }
         else -> filtered.sortedByDescending { parseTransactionDate(it) }
     }
 }
-
-// ============================================================
-// ACTIVITY
-// ============================================================
 
 class TransactionHistoryActivity : ComponentActivity() {
 
@@ -148,11 +124,7 @@ class TransactionHistoryActivity : ComponentActivity() {
     private var isAuthenticated by mutableStateOf(false)
     private var hasAccounts by mutableStateOf(false)
     private var selectedTab by mutableStateOf(2)
-
     private val accountNumberCache = mutableMapOf<String, String>()
-    private val typeOptions = listOf("Cash In", "Cash Out")
-    private val walletOptions = listOf("GCash", "Maya", "GrabPay", "ShopeePay", "Coins.ph")
-    private val sortOptions = listOf("Newest", "Oldest", "Name A–Z", "Name Z–A")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -168,7 +140,11 @@ class TransactionHistoryActivity : ComponentActivity() {
                         hasAccounts = hasAccounts, selectedTab = selectedTab
                     ),
                     callbacks = buildCallbacks(),
-                    options = TransactionHistoryOptions(typeOptions, walletOptions, sortOptions)
+                    options = TransactionHistoryOptions(
+                        listOf("Cash In", "Cash Out"),
+                        listOf("GCash", "Maya", "GrabPay", "ShopeePay", "Coins.ph"),
+                        listOf("Newest", "Oldest", "Name A–Z", "Name Z–A")
+                    )
                 )
             }
         }
@@ -176,19 +152,13 @@ class TransactionHistoryActivity : ComponentActivity() {
 
     private fun launchAfterAuthCheck() {
         lifecycleScope.launch {
-            var user = repository.getCurrentUser()
-            var attempts = 0
-            while (user == null && attempts < 5) {
-                delay(300); user = repository.getCurrentUser(); attempts++
-            }
-            if (user == null) {
+            var u = repository.getCurrentUser(); var attempts = 0
+            while (u == null && attempts < 5) { delay(300); u = repository.getCurrentUser(); attempts++ }
+            if (u == null) {
                 Toast.makeText(this@TransactionHistoryActivity, "Session expired.", Toast.LENGTH_LONG).show()
                 startActivity(Intent(this@TransactionHistoryActivity, LoginActivity::class.java))
                 finish()
-            } else {
-                isAuthenticated = true
-                checkAccountsAndLoad()
-            }
+            } else { isAuthenticated = true; checkAccountsAndLoad() }
         }
     }
 
@@ -203,20 +173,20 @@ class TransactionHistoryActivity : ComponentActivity() {
             selectedTypes = emptySet(); selectedWallets = emptySet()
             searchQuery = ""; selectedSort = "Newest"; applyFilters()
         },
-        onManageAccounts = { navigateTo(AccountManagementActivity::class.java) },
+        onManageAccounts = { launchActivity(AccountManagementActivity::class.java) },
         onTransactionClick = { t -> openTransactionDetail(t) },
-        onFrequentCustomersClick = {
-            startActivity(Intent(this@TransactionHistoryActivity, FrequentCustomersActivity::class.java))
-        },
+        onFrequentCustomersClick = { launchActivity(FrequentCustomersActivity::class.java) },
         onTabSelected = { tab ->
             if (tab != selectedTab) {
                 selectedTab = tab
-                when (tab) {
-                    0 -> navigateTo(DashboardActivity::class.java)
-                    1 -> navigateTo(CaptureActivity::class.java)
-                    3 -> navigateTo(AccountManagementActivity::class.java)
-                    4 -> navigateTo(ProfileActivity::class.java)
+                val target = when (tab) {
+                    0 -> DashboardActivity::class.java
+                    1 -> CaptureActivity::class.java
+                    3 -> AccountManagementActivity::class.java
+                    4 -> ProfileActivity::class.java
+                    else -> null
                 }
+                target?.let { launchActivity(it) }
             }
         }
     )
@@ -226,8 +196,7 @@ class TransactionHistoryActivity : ComponentActivity() {
             val acc = accountNumberCache[t.account_id] ?: run {
                 val r = repository.getEWalletAccounts()
                 val found = r.getOrNull()?.find { it.id == t.account_id }?.accountNumber ?: t.account_id
-                accountNumberCache[t.account_id] = found
-                found
+                accountNumberCache[t.account_id] = found; found
             }
             startActivity(Intent(this@TransactionHistoryActivity, TransactionDetailActivity::class.java).apply {
                 putExtra("transaction_id", t.id); putExtra("reference_number", t.reference_number)
@@ -240,17 +209,14 @@ class TransactionHistoryActivity : ComponentActivity() {
         }
     }
 
-    private fun navigateTo(activityClass: Class<*>) {
-        startActivity(Intent(this, activityClass).apply {
+    private fun launchActivity(cls: Class<*>) {
+        startActivity(Intent(this, cls).apply {
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         })
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    override fun finish() {
-        super.finish()
-        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
-    }
+    override fun finish() { super.finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
 
     override fun onResume() {
         super.onResume(); selectedTab = 2
@@ -260,22 +226,21 @@ class TransactionHistoryActivity : ComponentActivity() {
     private suspend fun checkAccountsAndLoad() {
         val result = repository.getEWalletAccounts()
         if (result.isSuccess) {
-            val accounts = result.getOrNull()
-            hasAccounts = !accounts.isNullOrEmpty()
-            accounts?.forEach { accountNumberCache[it.id] = it.accountNumber }
+            hasAccounts = !result.getOrNull().isNullOrEmpty()
+            result.getOrNull()?.forEach { accountNumberCache[it.id] = it.accountNumber }
         } else hasAccounts = false
-
         isLoading = true
         try {
-            val user = repository.getCurrentUser()
-            if (user == null) {
+            val u = repository.getCurrentUser()
+            if (u == null) {
                 isAuthenticated = false
                 Toast.makeText(this, "Session expired.", Toast.LENGTH_LONG).show()
-                startActivity(Intent(this, LoginActivity::class.java)); finish(); return
+                startActivity(Intent(this, LoginActivity::class.java)); finish()
+            } else {
+                val r = repository.getTransactions(null, null, null, null)
+                if (r.isSuccess) { transactions = r.getOrNull() ?: emptyList(); applyFilters() }
+                else Toast.makeText(this, "Failed: ${r.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
             }
-            val r = repository.getTransactions(null, null, null, null)
-            if (r.isSuccess) { transactions = r.getOrNull() ?: emptyList(); applyFilters() }
-            else Toast.makeText(this, "Failed: ${r.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
         } finally { isLoading = false }
     }
 
@@ -283,10 +248,6 @@ class TransactionHistoryActivity : ComponentActivity() {
         filteredTransactions = applyAllFilters(transactions, selectedTypes, selectedWallets, searchQuery, selectedSort)
     }
 }
-
-// ============================================================
-// SCREEN — bottom bar + banners extracted
-// ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -297,7 +258,6 @@ fun TransactionHistoryScreen(
 ) {
     var showFilterDialog by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -339,10 +299,6 @@ fun TransactionHistoryScreen(
     }
 }
 
-// ============================================================
-// BOTTOM NAV — extracted from screen
-// ============================================================
-
 @Composable
 private fun HistoryBottomNav(state: TransactionHistoryState, callbacks: TransactionHistoryCallbacks) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -362,17 +318,10 @@ private fun HistoryBottomNav(state: TransactionHistoryState, callbacks: Transact
     }
 }
 
-// ============================================================
-// NO ACCOUNTS BANNER + COUNT BAR — extracted from screen
-// ============================================================
-
 @Composable
 private fun NoAccountsBanner(callbacks: TransactionHistoryCallbacks) {
-    Card(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-    ) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("No e-wallet accounts found", fontWeight = FontWeight.Bold,
@@ -397,10 +346,6 @@ private fun HistoryCountBar(state: TransactionHistoryState) {
     }
 }
 
-// ============================================================
-// FILTERS CARD — chips row extracted
-// ============================================================
-
 @Composable
 private fun HistoryFiltersCard(
     state: TransactionHistoryState,
@@ -409,12 +354,9 @@ private fun HistoryFiltersCard(
     onShowDialog: () -> Unit
 ) {
     val activeFilters = state.selectedTypes.size + state.selectedWallets.size
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        shape = RoundedCornerShape(12.dp),
+    Card(Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = state.searchQuery, onValueChange = callbacks.onSearchChange,
@@ -422,14 +364,11 @@ private fun HistoryFiltersCard(
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), singleLine = true
             )
-            OutlinedButton(
-                onClick = onShowDialog, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.FilterList, null)
-                Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onShowDialog, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)) {
+                Icon(Icons.Default.FilterList, null); Spacer(Modifier.width(8.dp))
                 Text(if (activeFilters > 0) "Filter ($activeFilters selected)" else "Filter (Type / Wallet)")
-                Spacer(Modifier.weight(1f))
-                Icon(Icons.Default.ArrowDropDown, null)
+                Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null)
             }
             FilterChipsRow(state, callbacks)
             SortChipsRow(state, options, callbacks)
@@ -483,13 +422,9 @@ private fun SortChipsRow(
     }
 }
 
-// ============================================================
-// CONTENT
-// ============================================================
-
 @Composable
 private fun HistoryContent(state: TransactionHistoryState, callbacks: TransactionHistoryCallbacks) {
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
+    val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     val activeFilters = state.selectedTypes.size + state.selectedWallets.size
     when {
         state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -515,17 +450,11 @@ private fun HistoryContent(state: TransactionHistoryState, callbacks: Transactio
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(state.transactions) { t ->
-                TransactionCard(t, currencyFormat) { callbacks.onTransactionClick(t) }
-            }
+            items(state.transactions) { t -> TransactionCard(t, cf) { callbacks.onTransactionClick(t) } }
             item { Spacer(Modifier.height(80.dp)) }
         }
     }
 }
-
-// ============================================================
-// FILTER DIALOG — checkbox row extracted
-// ============================================================
 
 @Composable
 private fun HistoryFilterDialog(
@@ -535,8 +464,7 @@ private fun HistoryFilterDialog(
     onDismiss: () -> Unit
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
+        onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp),
         title = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
@@ -552,24 +480,18 @@ private fun HistoryFilterDialog(
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp))
                 options.typeOptions.forEach { type ->
-                    FilterCheckboxRow(
-                        label = type,
-                        checked = state.selectedTypes.contains(type),
-                        onToggle = { c -> callbacks.onTypesChanged(
-                            if (c) state.selectedTypes + type else state.selectedTypes - type) }
-                    )
+                    FilterCheckboxRow(type, state.selectedTypes.contains(type)) { c ->
+                        callbacks.onTypesChanged(if (c) state.selectedTypes + type else state.selectedTypes - type)
+                    }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Wallet Provider", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp))
                 options.walletOptions.forEach { w ->
-                    FilterCheckboxRow(
-                        label = w,
-                        checked = state.selectedWallets.contains(w),
-                        onToggle = { c -> callbacks.onWalletsChanged(
-                            if (c) state.selectedWallets + w else state.selectedWallets - w) }
-                    )
+                    FilterCheckboxRow(w, state.selectedWallets.contains(w)) { c ->
+                        callbacks.onWalletsChanged(if (c) state.selectedWallets + w else state.selectedWallets - w)
+                    }
                 }
             }
         },
@@ -584,19 +506,13 @@ private fun HistoryFilterDialog(
 
 @Composable
 private fun FilterCheckboxRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onToggle(!checked) }.padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.fillMaxWidth().clickable { onToggle(!checked) }.padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = onToggle)
         Spacer(Modifier.width(8.dp))
         Text(label)
     }
 }
-
-// ============================================================
-// TRANSACTION CARD — status pill extracted
-// ============================================================
 
 @Composable
 fun TransactionCard(
@@ -609,28 +525,22 @@ fun TransactionCard(
     val displayDate = remember(transaction.date_time) {
         if (hasValidDate) formatDateTime(transaction.date_time) else ""
     }
-
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
+    Card(Modifier.fillMaxWidth().clickable { onClick() }, shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            // Header row
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(transaction.customer_name ?: "Unknown Customer",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
-                TransactionTypeBadge(isCashIn)
+                TypeBadge(isCashIn)
             }
             Spacer(Modifier.height(4.dp))
             Text(transaction.reference_number, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
-            // Meta row
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(transaction.wallet_type, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
@@ -643,7 +553,6 @@ fun TransactionCard(
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
             Spacer(Modifier.height(8.dp))
-            // Footer row
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("${if (isCashIn) "+" else "-"}${currencyFormat.format(transaction.amount)}",
@@ -654,7 +563,7 @@ fun TransactionCard(
                         Text("Fee: ${currencyFormat.format(transaction.service_fee)}",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    TransactionStatusPill(transaction.status)
+                    StatusPill(transaction.status)
                 }
             }
         }
@@ -662,10 +571,9 @@ fun TransactionCard(
 }
 
 @Composable
-private fun TransactionTypeBadge(isCashIn: Boolean) {
+private fun TypeBadge(isCashIn: Boolean) {
     Surface(shape = RoundedCornerShape(4.dp),
-        color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f)
-        else Color(0xFFC62828).copy(alpha = 0.15f)) {
+        color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)) {
         Text(if (isCashIn) "Cash In" else "Cash Out",
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
@@ -674,7 +582,7 @@ private fun TransactionTypeBadge(isCashIn: Boolean) {
 }
 
 @Composable
-private fun TransactionStatusPill(status: String) {
+private fun StatusPill(status: String) {
     val (bg, tc) = when (status.lowercase()) {
         "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
         "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
