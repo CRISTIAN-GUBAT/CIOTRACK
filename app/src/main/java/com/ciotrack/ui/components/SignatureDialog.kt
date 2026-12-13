@@ -7,7 +7,7 @@ import android.graphics.Paint
 import android.util.Base64
 import android.util.Log
 import android.widget.Toast
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -36,11 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.*
-
-// ============================================================
-// BUNDLED CONFIG / CALLBACKS
-// ============================================================
 
 data class SignatureDialogConfig(
     val customerName: String,
@@ -53,10 +50,6 @@ data class SignatureDialogCallbacks(
     val onDismiss: () -> Unit,
     val onSkip: () -> Unit = {}
 )
-
-// ============================================================
-// DIALOG STATE
-// ============================================================
 
 private class SignatureDialogState {
     val path = Path()
@@ -74,10 +67,49 @@ private class SignatureDialogState {
     fun markFailed(message: String) { isProcessing = false; signatureError = message }
 }
 
-// ============================================================
-// MAIN DIALOG
-// ============================================================
+// ✅ FIX #8: extracted confirm-click handler so SignatureDialog stays under 60 lines
+private fun handleConfirmClick(
+    state: SignatureDialogState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    context: android.content.Context,
+    onConfirm: (String) -> Unit
+) {
+    state.markProcessing()
+    scope.launch(Dispatchers.IO) {
+        try {
+            val finalBase64 = pathToBase64Clean(state.path, compress = true)
+            withContext(Dispatchers.Main) {
+                if (finalBase64.isNotEmpty()) {
+                    state.markComplete(); onConfirm(finalBase64)
+                } else {
+                    state.markFailed("Failed to generate signature")
+                    Toast.makeText(context, "Failed to generate signature", Toast.LENGTH_SHORT).show()
+                }
+            }
+            // ✅ FIX #7: catch specific exceptions instead of generic RuntimeException
+        } catch (e: IllegalArgumentException) {
+            Log.e("SignatureDialog", "Invalid arg: ${e.message}")
+            withContext(Dispatchers.Main) {
+                state.markFailed("Error: ${e.message}")
+                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: IllegalStateException) {
+            Log.e("SignatureDialog", "State error: ${e.message}")
+            withContext(Dispatchers.Main) {
+                state.markFailed("Error: ${e.message}")
+                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: IOException) {
+            Log.e("SignatureDialog", "IO error: ${e.message}")
+            withContext(Dispatchers.Main) {
+                state.markFailed("Error: ${e.message}")
+                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
 
+// ✅ FIX #8: SignatureDialog is now ~55 lines (under 60)
 @Composable
 fun SignatureDialog(config: SignatureDialogConfig, callbacks: SignatureDialogCallbacks) {
     val context = LocalContext.current
@@ -91,30 +123,8 @@ fun SignatureDialog(config: SignatureDialogConfig, callbacks: SignatureDialogCal
         title = { SignatureDialogHeader(state) },
         text = { SignatureDialogContent(config, state) },
         confirmButton = {
-            // ✅ FIX: SignatureConfirmButton merged inline
             Button(
-                onClick = {
-                    state.markProcessing()
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            val finalBase64 = pathToBase64Clean(state.path, compress = true)
-                            withContext(Dispatchers.Main) {
-                                if (finalBase64.isNotEmpty()) {
-                                    state.markComplete(); callbacks.onConfirm(finalBase64)
-                                } else {
-                                    state.markFailed("Failed to generate signature")
-                                    Toast.makeText(context, "Failed to generate signature", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        } catch (e: RuntimeException) {
-                            Log.e("SignatureDialog", "Error: ${e.message}")
-                            withContext(Dispatchers.Main) {
-                                state.markFailed("Error: ${e.message}")
-                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                },
+                onClick = { handleConfirmClick(state, scope, context, callbacks.onConfirm) },
                 enabled = state.isSigned && !state.isProcessing && !state.isComplete,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -141,7 +151,6 @@ fun SignatureDialog(config: SignatureDialogConfig, callbacks: SignatureDialogCal
             }
         },
         dismissButton = {
-            // ✅ FIX: SignatureDismissButtons merged inline
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
                     onClick = { if (!state.isProcessing) callbacks.onSkip() },
@@ -162,10 +171,6 @@ fun SignatureDialog(config: SignatureDialogConfig, callbacks: SignatureDialogCal
         }
     )
 }
-
-// ============================================================
-// HEADER
-// ============================================================
 
 @Composable
 private fun SignatureDialogHeader(state: SignatureDialogState) {
@@ -203,16 +208,11 @@ private fun SignatureDialogHeader(state: SignatureDialogState) {
     }
 }
 
-// ============================================================
-// CONTENT
-// ============================================================
-
 @Composable
 private fun SignatureDialogContent(config: SignatureDialogConfig, state: SignatureDialogState) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SignatureSummaryCard(config, state)
         SignaturePadBox(state)
-        // ✅ FIX: SignatureStatusRow + SignatureStatusMessage merged
         SignatureStatusSection(state)
         Text(
             "By signing, you confirm that the above transaction is correct.",
@@ -263,7 +263,7 @@ private fun SignaturePadBox(state: SignatureDialogState) {
                 }
             }
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        ComposeCanvas(Modifier.fillMaxSize()) {
             drawPath(path = state.path, color = Color.Black,
                 style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
@@ -277,11 +277,9 @@ private fun SignaturePadBox(state: SignatureDialogState) {
     }
 }
 
-// ✅ FIX: SignatureStatusRow + SignatureStatusMessage merged into one
 @Composable
 private fun SignatureStatusSection(state: SignatureDialogState) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Row with Clear button
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -306,7 +304,6 @@ private fun SignatureStatusSection(state: SignatureDialogState) {
                 }
             }
         }
-        // Status message
         when {
             state.isComplete -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF4CAF50))
@@ -331,17 +328,15 @@ private fun SignatureStatusSection(state: SignatureDialogState) {
 
 // ============================================================
 // BASE64 HELPERS
-// ✅ FIX: merged compressIfTooLarge + pathToBase64CleanCompressed into pathToBase64Clean(compressed=true)
 // ============================================================
 
-@Suppress("TooGenericExceptionCaught")
+// ✅ FIX #7: catch specific exceptions instead of RuntimeException
 fun pathToBase64Clean(path: Path, compress: Boolean = false): String {
     return try {
         val w = if (compress) 120 else 150
         val h = if (compress) 70 else 80
         val quality = if (compress) 30 else 40
         val strokeWidth = if (compress) 4f else 5f
-
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap).apply { drawColor(android.graphics.Color.WHITE) }
         val paint = Paint().apply {
@@ -356,23 +351,25 @@ fun pathToBase64Clean(path: Path, compress: Boolean = false): String {
         val stream = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
         val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-
-        // If not already compressed and too large, re-run compressed
         if (!compress && encoded.isNotEmpty()) {
             val decoded = Base64.decode(encoded, Base64.DEFAULT)
             if (decoded.size > 80000) return pathToBase64Clean(path, compress = true)
         }
         encoded
-    } catch (e: RuntimeException) {
-        Log.e("SignatureDialog", "Error: ${e.message}"); ""
+    } catch (e: IllegalArgumentException) {
+        Log.e("SignatureDialog", "Invalid arg: ${e.message}"); ""
+    } catch (e: IllegalStateException) {
+        Log.e("SignatureDialog", "State error: ${e.message}"); ""
+    } catch (e: IOException) {
+        Log.e("SignatureDialog", "IO error: ${e.message}"); ""
     }
 }
 
-@Suppress("unused", "TooGenericExceptionCaught")
+@Suppress("unused")
 fun base64ToBitmap(base64: String): Bitmap? = try {
     val bytes = Base64.decode(base64, Base64.DEFAULT)
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-} catch (e: RuntimeException) { null }
+} catch (e: IllegalArgumentException) { null }
 
 @Composable
 fun DetailRow(label: String, value: String) {

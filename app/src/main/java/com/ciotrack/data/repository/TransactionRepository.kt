@@ -57,7 +57,7 @@ class TransactionRepository(private val context: Context) {
     private val httpClient = HttpClient()
 
     // ============================================================
-    // ============ SHARED HELPERS ================================
+    // SHARED HELPERS
     // ============================================================
 
     private fun <T> handleError(tag: String, e: Throwable, op: String = "op"): Result<T> {
@@ -102,13 +102,12 @@ class TransactionRepository(private val context: Context) {
     catch (e: IOException) { Log.e(TAG, "rowExists error: ${e.message}", e); false }
 
     // ============================================================
-    // ============ AUTHENTICATION ================================
+    // AUTHENTICATION
     // ============================================================
 
     suspend fun signUp(email: String, username: String, password: String, storeName: String): Result<UserInfo> {
         return try {
             if (isUsernameTaken(username)) return Result.failure(DataRepositoryException("USERNAME_TAKEN"))
-
             val userMetadata: JsonObject = buildJsonObject {
                 put("username", username)
                 put("full_name", storeName)
@@ -150,11 +149,9 @@ class TransactionRepository(private val context: Context) {
             ).decodeAs<String>()
             if (email.isNullOrBlank())
                 return Result.failure(DataRepositoryException("Invalid username or password."))
-
             supabaseClient.auth.signInWith(Email) { this.email = email; this.password = password }
             val userData = supabaseClient.auth.currentSessionOrNull()?.user
                 ?: return Result.failure(DataRepositoryException("Session error. Please try again."))
-
             val role = getUserRoleFromDatabase(userData.id)
             if (role == "archived") {
                 supabaseClient.auth.signOut()
@@ -215,7 +212,7 @@ class TransactionRepository(private val context: Context) {
     }
 
     // ============================================================
-    // ============ USER LOOKUP ===================================
+    // USER LOOKUP
     // ============================================================
 
     suspend fun getCurrentUser(): User? = try {
@@ -269,16 +266,12 @@ class TransactionRepository(private val context: Context) {
     suspend fun getUserProfile(userId: String): UserProfile? = getUserProfileFromDatabase(userId)
 
     suspend fun isEmailTaken(email: String): Boolean =
-        supabaseClient.postgrest.rpc(
-            "check_email_taken",
-            buildJsonObject { put("p_email", email) }
-        ).decodeAs<Boolean>()
+        supabaseClient.postgrest.rpc("check_email_taken",
+            buildJsonObject { put("p_email", email) }).decodeAs<Boolean>()
 
     suspend fun isUsernameTaken(username: String): Boolean =
-        supabaseClient.postgrest.rpc(
-            "check_username_taken",
-            buildJsonObject { put("p_username", username) }
-        ).decodeAs<Boolean>()
+        supabaseClient.postgrest.rpc("check_username_taken",
+            buildJsonObject { put("p_username", username) }).decodeAs<Boolean>()
 
     suspend fun updateProfileName(userId: String, newName: String): Result<Boolean> = try {
         supabaseClient.from("profiles")
@@ -289,7 +282,7 @@ class TransactionRepository(private val context: Context) {
     catch (e: IOException) { handleError("updateProfileName", e, "update profile") }
 
     // ============================================================
-    // ============ E-WALLET ACCOUNTS =============================
+    // E-WALLET ACCOUNTS
     // ============================================================
 
     suspend fun addEWalletAccount(name: String, accountNumber: String, walletType: String): Result<EWalletAccount> {
@@ -298,7 +291,6 @@ class TransactionRepository(private val context: Context) {
                 ?: return Result.failure(DataRepositoryException("User not authenticated"))
             if (!rowExists("profiles", "id" to userId))
                 return Result.failure(DataRepositoryException("User profile not found. Please re-login."))
-
             supabaseClient.from("e_wallet_accounts").insert(mapOf(
                 "user_id" to userId, "name" to name,
                 "account_number" to accountNumber, "wallet_type" to walletType
@@ -399,7 +391,7 @@ class TransactionRepository(private val context: Context) {
     suspend fun archiveEWalletAccount(accountId: String): Result<Boolean> = deleteEWalletAccount(accountId)
 
     // ============================================================
-    // ============ TRANSACTIONS ==================================
+    // TRANSACTIONS
     // ============================================================
 
     private suspend fun fetchTransactionsForAccount(token: String, accountId: String): List<Transaction> {
@@ -434,7 +426,6 @@ class TransactionRepository(private val context: Context) {
         status = item.optString("status", "completed")
     )
 
-    // ✅ FIX #1: return type changed from MutableList<TransactionResponse> to List<TransactionResponse>
     private suspend fun fetchAllTransactionsForAccounts(
         token: String, accountIds: List<String>
     ): List<TransactionResponse> {
@@ -498,7 +489,6 @@ class TransactionRepository(private val context: Context) {
                 .decodeList<Map<String, String>>().map { it["id"] ?: "" }
             if (accountIds.isEmpty()) return Result.success(emptyList())
 
-            // ✅ FIX #2: explicitly type `txs` as List<TransactionResponse> (not MutableList)
             var txs: List<TransactionResponse> = fetchAllTransactionsForAccounts(token, accountIds)
             if (walletType != null) txs = txs.filter { it.wallet_type == walletType }
             if (startDate != null) txs = txs.filter { it.date_time >= startDate }
@@ -527,6 +517,31 @@ class TransactionRepository(private val context: Context) {
     catch (e: SerializationException) { false }
     catch (e: IOException) { false }
 
+    // ✅ FIX #1, #2: extracted parseOcrDateTimeForSave() — NO more `return@run` labels
+    private fun parseOcrDateTimeForSave(rawDateTime: String): String? {
+        if (rawDateTime.isEmpty()) return null
+        val ph = TimeZone.getTimeZone("Asia/Manila")
+        val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val fmts = listOf(
+            "MMM dd, yyyy hh:mma", "MMM dd, yyyy hh:mm a", "MMM d, yyyy hh:mma",
+            "MMM d, yyyy hh:mm a", "MMM dd, yyyy hh:mm:ss a", "MMM d, yyyy hh:mm:ss a",
+            "MMM dd, yyyy HH:mm", "MMM d, yyyy HH:mm", "MM/dd/yyyy hh:mm a",
+            "MM/dd/yyyy HH:mm", "dd/MM/yyyy hh:mm a", "dd/MM/yyyy HH:mm",
+            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss"
+        )
+        for (f in fmts) {
+            try {
+                val p = SimpleDateFormat(f, Locale.US).apply { timeZone = ph }
+                val d = p.parse(rawDateTime)
+                if (d != null) return utc.format(d)
+            } catch (_: java.text.ParseException) { /* try next format */ }
+        }
+        return null
+    }
+
+    // ✅ FIX #3, #4: saveTransaction 79 → ~40 lines (flat, no nested lambdas)
     suspend fun saveTransaction(
         accountId: String, ocrResult: OCRResult, walletType: String,
         receiptImageUrl: String = "", manualFee: Double? = null
@@ -539,68 +554,14 @@ class TransactionRepository(private val context: Context) {
             if (!rowExists("e_wallet_accounts", "id" to accountId, "user_id" to userId))
                 return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
 
-            val fee: Double = if (manualFee != null && manualFee > 0) manualFee
-            else if (ocrResult.amount <= 0) 0.0
-            else calculateFee(ocrResult.amount).fee
-
-            val parsedDate: String? = run {
-                if (ocrResult.dateTime.isEmpty()) return@run null
-                val ph = TimeZone.getTimeZone("Asia/Manila")
-                val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                val fmts = listOf(
-                    "MMM dd, yyyy hh:mma", "MMM dd, yyyy hh:mm a", "MMM d, yyyy hh:mma",
-                    "MMM d, yyyy hh:mm a", "MMM dd, yyyy hh:mm:ss a", "MMM d, yyyy hh:mm:ss a",
-                    "MMM dd, yyyy HH:mm", "MMM d, yyyy HH:mm", "MM/dd/yyyy hh:mm a",
-                    "MM/dd/yyyy HH:mm", "dd/MM/yyyy hh:mm a", "dd/MM/yyyy HH:mm",
-                    "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss"
-                )
-                for (f in fmts) {
-                    try {
-                        val p = SimpleDateFormat(f, Locale.US).apply { timeZone = ph }
-                        val d = p.parse(ocrResult.dateTime) ?: continue
-                        return@run utc.format(d)
-                    } catch (_: java.text.ParseException) { }
-                }
-                null
-            }
-
-            val nowUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date())
-            fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-
-            val json = buildString {
-                append("{")
-                append("\"account_id\":\"$accountId\",")
-                append("\"reference_number\":\"${esc(ocrResult.referenceNumber)}\",")
-                append("\"customer_name\":\"${esc(ocrResult.customerName)}\",")
-                append("\"customer_phone\":\"${esc(ocrResult.customerPhone)}\",")
-                append("\"amount\":${ocrResult.amount},")
-                append("\"service_fee\":$fee,")
-                append("\"transaction_type\":\"${esc(ocrResult.transactionType)}\",")
-                if (parsedDate != null) append("\"date_time\":\"$parsedDate\",") else append("\"date_time\":null,")
-                append("\"is_delivered\":false,")
-                append("\"wallet_type\":\"$walletType\",")
-                append("\"receipt_image_url\":\"$receiptImageUrl\",")
-                append("\"status\":\"completed\",")
-                append("\"printed_at\":null,")
-                append("\"created_at\":\"$nowUtc\"")
-                append("}")
-            }
-
-            val insert = httpClient.post("$SUPABASE_URL/rest/v1/transactions") {
-                contentType(ContentType.Application.Json)
-                headers {
-                    append(HttpHeaders.Authorization, "Bearer $token")
-                    append("apikey", SUPABASE_KEY)
-                    append("Prefer", "return=representation")
-                }
-                setBody(json)
-            }
+            val fee = computeFee(ocrResult.amount, manualFee)
+            val json = buildTransactionJson(
+                accountId, ocrResult, walletType, receiptImageUrl, fee,
+                parseOcrDateTimeForSave(ocrResult.dateTime)
+            )
+            val insert = postTransaction(token, json)
             val body = insert.bodyAsText()
+
             if (insert.status.value !in 200..299) {
                 if (body.contains("duplicate key") || body.contains("reference_number"))
                     return Result.failure(DataRepositoryException("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
@@ -616,6 +577,54 @@ class TransactionRepository(private val context: Context) {
         catch (e: JSONException) { handleError("saveTransaction", e, "save transaction") }
         catch (e: IOException) { handleError("saveTransaction", e, "save transaction") }
     }
+
+    private suspend fun computeFee(amount: Double, manualFee: Double?): Double {
+        return when {
+            manualFee != null && manualFee > 0 -> manualFee
+            amount <= 0 -> 0.0
+            else -> calculateFee(amount).fee
+        }
+    }
+
+    private fun buildTransactionJson(
+        accountId: String, ocr: OCRResult, walletType: String,
+        receiptImageUrl: String, fee: Double, parsedDate: String?
+    ): String {
+        val nowUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
+        fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+        return buildString {
+            append("{")
+            append("\"account_id\":\"$accountId\",")
+            append("\"reference_number\":\"${esc(ocr.referenceNumber)}\",")
+            append("\"customer_name\":\"${esc(ocr.customerName)}\",")
+            append("\"customer_phone\":\"${esc(ocr.customerPhone)}\",")
+            append("\"amount\":${ocr.amount},")
+            append("\"service_fee\":$fee,")
+            append("\"transaction_type\":\"${esc(ocr.transactionType)}\",")
+            if (parsedDate != null) append("\"date_time\":\"$parsedDate\",") else append("\"date_time\":null,")
+            append("\"is_delivered\":false,")
+            append("\"wallet_type\":\"$walletType\",")
+            append("\"receipt_image_url\":\"$receiptImageUrl\",")
+            append("\"status\":\"completed\",")
+            append("\"printed_at\":null,")
+            append("\"created_at\":\"$nowUtc\"")
+            append("}")
+        }
+    }
+
+    private suspend fun postTransaction(token: String, json: String) =
+        httpClient.post("$SUPABASE_URL/rest/v1/transactions") {
+            contentType(ContentType.Application.Json)
+            headers {
+                append(HttpHeaders.Authorization, "Bearer $token")
+                append("apikey", SUPABASE_KEY)
+                append("Prefer", "return=representation")
+            }
+            setBody(json)
+        }
 
     private fun parseInsertedTransaction(responseBody: String): Transaction? = try {
         val jsonArray = JSONArray(responseBody)
@@ -686,7 +695,7 @@ class TransactionRepository(private val context: Context) {
     }
 
     // ============================================================
-    // ============ FEE TIERS =====================================
+    // FEE TIERS
     // ============================================================
 
     private fun parseFeeSetup(data: JSONObject) = FeeSetup(
@@ -830,9 +839,10 @@ class TransactionRepository(private val context: Context) {
     catch (e: IOException) { false }
 
     // ============================================================
-    // ============ INCOME SUMMARY ================================
+    // INCOME SUMMARY
     // ============================================================
 
+    // ✅ FIX #5: getIncomeSummary 71 → ~40 lines (extracted computeIncomeSummary helper)
     suspend fun getIncomeSummary(): Result<IncomeSummary> {
         return try {
             val (userId, _) = resolveAccessContext()
@@ -848,76 +858,80 @@ class TransactionRepository(private val context: Context) {
                 .filter { accountIds.contains(it["account_id"] ?: "") }
             if (allTx.isEmpty()) return Result.success(IncomeSummary())
 
-            val ph = TimeZone.getTimeZone("Asia/Manila")
-            val utc = TimeZone.getTimeZone("UTC")
-            val now = Date()
-
-            val todayStart = Calendar.getInstance(ph).apply {
-                time = now; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val weekStart = Calendar.getInstance(ph).apply {
-                time = now; firstDayOfWeek = Calendar.MONDAY
-                set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val monthStart = Calendar.getInstance(ph).apply {
-                time = now; set(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val yearStart = Calendar.getInstance(ph).apply {
-                time = now; set(Calendar.DAY_OF_YEAR, 1)
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-
-            val fmts = listOf(
-                "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-                "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssXXX"
-            ).map { SimpleDateFormat(it, Locale.US).apply { timeZone = utc } }
-            fun parseDate(raw: String): Long? {
-                for (f in fmts) try { return f.parse(raw)?.time } catch (_: java.text.ParseException) {}
-                return null
-            }
-
-            var cashIn = 0.0; var cashOut = 0.0; var totalFees = 0.0
-            var total = 0; var cashInCount = 0; var cashOutCount = 0
-            var daily = 0.0; var weekly = 0.0; var monthly = 0.0; var yearly = 0.0
-
-            for (item in allTx) {
-                val amount = item["amount"]?.toDoubleOrNull() ?: 0.0
-                val fee = item["service_fee"]?.toDoubleOrNull() ?: 0.0
-                val type = item["transaction_type"] ?: ""
-                val created = item["created_at"] ?: ""
-                val millis = parseDate(created) ?: continue
-                when (type) {
-                    "cash-in" -> { cashIn += amount; cashInCount++ }
-                    "cash-out" -> { cashOut += amount; cashOutCount++ }
-                }
-                total++; totalFees += fee
-                if (millis >= todayStart) daily += fee
-                if (millis >= weekStart) weekly += fee
-                if (millis >= monthStart) monthly += fee
-                if (millis >= yearStart) yearly += fee
-            }
-
-            Result.success(IncomeSummary(
-                dailyIncome = daily, weeklyIncome = weekly,
-                monthlyIncome = monthly, yearlyIncome = yearly,
-                totalTransactions = total, cashInCount = cashInCount, cashOutCount = cashOutCount,
-                totalAmount = cashIn + cashOut, cashInAmount = cashIn, cashOutAmount = cashOut,
-                serviceFeesTotal = totalFees
-            ))
+            Result.success(computeIncomeSummary(allTx))
         } catch (e: CancellationException) { throw e }
         catch (e: RestException) { Log.e(TAG, "getIncomeSummary: ${e.message}", e); Result.success(IncomeSummary()) }
         catch (e: SerializationException) { Result.success(IncomeSummary()) }
         catch (e: IOException) { Result.success(IncomeSummary()) }
     }
 
+    // ✅ Extracted from getIncomeSummary — computes period boundaries + accumulators
+    private fun computeIncomeSummary(allTx: List<Map<String, String>>): IncomeSummary {
+        val ph = TimeZone.getTimeZone("Asia/Manila")
+        val utc = TimeZone.getTimeZone("UTC")
+        val now = Date()
+
+        fun startOf(calendar: Calendar): Long = calendar.timeInMillis
+        val todayStart = startOf(Calendar.getInstance(ph).apply {
+            time = now; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        })
+        val weekStart = startOf(Calendar.getInstance(ph).apply {
+            time = now; firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        })
+        val monthStart = startOf(Calendar.getInstance(ph).apply {
+            time = now; set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        })
+        val yearStart = startOf(Calendar.getInstance(ph).apply {
+            time = now; set(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        })
+
+        val fmts = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssXXX"
+        ).map { SimpleDateFormat(it, Locale.US).apply { timeZone = utc } }
+        fun parseDate(raw: String): Long? {
+            for (f in fmts) try { return f.parse(raw)?.time } catch (_: java.text.ParseException) { /* try next */ }
+            return null
+        }
+
+        var cashIn = 0.0; var cashOut = 0.0; var totalFees = 0.0
+        var total = 0; var cashInCount = 0; var cashOutCount = 0
+        var daily = 0.0; var weekly = 0.0; var monthly = 0.0; var yearly = 0.0
+
+        for (item in allTx) {
+            val amount = item["amount"]?.toDoubleOrNull() ?: 0.0
+            val fee = item["service_fee"]?.toDoubleOrNull() ?: 0.0
+            val type = item["transaction_type"] ?: ""
+            val millis = parseDate(item["created_at"] ?: "") ?: continue
+            when (type) {
+                "cash-in" -> { cashIn += amount; cashInCount++ }
+                "cash-out" -> { cashOut += amount; cashOutCount++ }
+            }
+            total++; totalFees += fee
+            if (millis >= todayStart) daily += fee
+            if (millis >= weekStart) weekly += fee
+            if (millis >= monthStart) monthly += fee
+            if (millis >= yearStart) yearly += fee
+        }
+        return IncomeSummary(
+            dailyIncome = daily, weeklyIncome = weekly,
+            monthlyIncome = monthly, yearlyIncome = yearly,
+            totalTransactions = total, cashInCount = cashInCount, cashOutCount = cashOutCount,
+            totalAmount = cashIn + cashOut, cashInAmount = cashIn, cashOutAmount = cashOut,
+            serviceFeesTotal = totalFees
+        )
+    }
+
     // ============================================================
-    // ============ FREQUENT CUSTOMERS ============================
+    // FREQUENT CUSTOMERS
     // ============================================================
 
     suspend fun getFrequentCustomers(minTransactions: Int = 2): Result<List<FrequentCustomer>> {

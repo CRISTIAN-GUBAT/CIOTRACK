@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -84,7 +83,6 @@ data class ActionItemConfig(
     val isDanger: Boolean = false
 )
 
-// ✅ EditNameDialog now takes 1 data class (was config + callbacks)
 data class EditNameDialogState(
     val name: String,
     val isLoading: Boolean,
@@ -157,6 +155,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
+    // ✅ FIX #2: no `return@launch` — pure if/else flow
     private fun refreshUserWithRetry() {
         lifecycleScope.launch {
             isLoading = true
@@ -167,21 +166,28 @@ class ProfileActivity : ComponentActivity() {
                 currentUser = repository.getCurrentUser()
                 attempts++
             }
+
             if (currentUser == null) {
                 errorMessage = "Session expired. Please login again."
                 Toast.makeText(this@ProfileActivity, errorMessage, Toast.LENGTH_SHORT).show()
                 navigateTo(LoginActivity::class.java, clearTask = true)
-                return@launch
+            } else {
+                val profile = repository.getUserProfileFromDatabase(currentUser.id)
+                user = if (profile != null) {
+                    User(
+                        id = currentUser.id,
+                        username = profile.username,
+                        fullName = profile.fullName,
+                        storeName = profile.storeName,
+                        email = profile.email,
+                        role = profile.role,
+                        createdAt = profile.createdAt,
+                        lastLogin = currentUser.lastLogin
+                    )
+                } else {
+                    currentUser
+                }
             }
-            val profile = repository.getUserProfileFromDatabase(currentUser.id)
-            user = if (profile != null) {
-                User(
-                    id = currentUser.id, username = profile.username,
-                    fullName = profile.fullName, storeName = profile.storeName,
-                    email = profile.email, role = profile.role,
-                    createdAt = profile.createdAt, lastLogin = currentUser.lastLogin
-                )
-            } else currentUser
             isLoading = false
         }
     }

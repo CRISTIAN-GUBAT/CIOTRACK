@@ -45,6 +45,21 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
+// ✅ FIX #6: bundles LoginField's 8 params into 2 (config + callbacks)
+data class LoginFieldConfig(
+    val value: String,
+    val label: String,
+    val placeholder: String,
+    val enabled: Boolean,
+    val isPassword: Boolean = false,
+    val passwordVisible: Boolean = false
+)
+
+data class LoginFieldCallbacks(
+    val onChange: (String) -> Unit,
+    val onToggleVisibility: () -> Unit = {}
+)
+
 class LoginActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -69,12 +84,8 @@ class LoginActivity : ComponentActivity() {
             CIOTRACKTheme {
                 LoginScreen(
                     initialUsername = prefilledUsername ?: "",
-                    onLoginClick = { username, password, onComplete ->
-                        performLogin(username, password, onComplete)
-                    },
-                    onRegisterClick = {
-                        startActivity(Intent(this, RegisterActivity::class.java))
-                    },
+                    onLoginClick = { username, password, onComplete -> performLogin(username, password, onComplete) },
+                    onRegisterClick = { startActivity(Intent(this, RegisterActivity::class.java)) },
                     onForgotPasswordClick = { showForgotPasswordDialog = true }
                 )
                 if (showForgotPasswordDialog) {
@@ -123,18 +134,15 @@ class LoginActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIX: catch IOException (specific) instead of RuntimeException (generic — HIGH violation)
     private fun performLogin(username: String, password: String, onComplete: () -> Unit) {
         if (isNavigating) { onComplete(); return }
         if (!validateLoginInput(username, password)) { onComplete(); return }
-
         val exactUsername = username.trim()
         lifecycleScope.launch {
             try {
                 val result = repository.signIn(exactUsername, password)
-                if (result.isSuccess) {
-                    handleLoginSuccess(result.getOrNull(), onComplete)
-                } else {
+                if (result.isSuccess) handleLoginSuccess(result.getOrNull(), onComplete)
+                else {
                     val error = result.exceptionOrNull()
                     Log.e("LoginActivity", "Login error: ${error?.message}", error)
                     Toast.makeText(this@LoginActivity, mapLoginError(error), Toast.LENGTH_LONG).show()
@@ -142,12 +150,10 @@ class LoginActivity : ComponentActivity() {
                 }
             } catch (e: IOException) {
                 Log.e("LoginActivity", "IO Exception: ${e.message}", e)
-                Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show()
-                onComplete()
+                Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show(); onComplete()
             } catch (e: SecurityException) {
                 Log.e("LoginActivity", "Security Exception: ${e.message}", e)
-                Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show()
-                onComplete()
+                Toast.makeText(this@LoginActivity, mapLoginError(e), Toast.LENGTH_LONG).show(); onComplete()
             }
         }
     }
@@ -257,27 +263,32 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(32.dp))
 
-            // ✅ FIX: LoginUsernameField + LoginPasswordField merged into LoginField
+            // ✅ FIX #6: LoginField now 2 params (config + callbacks)
             LoginField(
-                value = username,
-                label = "Username",
-                placeholder = "Enter your username",
-                enabled = !isLoading,
-                onChange = { username = it }
+                config = LoginFieldConfig(
+                    value = username,
+                    label = "Username",
+                    placeholder = "Enter your username",
+                    enabled = !isLoading
+                ),
+                callbacks = LoginFieldCallbacks(onChange = { username = it })
             )
             Spacer(Modifier.height(16.dp))
             LoginField(
-                value = password,
-                label = "Password",
-                placeholder = "Enter your password",
-                isPassword = true,
-                passwordVisible = passwordVisible,
-                onToggleVisibility = { passwordVisible = !passwordVisible },
-                enabled = !isLoading,
-                onChange = { password = it }
+                config = LoginFieldConfig(
+                    value = password,
+                    label = "Password",
+                    placeholder = "Enter your password",
+                    enabled = !isLoading,
+                    isPassword = true,
+                    passwordVisible = passwordVisible
+                ),
+                callbacks = LoginFieldCallbacks(
+                    onChange = { password = it },
+                    onToggleVisibility = { passwordVisible = !passwordVisible }
+                )
             )
             Spacer(Modifier.height(8.dp))
-            // ✅ FIX: LoginForgotRow merged into inline Row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onForgotPasswordClick, enabled = !isLoading) {
                     Text("Forgot Password?", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
@@ -291,7 +302,6 @@ fun LoginScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            // ✅ FIX: LoginSignUpRow merged into inline Row
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Don't have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onRegisterClick, enabled = !isLoading) {
@@ -302,38 +312,34 @@ fun LoginScreen(
     }
 }
 
-// ✅ FIX: unified field handles both username and password
+// ✅ FIX #6: 2 params (config + callbacks) instead of 8
 @Composable
-private fun LoginField(
-    value: String,
-    label: String,
-    placeholder: String,
-    enabled: Boolean,
-    onChange: (String) -> Unit,
-    isPassword: Boolean = false,
-    passwordVisible: Boolean = false,
-    onToggleVisibility: () -> Unit = {}
-) {
+private fun LoginField(config: LoginFieldConfig, callbacks: LoginFieldCallbacks) {
     OutlinedTextField(
-        value = value, onValueChange = onChange,
-        label = { Text(label) }, placeholder = { Text(placeholder) },
-        visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None,
+        value = config.value, onValueChange = callbacks.onChange,
+        label = { Text(config.label) }, placeholder = { Text(config.placeholder) },
+        visualTransformation = if (config.isPassword && !config.passwordVisible)
+            PasswordVisualTransformation() else VisualTransformation.None,
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (config.isPassword) KeyboardType.Password else KeyboardType.Text
+        ),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline
         ),
-        trailingIcon = if (isPassword) {
+        trailingIcon = if (config.isPassword) {
             {
-                IconButton(onClick = onToggleVisibility, enabled = enabled) {
-                    Icon(if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        "Toggle", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = callbacks.onToggleVisibility, enabled = config.enabled) {
+                    Icon(
+                        if (config.passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        "Toggle", tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         } else null,
-        enabled = enabled
+        enabled = config.enabled
     )
 }
 
