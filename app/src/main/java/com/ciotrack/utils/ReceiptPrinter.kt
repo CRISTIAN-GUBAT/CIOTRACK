@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStream
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -80,14 +81,11 @@ private class BluetoothPermissionChecker(private val context: Context) {
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
         else context.checkSelfPermission(Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED
 
-    fun hasAll(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            hasConnect() && hasScan()
-        else hasConnect() && hasScan()
+    fun hasAll(): Boolean = hasConnect() && hasScan()
 }
 
 // ============================================================
-// DATE PARSER (extracted)
+// DATE PARSER
 // ============================================================
 
 private object ReceiptDateParser {
@@ -126,14 +124,16 @@ private object ReceiptDateParser {
             val displayDateFormat = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US)
             displayDateFormat.timeZone = TimeZone.getTimeZone("Asia/Manila")
             displayDateFormat.format(parsedDate)
-        } catch (_: Throwable) {
+        } catch (_: ParseException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
     }
 }
 
 // ============================================================
-// SECTION FORMATTER (extracted from ReceiptPrinter)
+// SECTION FORMATTER
 // ============================================================
 
 private object ReceiptSectionFormatter {
@@ -160,7 +160,7 @@ private object ReceiptSectionFormatter {
             output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
             output.write(EscPos.LINE_FEED)
             output.write(EscPos.LINE_FEED)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e("ReceiptSectionFormatter", "Error printing header: ${e.message}")
         }
     }
@@ -208,7 +208,7 @@ private object ReceiptSectionFormatter {
                 transaction.amount + transaction.service_fee).toByteArray())
             output.write(EscPos.BOLD_OFF)
             output.write(EscPos.LINE_FEED)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e("ReceiptSectionFormatter", "Error printing details: ${e.message}")
         }
     }
@@ -262,7 +262,7 @@ private object ReceiptSectionFormatter {
             output.write("=".repeat(EscPos.LINE_WIDTH).toByteArray())
             output.write(EscPos.LINE_FEED)
             output.write(EscPos.LINE_FEED)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e("ReceiptSectionFormatter", "Error printing separator: ${e.message}")
         }
     }
@@ -293,7 +293,7 @@ private object ReceiptSectionFormatter {
             output.write("${if (transaction.account_id.length > 12) transaction.account_id.take(12) else transaction.account_id}\n".toByteArray())
             output.write(EscPos.BOLD_OFF)
             output.write(EscPos.LINE_FEED)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e("ReceiptSectionFormatter", "Error printing store owner: ${e.message}")
         }
     }
@@ -315,14 +315,14 @@ private object ReceiptSectionFormatter {
             output.write(EscPos.LINE_FEED)
             output.write(EscPos.LINE_FEED)
             output.write(EscPos.CUT_PAPER)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e("ReceiptSectionFormatter", "Error printing footer: ${e.message}")
         }
     }
 }
 
 // ============================================================
-// SIGNATURE RASTERIZER (extracted)
+// SIGNATURE RASTERIZER
 // ============================================================
 
 private object SignatureRasterizer {
@@ -413,7 +413,7 @@ class ReceiptPrinter(private val context: Context) {
     // DEVICE PREFERENCES
     // ============================================================
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch specific exceptions, not Throwable
     fun saveLastDevice(address: String, name: String) {
         try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -421,24 +421,28 @@ class ReceiptPrinter(private val context: Context) {
                 .putString(KEY_LAST_DEVICE_NAME, name)
                 .apply()
             Log.d(TAG, "Saved last device: $name ($address)")
-        } catch (e: Throwable) {
+        } catch (e: RuntimeException) {
             Log.e(TAG, "Error saving last device: ${e.message}")
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED (line 163): catch ClassCastException / RuntimeException
     fun getLastDeviceAddress(): String? = try {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LAST_DEVICE_ADDRESS, null)
-    } catch (e: Throwable) {
+    } catch (e: ClassCastException) {
+        Log.e(TAG, "Stored value is not a String: ${e.message}"); null
+    } catch (e: RuntimeException) {
         Log.e(TAG, "Error getting last device address: ${e.message}"); null
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch ClassCastException / RuntimeException
     fun getLastDeviceName(): String? = try {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LAST_DEVICE_NAME, null)
-    } catch (e: Throwable) {
+    } catch (e: ClassCastException) {
+        Log.e(TAG, "Stored value is not a String: ${e.message}"); null
+    } catch (e: RuntimeException) {
         Log.e(TAG, "Error getting last device name: ${e.message}"); null
     }
 
@@ -450,22 +454,22 @@ class ReceiptPrinter(private val context: Context) {
 
     fun isBluetoothSupported(): Boolean = getBluetoothAdapter() != null
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch SecurityException specifically
     fun isBluetoothEnabled(): Boolean = try {
         getBluetoothAdapter()?.isEnabled == true
-    } catch (_: SecurityException) { false }
-    catch (_: Throwable) { false }
+    } catch (_: SecurityException) {
+        false
+    }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    @Suppress("TooGenericExceptionCaught")
     fun isDeviceStillPaired(deviceAddress: String): Boolean {
         if (!permissions.hasConnect()) return false
         return try {
             val adapter = getBluetoothAdapter() ?: return false
             if (!adapter.isEnabled) return false
             adapter.bondedDevices?.any { it.address == deviceAddress } == true
-        } catch (e: Throwable) {
-            Log.e(TAG, "Error checking paired status: ${e.message}"); false
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Permission error checking paired status: ${e.message}"); false
         }
     }
 
@@ -478,11 +482,13 @@ class ReceiptPrinter(private val context: Context) {
 
     fun canPrint(): Boolean = isBluetoothSupported() && isBluetoothEnabled() && permissions.hasAll()
 
-    @Suppress("DEPRECATION", "TooGenericExceptionCaught")
+    // ✅ FIXED: catch SecurityException specifically
+    @Suppress("DEPRECATION")
     private fun getBluetoothAdapter(): BluetoothAdapter? = try {
         BluetoothAdapter.getDefaultAdapter()
-    } catch (_: SecurityException) { null }
-    catch (_: Throwable) { null }
+    } catch (_: SecurityException) {
+        null
+    }
 
     fun getPairedDevices(): List<BluetoothDevice> {
         if (!permissions.hasConnect()) {
@@ -490,8 +496,11 @@ class ReceiptPrinter(private val context: Context) {
         }
         val adapter = getBluetoothAdapter()
         return if (adapter != null && adapter.isEnabled) {
-            try { adapter.bondedDevices?.toList() ?: emptyList() }
-            catch (_: SecurityException) { emptyList() }
+            try {
+                adapter.bondedDevices?.toList() ?: emptyList()
+            } catch (_: SecurityException) {
+                emptyList()
+            }
         } else emptyList()
     }
 
@@ -502,7 +511,6 @@ class ReceiptPrinter(private val context: Context) {
     suspend fun connectToDevice(deviceAddress: String): Result<Boolean> =
         withContext(Dispatchers.IO) { connectToDeviceInternal(deviceAddress) }
 
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun connectToDeviceInternal(deviceAddress: String): Result<Boolean> {
         disconnect()
         getConnectionPrerequisiteError(deviceAddress)?.let { return Result.failure(it) }
@@ -525,14 +533,9 @@ class ReceiptPrinter(private val context: Context) {
             isConnected = false
             Result.failure(PrinterConnectionException(
                 "Security error: ${e.message}", PrinterErrorReason.PERMISSION_DENIED))
-        } catch (e: Throwable) {
-            isConnected = false
-            Result.failure(PrinterConnectionException(
-                "Connection error: ${e.message}", PrinterErrorReason.UNKNOWN))
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun getConnectionPrerequisiteError(deviceAddress: String): PrinterConnectionException? {
         if (!permissions.hasAll()) return PrinterConnectionException(
             "Bluetooth permission not granted", PrinterErrorReason.PERMISSION_DENIED)
@@ -554,16 +557,16 @@ class ReceiptPrinter(private val context: Context) {
         return null
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch IllegalArgumentException (invalid address) instead of Throwable
     private fun findPairedDeviceByAddress(
         adapter: BluetoothAdapter, deviceAddress: String
     ): BluetoothDevice? = try {
         adapter.getRemoteDevice(deviceAddress)
-    } catch (e: Throwable) {
+    } catch (e: IllegalArgumentException) {
         Log.e(TAG, "Invalid device address: ${e.message}"); null
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch IOException / SecurityException / IllegalStateException
     private fun connectSocketAndInitialize(
         adapter: BluetoothAdapter, device: BluetoothDevice, deviceAddress: String
     ): Result<Boolean> {
@@ -573,13 +576,19 @@ class ReceiptPrinter(private val context: Context) {
         bluetoothSocket = try {
             device.createRfcommSocketToServiceRecord(
                 UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"))
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             return Result.failure(PrinterConnectionException(
                 "Failed to create socket: ${e.message}", PrinterErrorReason.UNKNOWN))
+        } catch (e: SecurityException) {
+            return Result.failure(PrinterConnectionException(
+                "Permission error creating socket: ${e.message}", PrinterErrorReason.PERMISSION_DENIED))
         }
 
-        try { cancelDiscoveryIfAllowed(adapter) }
-        catch (_: Throwable) { Log.w(TAG, "Could not cancel discovery (non-fatal)") }
+        try {
+            cancelDiscoveryIfAllowed(adapter)
+        } catch (_: SecurityException) {
+            Log.w(TAG, "Could not cancel discovery (non-fatal)")
+        }
 
         try {
             bluetoothSocket?.connect()
@@ -588,6 +597,10 @@ class ReceiptPrinter(private val context: Context) {
             return Result.failure(PrinterConnectionException(
                 "Cannot connect to printer. Please make sure the printer is turned ON, in range, and not connected to another device.",
                 PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE))
+        } catch (e: SecurityException) {
+            bluetoothSocket?.close(); bluetoothSocket = null
+            return Result.failure(PrinterConnectionException(
+                "Permission error connecting: ${e.message}", PrinterErrorReason.PERMISSION_DENIED))
         }
 
         outputStream = bluetoothSocket?.outputStream
@@ -611,7 +624,8 @@ class ReceiptPrinter(private val context: Context) {
         return connectToDeviceInternal(lastAddress)
     }
 
-    @Suppress("MissingPermission", "TooGenericExceptionCaught")
+    // ✅ FIXED: catch SecurityException specifically
+    @Suppress("MissingPermission")
     private fun cancelDiscoveryIfAllowed(adapter: BluetoothAdapter) {
         try {
             val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
@@ -619,19 +633,17 @@ class ReceiptPrinter(private val context: Context) {
             if (hasPermission) adapter.cancelDiscovery()
         } catch (e: SecurityException) {
             Log.w(TAG, "Security exception during cancelDiscovery: ${e.message}")
-        } catch (e: Throwable) {
-            Log.w(TAG, "Error during cancelDiscovery: ${e.message}")
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch IOException specifically
     private fun initPrinter() {
         try {
             outputStream?.write(EscPos.RESET)
             outputStream?.write(EscPos.SELECT_CHARACTER_TABLE)
             outputStream?.write(EscPos.LINE_FEED)
             outputStream?.flush()
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e(TAG, "Error initializing printer: ${e.message}")
         }
     }
@@ -658,7 +670,6 @@ class ReceiptPrinter(private val context: Context) {
         printReceiptInternal(transaction, storeName, signatureBitmap)
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun printReceiptInternal(
         transaction: TransactionResponse, storeName: String, signatureBitmap: Bitmap?
     ): Result<Boolean> {
@@ -674,9 +685,9 @@ class ReceiptPrinter(private val context: Context) {
             Result.failure(PrinterConnectionException(
                 "Print error - printer disconnected: ${e.message}",
                 PrinterErrorReason.PRINTER_OFF_OR_UNREACHABLE))
-        } catch (e: Throwable) {
+        } catch (e: SecurityException) {
             Result.failure(PrinterConnectionException(
-                "Print error: ${e.message}", PrinterErrorReason.UNKNOWN))
+                "Permission error: ${e.message}", PrinterErrorReason.PERMISSION_DENIED))
         }
     }
 
@@ -714,7 +725,6 @@ class ReceiptPrinter(private val context: Context) {
     // SIGNATURE PRINTING
     // ============================================================
 
-    @Suppress("TooGenericExceptionCaught")
     private fun printSignatureSection(output: OutputStream, bitmap: Bitmap) {
         try {
             output.write("-".repeat(EscPos.LINE_WIDTH).toByteArray())
@@ -729,12 +739,12 @@ class ReceiptPrinter(private val context: Context) {
 
             output.write(EscPos.LINE_FEED)
             output.write(EscPos.LINE_FEED)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e(TAG, "Error printing signature section: ${e.message}")
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch IOException / IllegalStateException / InterruptedException
     private fun printSignatureImage(output: OutputStream, bitmap: Bitmap) {
         try {
             val finalBitmap = SignatureRasterizer.fitToPrinterWidth(bitmap)
@@ -746,19 +756,26 @@ class ReceiptPrinter(private val context: Context) {
             SignatureRasterizer.sendRasterRows(output, bw, widthBytes, height)
             output.flush()
             Thread.sleep(100)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e(TAG, "Error printing signature image: ${e.message}", e)
+            writeSignatureFailedText(output)
+        } catch (e: InterruptedException) {
+            Log.e(TAG, "Signature print interrupted: ${e.message}", e)
+            Thread.currentThread().interrupt()
+            writeSignatureFailedText(output)
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Bitmap state error: ${e.message}", e)
             writeSignatureFailedText(output)
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch IOException specifically
     private fun writeSignatureFailedText(output: OutputStream) {
         try {
             output.write(EscPos.ALIGN_CENTER)
             output.write("✓ Customer Signed\n".toByteArray())
             output.flush()
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             Log.e(TAG, "Fallback signature text failed: ${e.message}")
         }
     }
@@ -767,7 +784,7 @@ class ReceiptPrinter(private val context: Context) {
     // DISCONNECT / STATE
     // ============================================================
 
-    @Suppress("TooGenericExceptionCaught")
+    // ✅ FIXED: catch IOException specifically
     fun disconnect() {
         try {
             outputStream?.flush()
@@ -775,8 +792,6 @@ class ReceiptPrinter(private val context: Context) {
             bluetoothSocket?.close()
             Log.d(TAG, "Disconnected from printer")
         } catch (e: IOException) {
-            Log.e(TAG, "Disconnect error: ${e.message}")
-        } catch (e: Throwable) {
             Log.e(TAG, "Disconnect error: ${e.message}")
         } finally {
             outputStream = null
@@ -797,7 +812,6 @@ class ReceiptPrinter(private val context: Context) {
     suspend fun testPrint(): Result<Boolean> =
         withContext(Dispatchers.IO) { testPrintInternal() }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun testPrintInternal(): Result<Boolean> {
         return try {
             getPrinterNotReadyError()?.let { return Result.failure(it) }
@@ -806,7 +820,7 @@ class ReceiptPrinter(private val context: Context) {
 
             writeTestPage(output)
             Result.success(true)
-        } catch (e: Throwable) {
+        } catch (e: IOException) {
             isConnected = false
             Result.failure(e)
         }
