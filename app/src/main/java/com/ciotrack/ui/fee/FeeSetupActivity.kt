@@ -177,7 +177,7 @@ private object FeeFormValidator {
 }
 
 // ============================================================
-// ACTIVITY — 13 functions → 11
+// ACTIVITY
 // ============================================================
 
 class FeeSetupActivity : ComponentActivity() {
@@ -212,7 +212,6 @@ class FeeSetupActivity : ComponentActivity() {
         outState.putString("error_message", errorMessage ?: "")
     }
 
-    // ✅ FIX: restoreStateFromBundle inlined into onCreate (13 → 12 functions)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
@@ -317,30 +316,43 @@ class FeeSetupActivity : ComponentActivity() {
         isSaving = false
     }
 
-    // ✅ FIX: resolvePendingDialogTier inlined into loadFeeTiers (12 → 11 functions)
+    // ============================================================
+    // ✅ FIX: flattened loadFeeTiers — extracted pending-resolution helpers
+    // ============================================================
+
     private suspend fun loadFeeTiers() {
         isLoading = true
         errorMessage = null
         val result = repository.getFeeTiers()
         if (result.isSuccess) {
             feeTiers = (result.getOrNull() ?: emptyList()).sortedBy { it.minAmount }
-            pendingEditTierId?.let { id ->
-                if (editingTier == null) {
-                    feeTiers.find { it.id == id }?.let { editingTier = it } ?: run { showEditDialog = false }
-                }
-                pendingEditTierId = null
-            }
-            pendingDeleteTierId?.let { id ->
-                if (deletingTier == null) {
-                    feeTiers.find { it.id == id }?.let { deletingTier = it } ?: run { showDeleteDialog = false }
-                }
-                pendingDeleteTierId = null
-            }
+            resolvePendingEdit()
+            resolvePendingDelete()
         } else {
             errorMessage = "Error: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
             Toast.makeText(this, "Failed to load fee tiers: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
         }
         isLoading = false
+    }
+
+    /** Resolves a pending edit-tier id (from saved state) against the freshly loaded list. */
+    private fun resolvePendingEdit() {
+        val id = pendingEditTierId ?: return
+        if (editingTier == null) {
+            val found = feeTiers.find { it.id == id }
+            if (found != null) editingTier = found else showEditDialog = false
+        }
+        pendingEditTierId = null
+    }
+
+    /** Resolves a pending delete-tier id (from saved state) against the freshly loaded list. */
+    private fun resolvePendingDelete() {
+        val id = pendingDeleteTierId ?: return
+        if (deletingTier == null) {
+            val found = feeTiers.find { it.id == id }
+            if (found != null) deletingTier = found else showDeleteDialog = false
+        }
+        pendingDeleteTierId = null
     }
 
     private fun submitFeeTier(isEdit: Boolean) {
@@ -420,7 +432,6 @@ class FeeSetupActivity : ComponentActivity() {
 // DIALOGS
 // ============================================================
 
-// ✅ FIX: DeleteConfirmationDialog 64 → ~45 lines (extracted FeeTierSummaryCard)
 @Composable
 fun DeleteConfirmationDialog(tier: FeeSetup, onConfirm: () -> Unit, onDismiss: () -> Unit, isDeleting: Boolean) {
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -493,7 +504,6 @@ private fun FeeTierSummaryCard(tier: FeeSetup) {
     }
 }
 
-// ✅ FIX: FeeTierBadge merged into FeeTierCard (16 → 15 file functions)
 @Composable
 fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit, onDelete: () -> Unit) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -523,7 +533,6 @@ fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Badge inlined
                 Surface(shape = RoundedCornerShape(8.dp), color = primaryColor.copy(alpha = 0.15f)) {
                     Text("Fee: ${currencyFormat.format(tier.feeAmount)}",
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -546,7 +555,6 @@ fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit
     }
 }
 
-// ✅ FIX: FeeTierDialog 67 → ~45 lines (extracted FeeTierDialogContent)
 @Composable
 fun FeeTierDialog(
     config: FeeTierDialogConfig,
@@ -639,14 +647,12 @@ private fun FeeAmountField(config: FeeAmountFieldConfig) {
     )
 }
 
-// ✅ FIX: FeeTierDiscountSection 73 → ~50 lines (extracted DiscountPreviewCard)
 @Composable
 private fun FeeTierDiscountSection(form: FeeTierForm, onFormChange: (FeeTierForm) -> Unit) {
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val outlineColor = MaterialTheme.colorScheme.outline
     val orange = Color(0xFFFF6F00)
 
-    // Toggle
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         border = if (form.discountEnabled) BorderStroke(2.dp, orange) else null,
@@ -666,7 +672,6 @@ private fun FeeTierDiscountSection(form: FeeTierForm, onFormChange: (FeeTierForm
     }
     if (!form.discountEnabled) return
 
-    // Input
     OutlinedTextField(
         value = form.discountPercent,
         onValueChange = { onFormChange(form.copy(discountPercent = filterPercentageUpTo100(it))) },
@@ -764,7 +769,6 @@ fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
     }
 }
 
-// ✅ FIX: merged FeeSetupLoading + FeeSetupEmpty + FeeSetupList into FeeSetupBody (16 → 13 file functions)
 @Composable
 private fun FeeSetupBody(state: FeeSetupState, callbacks: FeeSetupCallbacks, paddingValues: PaddingValues) {
     val primaryColor = MaterialTheme.colorScheme.primary

@@ -100,7 +100,6 @@ data class UserFilterState(
 // DATE HELPER
 // ============================================================
 
-// ✅ FIX: catch ParseException specifically (was `catch (_: Exception)`)
 private fun formatToPHDate(isoDate: String): String {
     if (isoDate.isBlank()) return "—"
     val phTimeZone = TimeZone.getTimeZone("Asia/Manila")
@@ -174,7 +173,7 @@ private class AdminAuthController(
 }
 
 // ============================================================
-// ACTIVITY — 14 functions → 11
+// ACTIVITY
 // ============================================================
 
 class AdminDashboardActivity : ComponentActivity() {
@@ -220,24 +219,22 @@ class AdminDashboardActivity : ComponentActivity() {
         setContent { CIOTRACKTheme { AdminDashboardScreen(state = buildState(), actions = buildActions()) } }
     }
 
-    // ✅ FIX: merged loadInitialUser + resolveUserAndLoadData into one function
+    // ✅ FIX: removed return@launch labels; using when-expression instead
     private fun bootstrap() {
         lifecycleScope.launch {
             val user = authController.awaitCurrentUser()
-            if (user == null) {
-                authController.redirectToLogin()
-                return@launch
+            when {
+                user == null -> authController.redirectToLogin()
+                !authController.verifyAdminRole(user) -> authController.redirectToDashboard()
+                else -> {
+                    val (name, store) = authController.resolveIdentity(user)
+                    adminName = name
+                    storeName = store
+                    isAdmin = true
+                    updateDateTime()
+                    loadAdminData()
+                }
             }
-            if (!authController.verifyAdminRole(user)) {
-                authController.redirectToDashboard()
-                return@launch
-            }
-            val (name, store) = authController.resolveIdentity(user)
-            adminName = name
-            storeName = store
-            isAdmin = true
-            updateDateTime()
-            loadAdminData()
         }
     }
 
@@ -336,7 +333,6 @@ class AdminDashboardActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIX: merged archiveUser + unarchiveUser into 1 function
     private fun modifyUserStatus(userId: String, archive: Boolean) {
         lifecycleScope.launch {
             val result = if (archive) adminRepository.archiveUser(userId)
@@ -370,22 +366,24 @@ class AdminDashboardActivity : ComponentActivity() {
         lifecycleScope.launch { validateSessionOnResume() }
     }
 
+    // ✅ FIX: removed return labels; using when-expression instead
     private suspend fun validateSessionOnResume() {
         val user = transactionRepository.getCurrentUser()
-        if (user == null) {
-            startActivity(Intent(this@AdminDashboardActivity, LoginActivity::class.java))
-            finish()
-            return
-        }
-        if (!authController.verifyAdminRole(user)) {
-            startActivity(Intent(this@AdminDashboardActivity, DashboardActivity::class.java))
-            finish()
+        when {
+            user == null -> {
+                startActivity(Intent(this@AdminDashboardActivity, LoginActivity::class.java))
+                finish()
+            }
+            !authController.verifyAdminRole(user) -> {
+                startActivity(Intent(this@AdminDashboardActivity, DashboardActivity::class.java))
+                finish()
+            }
         }
     }
 }
 
 // ============================================================
-// MAIN SCREEN — everything merged in
+// MAIN SCREEN
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -395,7 +393,7 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
     var searchQuery by remember { mutableStateOf("") }
     var currentTimeState by remember { mutableStateOf(state.currentTime) }
 
-    // Clock ticker (inlined)
+    // Clock ticker
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -431,7 +429,11 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        AdaptiveLogo("CIOTRACK Admin", Modifier.height(28.dp).widthIn(max = 140.dp))
+                        // ✅ FIX: named arguments resolve String/Modifier mismatch
+                        AdaptiveLogo(
+                            modifier = Modifier.height(28.dp).widthIn(max = 140.dp),
+                            contentDescription = "CIOTRACK Admin"
+                        )
                         Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
                             Text(
                                 state.storeName.ifEmpty { "Admin" },
@@ -496,7 +498,6 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
     AdminDialogs(state, actions)
 }
 
-// ✅ FIX: merged AdminLoadingView + AdminErrorView into 1
 @Composable
 private fun AdminScreenState(mode: String, errorMessage: String?, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -524,7 +525,6 @@ private fun AdminScreenState(mode: String, errorMessage: String?, onRetry: () ->
     }
 }
 
-// ✅ FIX: merged AdminWelcomeHeader + AdminStatRow + AdminStatCardInRow
 @Composable
 private fun AdminHeaderSection(state: AdminDashboardState) {
     Column {
@@ -543,7 +543,6 @@ private fun AdminHeaderSection(state: AdminDashboardState) {
     }
 }
 
-// ✅ FIX: merged UserManagementHeader + UserSearchField + UserListSection into UserManagementCard
 @Composable
 private fun UserManagementCard(
     state: AdminDashboardState,
@@ -633,7 +632,6 @@ private fun AdminDialogs(state: AdminDashboardState, actions: AdminDashboardActi
     }
 }
 
-// ✅ FIX: merged ArchiveConfirmDialog + UnarchiveConfirmDialog into 1
 @Composable
 private fun UserStatusConfirmDialog(
     user: UserProfile?,
@@ -688,7 +686,6 @@ private fun UserStatusConfirmDialog(
     )
 }
 
-// ✅ FIX: merged UserDetailContent + AdminProtectedBanner into UserDetailDialog
 @Composable
 private fun UserDetailDialog(user: UserProfile?, actions: AdminDashboardActions) {
     if (user == null) return
@@ -808,7 +805,6 @@ fun UserDetailRow(label: String, value: String) {
     }
 }
 
-// ✅ FIX: merged UserAvatar + UserInfoColumn + UserActionArea + AdminProtectedBadge into UserManagementItem
 @Composable
 fun UserManagementItem(
     user: UserProfile, onArchive: () -> Unit, onUnarchive: () -> Unit,

@@ -107,12 +107,10 @@ fun SignaturePad(
             }
         }
 
-        // ✅ FIX: SignatureRetryButton + SignaturePlaceholder merged into SignatureOverlay
         SignatureOverlay(state, onClear)
     }
 }
 
-// ✅ FIX: Retry button + Placeholder merged into one composable (12 → 11 functions)
 @Composable
 private fun BoxScope.SignatureOverlay(state: SignatureState, onClear: () -> Unit) {
     if (!state.isEmpty) {
@@ -189,27 +187,49 @@ private fun buildSignatureBitmap(state: SignatureState): Bitmap? = try {
 
 private data class PixelBounds(val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
 
-private fun findInkBoundsInBitmap(bitmap: Bitmap): PixelBounds? {
-    var minX = bitmap.width; var maxX = 0; var minY = bitmap.height; var maxY = 0; var hasPixel = false
-    for (y in 0 until bitmap.height) {
-        var rowMinX = minX; var rowMaxX = maxX; var found = false
-        for (x in 0 until bitmap.width) {
-            val pixel = bitmap.getPixel(x, y)
-            val brightness = (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
-            if (brightness < 230) {
-                found = true
-                if (x < rowMinX) rowMinX = x
-                if (x > rowMaxX) rowMaxX = x
-            }
-        }
-        if (!found) continue
-        hasPixel = true
-        if (rowMinX < minX) minX = rowMinX
-        if (rowMaxX > maxX) maxX = rowMaxX
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
+// ============================================================
+// ✅ FIX: flattened findInkBoundsInBitmap — was 4 levels deep
+// ============================================================
+
+private data class RowInk(val minX: Int, val maxX: Int)
+
+/** Returns the horizontal ink bounds of a single row, or null if no ink found. */
+private fun scanRowForInk(bitmap: Bitmap, y: Int): RowInk? {
+    var rowMinX = bitmap.width
+    var rowMaxX = 0
+    var found = false
+    for (x in 0 until bitmap.width) {
+        val pixel = bitmap.getPixel(x, y)
+        val brightness = (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
+        if (brightness >= 230) continue
+        found = true
+        if (x < rowMinX) rowMinX = x
+        if (x > rowMaxX) rowMaxX = x
     }
-    return if (hasPixel) PixelBounds(minX, minY, maxX, maxY) else null
+    return if (found) RowInk(rowMinX, rowMaxX) else null
+}
+
+/** Merges a row's ink bounds into the running overall bounds. */
+private fun mergeBounds(current: PixelBounds?, row: RowInk, y: Int): PixelBounds {
+    return if (current == null) {
+        PixelBounds(row.minX, y, row.maxX, y)
+    } else {
+        PixelBounds(
+            minOf(current.minX, row.minX),
+            minOf(current.minY, y),
+            maxOf(current.maxX, row.maxX),
+            maxOf(current.maxY, y)
+        )
+    }
+}
+
+private fun findInkBoundsInBitmap(bitmap: Bitmap): PixelBounds? {
+    var bounds: PixelBounds? = null
+    for (y in 0 until bitmap.height) {
+        val row = scanRowForInk(bitmap, y) ?: continue
+        bounds = mergeBounds(bounds, row, y)
+    }
+    return bounds
 }
 
 private fun cropSignatureBitmap(bitmap: Bitmap): Bitmap {
