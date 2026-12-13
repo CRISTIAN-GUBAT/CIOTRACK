@@ -52,19 +52,14 @@ data class TransactionHistoryState(
     val selectedWallets: Set<String>, val selectedSort: String,
     val hasAccounts: Boolean, val selectedTab: Int
 )
-
 data class TransactionHistoryCallbacks(
-    val onSearchChange: (String) -> Unit,
-    val onTypesChanged: (Set<String>) -> Unit,
-    val onWalletsChanged: (Set<String>) -> Unit,
-    val onSortSelected: (String) -> Unit,
+    val onSearchChange: (String) -> Unit, val onTypesChanged: (Set<String>) -> Unit,
+    val onWalletsChanged: (Set<String>) -> Unit, val onSortSelected: (String) -> Unit,
     val onRefresh: () -> Unit, val onBackClick: () -> Unit,
     val onClearFilters: () -> Unit, val onManageAccounts: () -> Unit,
     val onTransactionClick: (TransactionResponse) -> Unit,
-    val onFrequentCustomersClick: () -> Unit,
-    val onTabSelected: (Int) -> Unit
+    val onFrequentCustomersClick: () -> Unit, val onTabSelected: (Int) -> Unit
 )
-
 data class TransactionHistoryOptions(
     val typeOptions: List<String>, val walletOptions: List<String>, val sortOptions: List<String>
 )
@@ -112,7 +107,6 @@ private fun applyAllFilters(
 }
 
 class TransactionHistoryActivity : ComponentActivity() {
-
     private lateinit var repository: TransactionRepository
     private var transactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var filteredTransactions by mutableStateOf<List<TransactionResponse>>(emptyList())
@@ -367,54 +361,41 @@ private fun HistoryFiltersCard(
                 Text(if (activeFilters > 0) "Filter ($activeFilters selected)" else "Filter (Type / Wallet)")
                 Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null)
             }
-            FilterChipsRow(state, callbacks)
-            SortChipsRow(state, options, callbacks)
+            if (state.selectedTypes.isNotEmpty() || state.selectedWallets.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.selectedTypes.forEach { type ->
+                        InputChip(selected = true, onClick = { callbacks.onTypesChanged(state.selectedTypes - type) },
+                            label = { Text(type) },
+                            trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
+                    }
+                    state.selectedWallets.forEach { w ->
+                        InputChip(selected = true, onClick = { callbacks.onWalletsChanged(state.selectedWallets - w) },
+                            label = { Text(w) },
+                            trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
+                    }
+                }
+            }
+            Text("Sort by", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.sortOptions.forEach { sort ->
+                    FilterChip(
+                        selected = state.selectedSort == sort,
+                        onClick = { callbacks.onSortSelected(sort) },
+                        label = { Text(sort, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
+                            selectedLabelColor = MaterialTheme.colorScheme.tertiary
+                        )
+                    )
+                }
+            }
             if (activeFilters > 0 || state.searchQuery.isNotEmpty()) {
                 TextButton(onClick = callbacks.onClearFilters, modifier = Modifier.align(Alignment.End)) {
                     Text("Clear All", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FilterChipsRow(state: TransactionHistoryState, callbacks: TransactionHistoryCallbacks) {
-    if (state.selectedTypes.isEmpty() && state.selectedWallets.isEmpty()) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        state.selectedTypes.forEach { type ->
-            InputChip(selected = true, onClick = { callbacks.onTypesChanged(state.selectedTypes - type) },
-                label = { Text(type) },
-                trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
-        }
-        state.selectedWallets.forEach { w ->
-            InputChip(selected = true, onClick = { callbacks.onWalletsChanged(state.selectedWallets - w) },
-                label = { Text(w) },
-                trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) })
-        }
-    }
-}
-
-@Composable
-private fun SortChipsRow(
-    state: TransactionHistoryState,
-    options: TransactionHistoryOptions,
-    callbacks: TransactionHistoryCallbacks
-) {
-    Text("Sort by", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.sortOptions.forEach { sort ->
-            FilterChip(
-                selected = state.selectedSort == sort,
-                onClick = { callbacks.onSortSelected(sort) },
-                label = { Text(sort, maxLines = 1) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
-                    selectedLabelColor = MaterialTheme.colorScheme.tertiary
-                )
-            )
         }
     }
 }
@@ -477,8 +458,14 @@ private fun HistoryFilterDialog(
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp))
                 options.typeOptions.forEach { type ->
-                    FilterCheckboxRow(type, state.selectedTypes.contains(type)) { c ->
-                        callbacks.onTypesChanged(if (c) state.selectedTypes + type else state.selectedTypes - type)
+                    val checked = state.selectedTypes.contains(type)
+                    Row(Modifier.fillMaxWidth().clickable {
+                        callbacks.onTypesChanged(if (checked) state.selectedTypes - type else state.selectedTypes + type)
+                    }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = checked, onCheckedChange = { c ->
+                            callbacks.onTypesChanged(if (c) state.selectedTypes + type else state.selectedTypes - type)
+                        })
+                        Spacer(Modifier.width(8.dp)); Text(type)
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -486,8 +473,14 @@ private fun HistoryFilterDialog(
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp))
                 options.walletOptions.forEach { w ->
-                    FilterCheckboxRow(w, state.selectedWallets.contains(w)) { c ->
-                        callbacks.onWalletsChanged(if (c) state.selectedWallets + w else state.selectedWallets - w)
+                    val checked = state.selectedWallets.contains(w)
+                    Row(Modifier.fillMaxWidth().clickable {
+                        callbacks.onWalletsChanged(if (checked) state.selectedWallets - w else state.selectedWallets + w)
+                    }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = checked, onCheckedChange = { c ->
+                            callbacks.onWalletsChanged(if (c) state.selectedWallets + w else state.selectedWallets - w)
+                        })
+                        Spacer(Modifier.width(8.dp)); Text(w)
                     }
                 }
             }
@@ -502,21 +495,7 @@ private fun HistoryFilterDialog(
 }
 
 @Composable
-private fun FilterCheckboxRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onToggle(!checked) }.padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = onToggle)
-        Spacer(Modifier.width(8.dp))
-        Text(label)
-    }
-}
-
-@Composable
-fun TransactionCard(
-    transaction: TransactionResponse,
-    currencyFormat: NumberFormat,
-    onClick: () -> Unit
-) {
+fun TransactionCard(transaction: TransactionResponse, currencyFormat: NumberFormat, onClick: () -> Unit) {
     val isCashIn = transaction.transaction_type == "cash-in"
     val hasValidDate = transaction.date_time.isNotEmpty() && !transaction.date_time.startsWith("No date")
     val displayDate = remember(transaction.date_time) {
@@ -532,7 +511,13 @@ fun TransactionCard(
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
-                TypeBadge(isCashIn)
+                Surface(shape = RoundedCornerShape(4.dp),
+                    color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)) {
+                    Text(if (isCashIn) "Cash In" else "Cash Out",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                        color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
+                }
             }
             Spacer(Modifier.height(4.dp))
             Text(transaction.reference_number, style = MaterialTheme.typography.bodyMedium,
@@ -560,35 +545,19 @@ fun TransactionCard(
                         Text("Fee: ${currencyFormat.format(transaction.service_fee)}",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    StatusPill(transaction.status)
+                    val (bg, tc) = when (transaction.status.lowercase()) {
+                        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
+                        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
+                        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
+                        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
+                        Text(transaction.status.replaceFirstChar { it.uppercase() },
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = tc)
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TypeBadge(isCashIn: Boolean) {
-    Surface(shape = RoundedCornerShape(4.dp),
-        color = if (isCashIn) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color(0xFFC62828).copy(alpha = 0.15f)) {
-        Text(if (isCashIn) "Cash In" else "Cash Out",
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
-            color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
-    }
-}
-
-@Composable
-private fun StatusPill(status: String) {
-    val (bg, tc) = when (status.lowercase()) {
-        "completed" -> Color(0xFF2E7D32).copy(alpha = 0.15f) to Color(0xFF2E7D32)
-        "pending" -> Color(0xFFE65100).copy(alpha = 0.15f) to Color(0xFFE65100)
-        "failed" -> Color(0xFFC62828).copy(alpha = 0.15f) to Color(0xFFC62828)
-        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(shape = RoundedCornerShape(4.dp), color = bg) {
-        Text(status.replaceFirstChar { it.uppercase() },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = tc)
     }
 }
