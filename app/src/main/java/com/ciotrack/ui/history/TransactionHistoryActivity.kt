@@ -77,29 +77,46 @@ data class TransactionHistoryOptions(
     val sortOptions: List<String>
 )
 
-// ✅ FIX: extracted date parsing from deeply nested applyFilters into a flat top-level function
-private fun parseTransactionDate(transaction: TransactionResponse): Long {
-    fun parse(raw: String?): Long {
-        if (raw.isNullOrBlank() || raw.startsWith("No date")) return 0L
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd",
-            "MMM dd, yyyy hh:mm a", "MMM dd, yyyy"
-        )
-        for (p in patterns) {
-            try {
-                val fmt = SimpleDateFormat(p, Locale.US).apply {
-                    if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
-                }
-                fmt.parse(raw)?.let { return it.time }
-            } catch (_: ParseException) { /* try next pattern */ }
-        }
-        return 0L
+// ============================================================
+// DATE PARSING — fully flat (no nested fun)
+// ============================================================
+
+private val DATE_PATTERNS = listOf(
+    "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+    "yyyy-MM-dd'T'HH:mm:ss'Z'",
+    "yyyy-MM-dd HH:mm:ss",
+    "yyyy-MM-dd",
+    "MMM dd, yyyy hh:mm a",
+    "MMM dd, yyyy"
+)
+
+// ✅ FIX: flat helper — no nested fun, no deep nesting
+private fun tryParseDatePattern(raw: String, pattern: String): Long? = try {
+    val fmt = SimpleDateFormat(pattern, Locale.US).apply {
+        if (pattern.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
     }
-    return parse(transaction.created_at).takeIf { it > 0 } ?: parse(transaction.date_time)
+    fmt.parse(raw)?.time
+} catch (_: ParseException) {
+    null
 }
 
-// ✅ FIX: extracted filter/sort helpers — applyFilters is now flat (low nesting)
+// ✅ FIX: uses firstNotNullOfOrNull — flat
+private fun parseDateSafe(raw: String?): Long {
+    if (raw.isNullOrBlank() || raw.startsWith("No date")) return 0L
+    return DATE_PATTERNS.firstNotNullOfOrNull { tryParseDatePattern(raw, it) } ?: 0L
+}
+
+// ✅ FIX: extracted — parseTransactionDate no longer has nested fun
+private fun parseTransactionDate(transaction: TransactionResponse): Long {
+    val fromCreated = parseDateSafe(transaction.created_at)
+    if (fromCreated > 0L) return fromCreated
+    return parseDateSafe(transaction.date_time)
+}
+
+// ============================================================
+// FILTER / SORT HELPERS
+// ============================================================
+
 private fun matchesTypeFilter(t: TransactionResponse, types: Set<String>): Boolean {
     if (types.isEmpty()) return true
     return (types.contains("Cash In") && t.transaction_type == "cash-in") ||
@@ -251,7 +268,6 @@ class TransactionHistoryActivity : ComponentActivity() {
         } finally { isLoading = false }
     }
 
-    // ✅ FIX: now flat — no nested function declarations, no deep nesting
     private fun applyFilters() {
         val filtered = transactions.filter { t ->
             matchesTypeFilter(t, selectedTypes) &&
@@ -310,7 +326,6 @@ fun TransactionHistoryScreen(
         }
     ) { paddingValues ->
         Column(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
-            // Filter card
             Card(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 shape = RoundedCornerShape(12.dp),

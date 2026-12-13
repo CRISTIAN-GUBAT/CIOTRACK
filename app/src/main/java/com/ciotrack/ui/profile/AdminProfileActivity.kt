@@ -73,7 +73,6 @@ data class ChangePasswordDialogCallbacks(
     val onDismiss: () -> Unit
 )
 
-// ✅ FIX: bundles AdminActionRow's 6 params into 1 data class (was too many params)
 private data class AdminActionConfig(
     val icon: ImageVector,
     val iconColor: Color,
@@ -143,7 +142,6 @@ class AdminProfileActivity : ComponentActivity() {
                                     repository.signOut()
                                 } catch (e: CancellationException) {
                                     throw e
-                                    // ✅ FIX: catch specific exceptions instead of generic Exception
                                 } catch (e: IOException) {
                                     Log.e("AdminProfile", "Logout IO error: ${e.message}", e)
                                 } catch (e: SecurityException) {
@@ -174,7 +172,7 @@ class AdminProfileActivity : ComponentActivity() {
                             onCurrentPasswordChange = { passwordForm = passwordForm.copy(currentPassword = it) },
                             onNewPasswordChange = { passwordForm = passwordForm.copy(newPassword = it) },
                             onConfirmPasswordChange = { passwordForm = passwordForm.copy(confirmPassword = it) },
-                            onConfirm = { submitPasswordChange() },
+                            onConfirm = { validateThenChangePassword() },
                             onDismiss = { showPasswordDialog = false; passwordForm = ChangePasswordDialogState("", "", "") }
                         ),
                         isLoading = isLoading
@@ -184,11 +182,8 @@ class AdminProfileActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * ✅ FIX: extracted from the onConfirm lambda so we don't use `return@ChangePasswordDialogCallbacks`.
-     * Validates, then launches the change-password coroutine only if the form is valid.
-     */
-    private fun submitPasswordChange() {
+    // ✅ FIX: renamed from submitPasswordChange → validateThenChangePassword (self-explanatory, no comment needed)
+    private fun validateThenChangePassword() {
         val f = passwordForm
         val err = validatePasswordForm(f)
         if (err != null) {
@@ -243,10 +238,6 @@ class AdminProfileActivity : ComponentActivity() {
         overridePendingTransition(0, 0)
     }
 }
-
-// ============================================================
-// SCREEN — split into small composables to stay under 60 lines
-// ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -470,7 +461,6 @@ private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
     }
 }
 
-// ✅ FIX: only 1 parameter now (bundled config) instead of 6
 @Composable
 private fun AdminActionRow(config: AdminActionConfig) {
     val errColor = MaterialTheme.colorScheme.error
