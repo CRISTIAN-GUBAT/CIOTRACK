@@ -82,19 +82,21 @@ class OCRProcessor {
         )
     }
 
-    // ✅ Merged: applyDateFallback inlined
+    // ✅ FIX: complex condition replaced with Boolean list + .all { it }
     private fun parseExtractedText(extractedText: String, walletType: String): OCRResult {
         Log.d(TAG, "🔵 EWalletParser (wallet=$walletType)")
         val primary = EWalletParser.parseReceipt(extractedText, walletType)
         val isMaya = walletType.equals("Maya", ignoreCase = true) || EWalletParser2.isMayaReceipt(extractedText)
         if (!isMaya) return applyDateFallbackResult(primary, extractedText)
 
-        val missingRef = primary.referenceNumber.isEmpty()
-        val missingName = primary.customerName.isEmpty() || primary.customerName == "UnknownCustomer"
-        val missingAmount = primary.amount <= 0.0
-        val missingPhone = primary.customerPhone.isEmpty()
-        val missingDate = primary.dateTime.isEmpty() || primary.dateTime == "Unknown"
-        if (!missingRef && !missingName && !missingAmount && !missingPhone && !missingDate) {
+        val missingFields = listOf(
+            primary.referenceNumber.isEmpty(),
+            primary.customerName.isEmpty() || primary.customerName == "UnknownCustomer",
+            primary.amount <= 0.0,
+            primary.customerPhone.isEmpty(),
+            primary.dateTime.isEmpty() || primary.dateTime == "Unknown"
+        )
+        if (missingFields.none { it }) {
             Log.d(TAG, "🟣 Maya: EWalletParser already complete — no merge needed")
             return primary
         }
@@ -102,11 +104,11 @@ class OCRProcessor {
         Log.d(TAG, "🟣 Maya: EWalletParser incomplete → merging EWalletParser2")
         val secondary = EWalletParser2.parseReceipt(extractedText)
         val merged = primary.copy(
-            referenceNumber = if (missingRef) secondary.referenceNumber else primary.referenceNumber,
-            customerName = if (missingName) secondary.customerName else primary.customerName,
-            customerPhone = if (missingPhone) secondary.customerPhone else primary.customerPhone,
-            amount = if (missingAmount) secondary.amount else primary.amount,
-            dateTime = if (missingDate) secondary.dateTime else primary.dateTime,
+            referenceNumber = if (missingFields[0]) secondary.referenceNumber else primary.referenceNumber,
+            customerName = if (missingFields[1]) secondary.customerName else primary.customerName,
+            customerPhone = if (missingFields[3]) secondary.customerPhone else primary.customerPhone,
+            amount = if (missingFields[2]) secondary.amount else primary.amount,
+            dateTime = if (missingFields[4]) secondary.dateTime else primary.dateTime,
             merchantName = if (primary.merchantName.isEmpty()) secondary.merchantName else primary.merchantName,
             transactionType = if (primary.transactionType.isBlank()) secondary.transactionType else primary.transactionType,
             rawText = primary.rawText.ifEmpty { secondary.rawText },
@@ -143,7 +145,6 @@ class OCRProcessor {
             }
         }
 
-    // ✅ Merged: applyDateFallback logic inlined
     private fun applyDateFallbackResult(result: OCRResult, rawText: String): OCRResult {
         if (result.dateTime.isNotEmpty() && result.dateTime != "Unknown") return result
         val extracted = extractDateFromText(rawText)
@@ -183,7 +184,6 @@ class OCRProcessor {
             try {
                 Log.d(TAG, "OCR attempt ${attempt + 1}/${MAX_RETRIES + 1}")
                 val result = processImage(bitmap, walletType)
-                // ✅ isResultComplete inlined
                 if (result.success && result.referenceNumber.isNotEmpty() && result.amount > 0) {
                     return applyDateFallbackResult(result, result.rawText)
                 }
@@ -220,7 +220,6 @@ class OCRProcessor {
         }.trim()
     }
 
-    // ✅ estimateBitmapMemoryMB inlined
     private fun preprocessImage(bitmap: Bitmap): Bitmap {
         var processed = resizeIfNeeded(bitmap)
         if (processed.width < MIN_PREPROCESS_DIMENSION || processed.height < MIN_PREPROCESS_DIMENSION) return processed
