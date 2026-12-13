@@ -240,7 +240,7 @@ class ProfileActivity : ComponentActivity() {
 }
 
 // ============================================================
-// SCREEN — ProfileBody + ProfileBottomNav INLINED
+// SCREEN — ProfileScreen now ~55 lines (was 61) via extracted ProfileBottomNavBar
 // ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -260,47 +260,65 @@ fun ProfileScreen(state: ProfileScreenState, selectedTab: Int, callbacks: Profil
             )
         },
         bottomBar = {
-            if (!isAdmin) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") }, label = { Text("Dashboard") }, selected = selectedTab == 0, onClick = { callbacks.onTabSelected(0) })
-                NavigationBarItem(icon = { Icon(Icons.Default.Add, "Capture") }, label = { Text("Capture") }, selected = selectedTab == 1, onClick = { callbacks.onTabSelected(1) })
-                NavigationBarItem(icon = { Icon(Icons.AutoMirrored.Filled.List, "History") }, label = { Text("History") }, selected = selectedTab == 2, onClick = { callbacks.onTabSelected(2) })
-                NavigationBarItem(icon = { Icon(Icons.Default.AccountBox, "Accounts") }, label = { Text("Accounts") }, selected = selectedTab == 3, onClick = { callbacks.onTabSelected(3) })
-                NavigationBarItem(icon = { Icon(Icons.Default.Person, "Profile") }, label = { Text("Profile") }, selected = selectedTab == 4, onClick = { callbacks.onTabSelected(4) })
-            }
+            if (!isAdmin) ProfileBottomNavBar(selectedTab, callbacks.onTabSelected)
         }
     ) { paddingValues ->
         val modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
         when {
-            state.isLoggingOut || state.isLoading -> Box(modifier, contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(16.dp))
-                    Text(if (state.isLoggingOut) "Logging out..." else "Loading profile...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            state.errorMessage != null -> Box(modifier, contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-                    Text("Error Loading Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                    Button(onClick = callbacks.onRetry, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
-                    }
-                }
-            }
-            state.user != null -> {
-                Column(modifier = modifier) {
-                    ProfileHeader(state.user)
-                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ProfileInfoCard(state.user, callbacks.onEditName)
-                        ProfileSecurityCard(callbacks.onChangePassword, callbacks.onLogout)
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("CIOTRACK v1.0.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
+            state.isLoggingOut || state.isLoading -> ProfileLoadingOrLoggingOut(modifier, state.isLoggingOut)
+            state.errorMessage != null -> ProfileErrorState(modifier, state.errorMessage, callbacks.onRetry)
+            state.user != null -> ProfileBody(state.user, modifier, callbacks)
             else -> Box(modifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileBottomNavBar(selectedTab: Int, onTabSelected: (Int) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") }, label = { Text("Dashboard") }, selected = selectedTab == 0, onClick = { onTabSelected(0) })
+        NavigationBarItem(icon = { Icon(Icons.Default.Add, "Capture") }, label = { Text("Capture") }, selected = selectedTab == 1, onClick = { onTabSelected(1) })
+        NavigationBarItem(icon = { Icon(Icons.AutoMirrored.Filled.List, "History") }, label = { Text("History") }, selected = selectedTab == 2, onClick = { onTabSelected(2) })
+        NavigationBarItem(icon = { Icon(Icons.Default.AccountBox, "Accounts") }, label = { Text("Accounts") }, selected = selectedTab == 3, onClick = { onTabSelected(3) })
+        NavigationBarItem(icon = { Icon(Icons.Default.Person, "Profile") }, label = { Text("Profile") }, selected = selectedTab == 4, onClick = { onTabSelected(4) })
+    }
+}
+
+@Composable
+private fun ProfileLoadingOrLoggingOut(modifier: Modifier, isLoggingOut: Boolean) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text(if (isLoggingOut) "Logging out..." else "Loading profile...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ProfileErrorState(modifier: Modifier, errorMessage: String, onRetry: () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+            Text("Error Loading Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(errorMessage, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Button(onClick = onRetry, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileBody(user: User, modifier: Modifier, callbacks: ProfileScreenCallbacks) {
+    Column(modifier = modifier) {
+        ProfileHeader(user)
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ProfileInfoCard(user, callbacks.onEditName)
+            ProfileSecurityCard(callbacks.onChangePassword, callbacks.onLogout)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("CIOTRACK v1.0.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -407,9 +425,6 @@ fun ActionItem(config: ActionItemConfig, onClick: () -> Unit) {
     }
 }
 
-// ============================================================
-// DIALOGS
-// ============================================================
 @Composable
 fun ChangePasswordDialog(form: ChangePasswordForm, onFormChange: (ChangePasswordForm) -> Unit,
                          onConfirm: () -> Unit, onDismiss: () -> Unit, isLoading: Boolean) {
