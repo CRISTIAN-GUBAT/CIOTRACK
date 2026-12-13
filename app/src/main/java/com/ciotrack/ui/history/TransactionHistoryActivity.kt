@@ -77,6 +77,55 @@ data class TransactionHistoryOptions(
     val sortOptions: List<String>
 )
 
+// ✅ FIX: extracted date parsing from deeply nested applyFilters into a flat top-level function
+private fun parseTransactionDate(transaction: TransactionResponse): Long {
+    fun parse(raw: String?): Long {
+        if (raw.isNullOrBlank() || raw.startsWith("No date")) return 0L
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd",
+            "MMM dd, yyyy hh:mm a", "MMM dd, yyyy"
+        )
+        for (p in patterns) {
+            try {
+                val fmt = SimpleDateFormat(p, Locale.US).apply {
+                    if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
+                }
+                fmt.parse(raw)?.let { return it.time }
+            } catch (_: ParseException) { /* try next pattern */ }
+        }
+        return 0L
+    }
+    return parse(transaction.created_at).takeIf { it > 0 } ?: parse(transaction.date_time)
+}
+
+// ✅ FIX: extracted filter/sort helpers — applyFilters is now flat (low nesting)
+private fun matchesTypeFilter(t: TransactionResponse, types: Set<String>): Boolean {
+    if (types.isEmpty()) return true
+    return (types.contains("Cash In") && t.transaction_type == "cash-in") ||
+            (types.contains("Cash Out") && t.transaction_type == "cash-out")
+}
+
+private fun matchesWalletFilter(t: TransactionResponse, wallets: Set<String>): Boolean =
+    wallets.isEmpty() || wallets.contains(t.wallet_type)
+
+private fun matchesSearchFilter(t: TransactionResponse, query: String): Boolean {
+    if (query.isEmpty()) return true
+    val lower = query.lowercase()
+    return t.reference_number.lowercase().contains(lower) ||
+            (t.customer_name?.lowercase()?.contains(lower) ?: false)
+}
+
+private fun sortTransactions(
+    list: List<TransactionResponse>,
+    sort: String
+): List<TransactionResponse> = when (sort) {
+    "Oldest" -> list.sortedBy { parseTransactionDate(it) }
+    "Name A–Z" -> list.sortedBy { (it.customer_name ?: "").lowercase() }
+    "Name Z–A" -> list.sortedByDescending { (it.customer_name ?: "").lowercase() }
+    else -> list.sortedByDescending { parseTransactionDate(it) }
+}
+
 class TransactionHistoryActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -202,38 +251,14 @@ class TransactionHistoryActivity : ComponentActivity() {
         } finally { isLoading = false }
     }
 
+    // ✅ FIX: now flat — no nested function declarations, no deep nesting
     private fun applyFilters() {
         val filtered = transactions.filter { t ->
-            val typeMatch = selectedTypes.isEmpty() ||
-                    (selectedTypes.contains("Cash In") && t.transaction_type == "cash-in") ||
-                    (selectedTypes.contains("Cash Out") && t.transaction_type == "cash-out")
-            val walletMatch = selectedWallets.isEmpty() || selectedWallets.contains(t.wallet_type)
-            val lower = searchQuery.lowercase()
-            val searchMatch = searchQuery.isEmpty() ||
-                    t.reference_number.lowercase().contains(lower) ||
-                    (t.customer_name?.lowercase()?.contains(lower) ?: false)
-            typeMatch && walletMatch && searchMatch
+            matchesTypeFilter(t, selectedTypes) &&
+                    matchesWalletFilter(t, selectedWallets) &&
+                    matchesSearchFilter(t, searchQuery)
         }
-
-        fun parse(raw: String?): Long {
-            if (raw.isNullOrBlank() || raw.startsWith("No date")) return 0L
-            for (p in listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "MMM dd, yyyy hh:mm a", "MMM dd, yyyy")) {
-                try {
-                    val fmt = SimpleDateFormat(p, Locale.US).apply { if (p.contains("'Z'")) timeZone = TimeZone.getTimeZone("UTC") }
-                    fmt.parse(raw)?.let { return it.time }
-                } catch (_: ParseException) {}
-            }
-            return 0L
-        }
-        fun date(t: TransactionResponse): Long = parse(t.created_at).takeIf { it > 0 } ?: parse(t.date_time)
-
-        filteredTransactions = when (selectedSort) {
-            "Oldest" -> filtered.sortedBy { date(it) }
-            "Name A–Z" -> filtered.sortedBy { (it.customer_name ?: "").lowercase() }
-            "Name Z–A" -> filtered.sortedByDescending { (it.customer_name ?: "").lowercase() }
-            else -> filtered.sortedByDescending { date(it) }
-        }
+        filteredTransactions = sortTransactions(filtered, selectedSort)
     }
 }
 

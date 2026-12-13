@@ -413,7 +413,7 @@ class ReceiptPrinter(private val context: Context) {
     // DEVICE PREFERENCES
     // ============================================================
 
-    // ✅ FIXED: catch specific exceptions, not Throwable
+    // ✅ FIXED: catch specific exceptions instead of generic RuntimeException
     fun saveLastDevice(address: String, name: String) {
         try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -421,29 +421,31 @@ class ReceiptPrinter(private val context: Context) {
                 .putString(KEY_LAST_DEVICE_NAME, name)
                 .apply()
             Log.d(TAG, "Saved last device: $name ($address)")
-        } catch (e: RuntimeException) {
-            Log.e(TAG, "Error saving last device: ${e.message}")
+        } catch (e: ClassCastException) {
+            Log.e(TAG, "Error saving last device (type mismatch): ${e.message}")
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Error saving last device (state): ${e.message}")
         }
     }
 
-    // ✅ FIXED (line 163): catch ClassCastException / RuntimeException
+    // ✅ FIXED: catch ClassCastException / IllegalStateException instead of RuntimeException
     fun getLastDeviceAddress(): String? = try {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LAST_DEVICE_ADDRESS, null)
     } catch (e: ClassCastException) {
         Log.e(TAG, "Stored value is not a String: ${e.message}"); null
-    } catch (e: RuntimeException) {
-        Log.e(TAG, "Error getting last device address: ${e.message}"); null
+    } catch (e: IllegalStateException) {
+        Log.e(TAG, "Prefs state error reading address: ${e.message}"); null
     }
 
-    // ✅ FIXED: catch ClassCastException / RuntimeException
+    // ✅ FIXED: catch ClassCastException / IllegalStateException instead of RuntimeException
     fun getLastDeviceName(): String? = try {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LAST_DEVICE_NAME, null)
     } catch (e: ClassCastException) {
         Log.e(TAG, "Stored value is not a String: ${e.message}"); null
-    } catch (e: RuntimeException) {
-        Log.e(TAG, "Error getting last device name: ${e.message}"); null
+    } catch (e: IllegalStateException) {
+        Log.e(TAG, "Prefs state error reading name: ${e.message}"); null
     }
 
     fun hasSavedPrinter(): Boolean = !getLastDeviceAddress().isNullOrEmpty()
@@ -557,7 +559,7 @@ class ReceiptPrinter(private val context: Context) {
         return null
     }
 
-    // ✅ FIXED: catch IllegalArgumentException (invalid address) instead of Throwable
+    // ✅ FIXED: catch IllegalArgumentException (invalid address)
     private fun findPairedDeviceByAddress(
         adapter: BluetoothAdapter, deviceAddress: String
     ): BluetoothDevice? = try {
@@ -566,7 +568,7 @@ class ReceiptPrinter(private val context: Context) {
         Log.e(TAG, "Invalid device address: ${e.message}"); null
     }
 
-    // ✅ FIXED: catch IOException / SecurityException / IllegalStateException
+    // ✅ FIXED: catch IOException / SecurityException
     private fun connectSocketAndInitialize(
         adapter: BluetoothAdapter, device: BluetoothDevice, deviceAddress: String
     ): Result<Boolean> {

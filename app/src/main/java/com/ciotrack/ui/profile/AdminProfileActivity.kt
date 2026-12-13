@@ -39,6 +39,7 @@ import com.ciotrack.ui.theme.CIOTRACKTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -70,6 +71,16 @@ data class ChangePasswordDialogCallbacks(
     val onConfirmPasswordChange: (String) -> Unit,
     val onConfirm: () -> Unit,
     val onDismiss: () -> Unit
+)
+
+// ✅ FIX: bundles AdminActionRow's 6 params into 1 data class (was too many params)
+private data class AdminActionConfig(
+    val icon: ImageVector,
+    val iconColor: Color,
+    val title: String,
+    val subtitle: String,
+    val isDanger: Boolean,
+    val onClick: () -> Unit
 )
 
 class AdminProfileActivity : ComponentActivity() {
@@ -128,9 +139,16 @@ class AdminProfileActivity : ComponentActivity() {
                         onLogout = {
                             isLoggingOut = true
                             lifecycleScope.launch {
-                                try { repository.signOut() }
-                                catch (e: CancellationException) { throw e }
-                                catch (e: Exception) { Log.e("AdminProfile", "Logout: ${e.message}", e) }
+                                try {
+                                    repository.signOut()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                    // ✅ FIX: catch specific exceptions instead of generic Exception
+                                } catch (e: IOException) {
+                                    Log.e("AdminProfile", "Logout IO error: ${e.message}", e)
+                                } catch (e: SecurityException) {
+                                    Log.e("AdminProfile", "Logout security error: ${e.message}", e)
+                                }
                                 user = null
                                 startActivity(Intent(this@AdminProfileActivity, LoginActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -156,42 +174,7 @@ class AdminProfileActivity : ComponentActivity() {
                             onCurrentPasswordChange = { passwordForm = passwordForm.copy(currentPassword = it) },
                             onNewPasswordChange = { passwordForm = passwordForm.copy(newPassword = it) },
                             onConfirmPasswordChange = { passwordForm = passwordForm.copy(confirmPassword = it) },
-                            onConfirm = {
-                                val f = passwordForm
-                                val err = when {
-                                    f.currentPassword.isEmpty() || f.newPassword.isEmpty() || f.confirmPassword.isEmpty() -> "Please fill in all fields."
-                                    f.newPassword.contains('*') -> "Password cannot contain '*'."
-                                    f.newPassword.length < 8 -> "Password must be at least 8 characters."
-                                    f.newPassword.none { it.isLetter() } -> "Password must contain at least 1 letter."
-                                    f.newPassword.none { it.isDigit() } -> "Password must contain at least 1 number."
-                                    f.newPassword.none { it in ALLOWED_SPECIAL_CHARS } -> "Password must contain at least 1 special character."
-                                    f.newPassword != f.confirmPassword -> "Passwords do not match."
-                                    else -> null
-                                }
-                                if (err != null) { Toast.makeText(this@AdminProfileActivity, err, Toast.LENGTH_LONG).show(); return@ChangePasswordDialogCallbacks }
-                                lifecycleScope.launch {
-                                    isLoading = true
-                                    try {
-                                        val r = repository.changePassword(f.currentPassword, f.newPassword)
-                                        if (r.isSuccess) {
-                                            Toast.makeText(this@AdminProfileActivity, "Password updated!", Toast.LENGTH_SHORT).show()
-                                            showPasswordDialog = false
-                                            passwordForm = ChangePasswordDialogState("", "", "")
-                                        } else {
-                                            val e = r.exceptionOrNull(); val m = (e?.message ?: "").lowercase()
-                                            val msg = when {
-                                                m.contains("current password") -> "Current password is incorrect."
-                                                m.contains("same password") -> "New password must differ."
-                                                m.contains("weak") -> "Password too weak."
-                                                m.contains("rate limit") -> "Too many attempts."
-                                                m.contains("network") || m.contains("timeout") -> "No internet."
-                                                else -> "Failed to update password."
-                                            }
-                                            Toast.makeText(this@AdminProfileActivity, msg, Toast.LENGTH_LONG).show()
-                                        }
-                                    } finally { isLoading = false }
-                                }
-                            },
+                            onConfirm = { submitPasswordChange() },
                             onDismiss = { showPasswordDialog = false; passwordForm = ChangePasswordDialogState("", "", "") }
                         ),
                         isLoading = isLoading
@@ -201,12 +184,69 @@ class AdminProfileActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * ✅ FIX: extracted from the onConfirm lambda so we don't use `return@ChangePasswordDialogCallbacks`.
+     * Validates, then launches the change-password coroutine only if the form is valid.
+     */
+    private fun submitPasswordChange() {
+        val f = passwordForm
+        val err = validatePasswordForm(f)
+        if (err != null) {
+            Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+            return
+        }
+        lifecycleScope.launch {
+            isLoading = true
+            try {
+                val r = repository.changePassword(f.currentPassword, f.newPassword)
+                if (r.isSuccess) {
+                    Toast.makeText(this@AdminProfileActivity, "Password updated!", Toast.LENGTH_SHORT).show()
+                    showPasswordDialog = false
+                    passwordForm = ChangePasswordDialogState("", "", "")
+                } else {
+                    val msg = mapPasswordError(r.exceptionOrNull()?.message ?: "")
+                    Toast.makeText(this@AdminProfileActivity, msg, Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    private fun validatePasswordForm(f: ChangePasswordDialogState): String? = when {
+        f.currentPassword.isEmpty() || f.newPassword.isEmpty() || f.confirmPassword.isEmpty() ->
+            "Please fill in all fields."
+        f.newPassword.contains('*') -> "Password cannot contain '*'."
+        f.newPassword.length < 8 -> "Password must be at least 8 characters."
+        f.newPassword.none { it.isLetter() } -> "Password must contain at least 1 letter."
+        f.newPassword.none { it.isDigit() } -> "Password must contain at least 1 number."
+        f.newPassword.none { it in ALLOWED_SPECIAL_CHARS } -> "Password must contain at least 1 special character."
+        f.newPassword != f.confirmPassword -> "Passwords do not match."
+        else -> null
+    }
+
+    private fun mapPasswordError(raw: String): String {
+        val m = raw.lowercase()
+        return when {
+            m.contains("current password") -> "Current password is incorrect."
+            m.contains("same password") -> "New password must differ."
+            m.contains("weak") -> "Password too weak."
+            m.contains("rate limit") -> "Too many attempts."
+            m.contains("network") || m.contains("timeout") -> "No internet."
+            else -> "Failed to update password."
+        }
+    }
+
     override fun finish() {
         super.finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
 }
+
+// ============================================================
+// SCREEN — split into small composables to stay under 60 lines
+// ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -226,127 +266,227 @@ fun AdminProfileScreen(state: AdminProfileState, callbacks: AdminProfileCallback
         }
     ) { paddingValues ->
         when {
-            state.isLoggingOut || state.isLoading -> Box(
-                Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(16.dp))
-                    Text(if (state.isLoggingOut) "Logging out..." else "Loading profile...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            state.errorMessage != null -> Box(
-                Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-                    Text("Error Loading Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                    Button(onClick = callbacks.onRetry, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
-                    }
-                }
-            }
-            state.user != null -> {
-                val u = state.user
-                val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
-                val timeFormat = remember { SimpleDateFormat("hh:mma", Locale.US) }
-                val now = remember { mutableStateOf(Date()) }
-                LaunchedEffect(Unit) { while (true) { delay(60000); now.value = Date() } }
-                val isDark = MaterialTheme.colorScheme.background.customLuminance() < 0.5f
-                Column(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.fillMaxWidth().height(200.dp).background(Brush.horizontalGradient(
-                        if (isDark) listOf(Color(0xFF4A148C), Color(0xFF1A0033)) else listOf(Color(0xFF7B1FA2), Color(0xFF4A148C))
-                    ))) {
-                        Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Box(
-                                Modifier.size(100.dp).shadow(16.dp, CircleShape, false)
-                                    .border(4.dp, Color.White.copy(alpha = 0.3f), CircleShape).clip(CircleShape)
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFFBA68C8), Color(0xFF7B1FA2)))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(u.fullName.split(" ").take(2).joinToString("") { it.take(1) }.uppercase(),
-                                    style = MaterialTheme.typography.displayLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Text(u.fullName, style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(4.dp))
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = 0.2f)) {
-                                Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.AdminPanelSettings, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    Text("SYSTEM ADMINISTRATOR", style = MaterialTheme.typography.bodySmall, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text("${dateFormat.format(now.value)} at ${timeFormat.format(now.value)}",
-                                style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.Medium)
-                        }
-                    }
+            state.isLoggingOut || state.isLoading -> AdminLoadingState(paddingValues, state.isLoggingOut)
+            state.errorMessage != null -> AdminErrorState(paddingValues, state.errorMessage, callbacks.onRetry)
+            state.user != null -> AdminProfileContent(state.user, paddingValues, callbacks)
+        }
+    }
+}
 
-                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text("Administrator Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(12.dp))
-                                val adminSince = try {
-                                    dateFormat.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(u.createdAt) ?: Date())
-                                } catch (_: java.text.ParseException) { u.createdAt.take(10) }
-                                listOf(
-                                    Triple(Icons.Default.Person, "Username", u.username) to Color(0xFF7B1FA2),
-                                    Triple(Icons.Default.Email, "Email", u.email.ifEmpty { "No email set" }) to Color(0xFF1E88E5),
-                                    Triple(Icons.Default.AdminPanelSettings, "Role", "Administrator") to Color(0xFF7B1FA2),
-                                    Triple(Icons.Default.DateRange, "Admin Since", adminSince) to Color(0xFFFF8F00)
-                                ).forEach { (t, color) ->
-                                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Surface(shape = CircleShape, color = color.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
-                                            Box(contentAlignment = Alignment.Center) { Icon(t.first, null, tint = color, modifier = Modifier.size(22.dp)) }
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column {
-                                            Text(t.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-                                            Text(t.third, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+@Composable
+private fun AdminLoadingState(paddingValues: PaddingValues, isLoggingOut: Boolean) {
+    Box(
+        Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                if (isLoggingOut) "Logging out..." else "Loading profile...",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
-                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text("Account Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(8.dp))
-                                AdminActionRow(Icons.Default.Lock, Color(0xFFF57C00), "Change Password", "Update your admin password", false, callbacks.onChangePassword)
-                                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                                AdminActionRow(Icons.AutoMirrored.Filled.Logout, MaterialTheme.colorScheme.error, "Logout", "Sign out of your account", true, callbacks.onLogout)
-                            }
-                        }
-
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("CIOTRACK Admin v1.0.0", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
+@Composable
+private fun AdminErrorState(paddingValues: PaddingValues, message: String, onRetry: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Text("Error Loading Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Button(onClick = onRetry, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Default.Refresh, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Retry")
             }
         }
     }
 }
 
 @Composable
-private fun AdminActionRow(icon: ImageVector, iconColor: Color, title: String, subtitle: String, isDanger: Boolean, onClick: () -> Unit) {
+private fun AdminProfileContent(user: User, paddingValues: PaddingValues, callbacks: AdminProfileCallbacks) {
+    Column(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
+        AdminProfileHeader(user)
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AdminInfoCard(user)
+            AdminSecurityCard(callbacks)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    "CIOTRACK Admin v1.0.0",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminProfileHeader(user: User) {
+    val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
+    val timeFormat = remember { SimpleDateFormat("hh:mma", Locale.US) }
+    val now = remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) { while (true) { delay(60000); now.value = Date() } }
+    val isDark = MaterialTheme.colorScheme.background.customLuminance() < 0.5f
+
+    Box(
+        Modifier.fillMaxWidth().height(200.dp).background(
+            Brush.horizontalGradient(
+                if (isDark) listOf(Color(0xFF4A148C), Color(0xFF1A0033))
+                else listOf(Color(0xFF7B1FA2), Color(0xFF4A148C))
+            )
+        )
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                Modifier.size(100.dp).shadow(16.dp, CircleShape, false)
+                    .border(4.dp, Color.White.copy(alpha = 0.3f), CircleShape).clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFBA68C8), Color(0xFF7B1FA2)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    user.fullName.split(" ").take(2).joinToString("") { it.take(1) }.uppercase(),
+                    style = MaterialTheme.typography.displayLarge, color = Color.White, fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(user.fullName, style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Surface(shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = 0.2f)) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.AdminPanelSettings, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text("SYSTEM ADMINISTRATOR", style = MaterialTheme.typography.bodySmall, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${dateFormat.format(now.value)} at ${timeFormat.format(now.value)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.8f),
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminInfoCard(user: User) {
+    val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
+    val adminSince = remember(user.createdAt) {
+        try {
+            dateFormat.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(user.createdAt) ?: Date())
+        } catch (_: java.text.ParseException) {
+            user.createdAt.take(10)
+        }
+    }
+    val rows = listOf(
+        Triple(Icons.Default.Person, "Username", user.username) to Color(0xFF7B1FA2),
+        Triple(Icons.Default.Email, "Email", user.email.ifEmpty { "No email set" }) to Color(0xFF1E88E5),
+        Triple(Icons.Default.AdminPanelSettings, "Role", "Administrator") to Color(0xFF7B1FA2),
+        Triple(Icons.Default.DateRange, "Admin Since", adminSince) to Color(0xFFFF8F00)
+    )
+
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Administrator Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            rows.forEach { (t, color) -> AdminInfoRow(t, color) }
+        }
+    }
+}
+
+@Composable
+private fun AdminInfoRow(t: Triple<ImageVector, String, String>, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = color.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(t.first, null, tint = color, modifier = Modifier.size(22.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(t.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+            Text(t.third, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Account Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            AdminActionRow(
+                AdminActionConfig(
+                    icon = Icons.Default.Lock,
+                    iconColor = Color(0xFFF57C00),
+                    title = "Change Password",
+                    subtitle = "Update your admin password",
+                    isDanger = false,
+                    onClick = callbacks.onChangePassword
+                )
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            AdminActionRow(
+                AdminActionConfig(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    iconColor = MaterialTheme.colorScheme.error,
+                    title = "Logout",
+                    subtitle = "Sign out of your account",
+                    isDanger = true,
+                    onClick = callbacks.onLogout
+                )
+            )
+        }
+    }
+}
+
+// ✅ FIX: only 1 parameter now (bundled config) instead of 6
+@Composable
+private fun AdminActionRow(config: AdminActionConfig) {
     val errColor = MaterialTheme.colorScheme.error
-    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = CircleShape, color = iconColor.copy(alpha = 0.15f), modifier = Modifier.size(44.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (isDanger) errColor else iconColor, modifier = Modifier.size(24.dp)) }
+    Row(
+        Modifier.fillMaxWidth().clickable { config.onClick() }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(shape = CircleShape, color = config.iconColor.copy(alpha = 0.15f), modifier = Modifier.size(44.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(config.icon, null, tint = if (config.isDanger) errColor else config.iconColor, modifier = Modifier.size(24.dp))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = if (isDanger) errColor else MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(config.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = if (config.isDanger) errColor else MaterialTheme.colorScheme.onSurface)
+            Text(config.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
     }
