@@ -63,6 +63,21 @@ data class LoginFieldCallbacks(
     val onToggleVisibility: () -> Unit = {}
 )
 
+/** State bundle for LoginFieldsSection (username, password, loading, visibility). */
+data class LoginFieldsState(
+    val username: String,
+    val password: String,
+    val isLoading: Boolean,
+    val passwordVisible: Boolean
+)
+
+/** Callback bundle for LoginFieldsSection. */
+data class LoginFieldsCallbacks(
+    val onUsernameChange: (String) -> Unit,
+    val onPasswordChange: (String) -> Unit,
+    val onToggleVisibility: () -> Unit
+)
+
 // ============================================================
 // LOGIN ACTIVITY
 // ============================================================
@@ -243,7 +258,7 @@ class LoginActivity : ComponentActivity() {
 }
 
 // ============================================================
-// LOGIN SCREEN — facade (~55 lines, was 63)
+// LOGIN SCREEN
 // ============================================================
 
 @Composable
@@ -267,11 +282,17 @@ fun LoginScreen(
             LoginHeader()
             Spacer(Modifier.height(32.dp))
             LoginFieldsSection(
-                username = username, password = password,
-                isLoading = isLoading, passwordVisible = passwordVisible,
-                onUsernameChange = { username = it },
-                onPasswordChange = { password = it },
-                onToggleVisibility = { passwordVisible = !passwordVisible }
+                state = LoginFieldsState(
+                    username = username,
+                    password = password,
+                    isLoading = isLoading,
+                    passwordVisible = passwordVisible
+                ),
+                callbacks = LoginFieldsCallbacks(
+                    onUsernameChange = { username = it },
+                    onPasswordChange = { password = it },
+                    onToggleVisibility = { passwordVisible = !passwordVisible }
+                )
             )
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -300,38 +321,37 @@ private fun LoginHeader() {
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+// ============================================================
+// LoginFieldsSection — now 2 parameters (state + callbacks)
+// ============================================================
+
 @Composable
 private fun LoginFieldsSection(
-    username: String,
-    password: String,
-    isLoading: Boolean,
-    passwordVisible: Boolean,
-    onUsernameChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onToggleVisibility: () -> Unit
+    state: LoginFieldsState,
+    callbacks: LoginFieldsCallbacks
 ) {
     LoginField(
         config = LoginFieldConfig(
-            value = username,
+            value = state.username,
             label = "Username",
             placeholder = "Enter your username",
-            enabled = !isLoading
+            enabled = !state.isLoading
         ),
-        callbacks = LoginFieldCallbacks(onChange = onUsernameChange)
+        callbacks = LoginFieldCallbacks(onChange = callbacks.onUsernameChange)
     )
     Spacer(Modifier.height(16.dp))
     LoginField(
         config = LoginFieldConfig(
-            value = password,
+            value = state.password,
             label = "Password",
             placeholder = "Enter your password",
-            enabled = !isLoading,
+            enabled = !state.isLoading,
             isPassword = true,
-            passwordVisible = passwordVisible
+            passwordVisible = state.passwordVisible
         ),
         callbacks = LoginFieldCallbacks(
-            onChange = onPasswordChange,
-            onToggleVisibility = onToggleVisibility
+            onChange = callbacks.onPasswordChange,
+            onToggleVisibility = callbacks.onToggleVisibility
         )
     )
 }
@@ -397,7 +417,7 @@ private fun LoginSubmitButton(isLoading: Boolean, onClick: () -> Unit) {
 }
 
 // ============================================================
-// FORGOT PASSWORD DIALOG — facade (~50 lines, was 61)
+// FORGOT PASSWORD DIALOG
 // ============================================================
 
 @Composable

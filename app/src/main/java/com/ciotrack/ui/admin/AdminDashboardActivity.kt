@@ -381,7 +381,7 @@ class AdminDashboardActivity : ComponentActivity() {
 }
 
 // ============================================================
-// MAIN SCREEN — facade (~45 lines, was 103)
+// MAIN SCREEN — facade (~45 lines)
 // ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -564,7 +564,7 @@ private fun AdminHeaderSection(state: AdminDashboardState) {
 }
 
 // ============================================================
-// USER MANAGEMENT CARD — now 55 lines + sub-composables
+// USER MANAGEMENT CARD
 // ============================================================
 
 @Composable
@@ -728,7 +728,7 @@ private fun UserStatusConfirmDialog(
 }
 
 // ============================================================
-// USER DETAIL DIALOG — facade (~45 lines) + 3 sub-composables
+// USER DETAIL DIALOG
 // ============================================================
 
 @Composable
@@ -865,7 +865,7 @@ fun UserDetailRow(label: String, value: String) {
 }
 
 // ============================================================
-// USER MANAGEMENT ITEM — facade (~40 lines) + 3 sub-composables
+// USER MANAGEMENT ITEM — fixed: weight passed via modifier param
 // ============================================================
 
 @Composable
@@ -889,7 +889,8 @@ fun UserManagementItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 UserManagementItemAvatar(user)
-                UserManagementItemInfo(user)
+                // ✅ FIX: weight is applied here (inside Row scope), passed as modifier param
+                UserManagementItemInfo(user, Modifier.weight(1f))
             }
             UserManagementItemAction(user, isAdmin, onArchive, onUnarchive)
         }
@@ -910,14 +911,15 @@ private fun UserManagementItemAvatar(user: UserProfile) {
     }
 }
 
+// ✅ FIX: takes modifier param — weight applied by caller inside Row scope
 @Composable
-private fun UserManagementItemInfo(user: UserProfile) {
+private fun UserManagementItemInfo(user: UserProfile, modifier: Modifier = Modifier) {
     val (badgeBg, badgeFg) = when (user.role) {
         "admin" -> Color(0xFF7B1FA2).copy(alpha = 0.15f) to Color(0xFF7B1FA2)
         "archived" -> Color(0xFFBF360C).copy(alpha = 0.15f) to Color(0xFFBF360C)
         else -> Color(0xFF28A745).copy(alpha = 0.15f) to Color(0xFF28A745)
     }
-    Column(modifier = Modifier.weight(1f)) {
+    Column(modifier = modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 user.fullName, style = MaterialTheme.typography.bodyMedium,
