@@ -316,18 +316,14 @@ class FeeSetupActivity : ComponentActivity() {
         isSaving = false
     }
 
-    // ============================================================
-    // ✅ FIX: flattened loadFeeTiers — extracted pending-resolution helpers
-    // ============================================================
-
     private suspend fun loadFeeTiers() {
         isLoading = true
         errorMessage = null
         val result = repository.getFeeTiers()
         if (result.isSuccess) {
             feeTiers = (result.getOrNull() ?: emptyList()).sortedBy { it.minAmount }
-            resolvePendingEdit()
-            resolvePendingDelete()
+            applyPendingEditTierId()
+            applyPendingDeleteTierId()
         } else {
             errorMessage = "Error: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
             Toast.makeText(this, "Failed to load fee tiers: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
@@ -335,8 +331,7 @@ class FeeSetupActivity : ComponentActivity() {
         isLoading = false
     }
 
-    /** Resolves a pending edit-tier id (from saved state) against the freshly loaded list. */
-    private fun resolvePendingEdit() {
+    private fun applyPendingEditTierId() {
         val id = pendingEditTierId ?: return
         if (editingTier == null) {
             val found = feeTiers.find { it.id == id }
@@ -345,8 +340,7 @@ class FeeSetupActivity : ComponentActivity() {
         pendingEditTierId = null
     }
 
-    /** Resolves a pending delete-tier id (from saved state) against the freshly loaded list. */
-    private fun resolvePendingDelete() {
+    private fun applyPendingDeleteTierId() {
         val id = pendingDeleteTierId ?: return
         if (deletingTier == null) {
             val found = feeTiers.find { it.id == id }

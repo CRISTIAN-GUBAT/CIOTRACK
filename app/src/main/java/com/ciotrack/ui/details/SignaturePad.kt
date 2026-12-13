@@ -187,14 +187,9 @@ private fun buildSignatureBitmap(state: SignatureState): Bitmap? = try {
 
 private data class PixelBounds(val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
 
-// ============================================================
-// ✅ FIX: flattened findInkBoundsInBitmap — was 4 levels deep
-// ============================================================
-
 private data class RowInk(val minX: Int, val maxX: Int)
 
-/** Returns the horizontal ink bounds of a single row, or null if no ink found. */
-private fun scanRowForInk(bitmap: Bitmap, y: Int): RowInk? {
+private fun findRowInkBounds(bitmap: Bitmap, y: Int): RowInk? {
     var rowMinX = bitmap.width
     var rowMaxX = 0
     var found = false
@@ -209,25 +204,20 @@ private fun scanRowForInk(bitmap: Bitmap, y: Int): RowInk? {
     return if (found) RowInk(rowMinX, rowMaxX) else null
 }
 
-/** Merges a row's ink bounds into the running overall bounds. */
-private fun mergeBounds(current: PixelBounds?, row: RowInk, y: Int): PixelBounds {
-    return if (current == null) {
-        PixelBounds(row.minX, y, row.maxX, y)
-    } else {
-        PixelBounds(
-            minOf(current.minX, row.minX),
-            minOf(current.minY, y),
-            maxOf(current.maxX, row.maxX),
-            maxOf(current.maxY, y)
-        )
-    }
-}
+private fun expandBoundsWithRow(current: PixelBounds?, row: RowInk, y: Int): PixelBounds =
+    if (current == null) PixelBounds(row.minX, y, row.maxX, y)
+    else PixelBounds(
+        minOf(current.minX, row.minX),
+        minOf(current.minY, y),
+        maxOf(current.maxX, row.maxX),
+        maxOf(current.maxY, y)
+    )
 
 private fun findInkBoundsInBitmap(bitmap: Bitmap): PixelBounds? {
     var bounds: PixelBounds? = null
     for (y in 0 until bitmap.height) {
-        val row = scanRowForInk(bitmap, y) ?: continue
-        bounds = mergeBounds(bounds, row, y)
+        val row = findRowInkBounds(bitmap, y) ?: continue
+        bounds = expandBoundsWithRow(bounds, row, y)
     }
     return bounds
 }
