@@ -87,7 +87,6 @@ private data class AdminActionConfig(
     val subtitle: String, val isDanger: Boolean, val onClick: () -> Unit
 )
 
-// ✅ FIX: bundles AdminPasswordFields' 9 params into 2 (input + callbacks)
 private data class AdminPasswordFieldsInput(
     val state: ChangePasswordDialogState,
     val isNewValid: Boolean,
@@ -102,6 +101,9 @@ private data class AdminPasswordFieldsCallbacks(
     val onToggleConfirm: () -> Unit
 )
 
+// ============================================================
+// ACTIVITY
+// ============================================================
 class AdminProfileActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -281,33 +283,33 @@ fun AdminProfileScreen(state: AdminProfileState, callbacks: AdminProfileCallback
                     }
                 }
             }
-            state.user != null -> AdminProfileContent(state.user, paddingValues, callbacks)
-        }
-    }
-}
-
-@Composable
-private fun AdminProfileContent(user: User, paddingValues: PaddingValues, callbacks: AdminProfileCallbacks) {
-    Column(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
-        AdminProfileHeader(user)
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AdminInfoCard(user)
-            AdminSecurityCard(callbacks)
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("CIOTRACK Admin v1.0.0", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+            state.user != null -> {
+                Column(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
+                    AdminProfileHeader(state.user)
+                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AdminBodyCards(state.user, callbacks)
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("CIOTRACK Admin v1.0.0", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+// ============================================================
+// HEADER
+// ============================================================
 @Composable
 private fun AdminProfileHeader(user: User) {
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val timeFormat = remember { SimpleDateFormat("hh:mma", Locale.US) }
     val now = remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { delay(60000); now.value = Date() } }
-    val isDark = MaterialTheme.colorScheme.background.customLuminance() < 0.5f
+    val bg = MaterialTheme.colorScheme.background
+    val isDark = (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
     Box(
         Modifier.fillMaxWidth().height(200.dp).background(Brush.horizontalGradient(
             if (isDark) listOf(Color(0xFF4A148C), Color(0xFF1A0033))
@@ -342,8 +344,11 @@ private fun AdminProfileHeader(user: User) {
     }
 }
 
+// ============================================================
+// BODY
+// ============================================================
 @Composable
-private fun AdminInfoCard(user: User) {
+private fun AdminBodyCards(user: User, callbacks: AdminProfileCallbacks) {
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
     val adminSince = remember(user.createdAt) {
         try { dateFormat.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(user.createdAt) ?: Date()) }
@@ -376,10 +381,7 @@ private fun AdminInfoCard(user: User) {
             }
         }
     }
-}
-
-@Composable
-private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
+    Spacer(Modifier.height(12.dp))
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -415,6 +417,9 @@ private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
     }
 }
 
+// ============================================================
+// CHANGE PASSWORD DIALOG
+// ============================================================
 @Composable
 private fun AdminChangePasswordDialog(
     state: ChangePasswordDialogState,
@@ -426,6 +431,7 @@ private fun AdminChangePasswordDialog(
     var confirmVisible by remember { mutableStateOf(false) }
     val isNewValid = remember(state.newPassword) { isPasswordStrong(state.newPassword) }
     val canSubmit = !isLoading && state.currentPassword.isNotBlank() && isNewValid && state.newPassword == state.confirmPassword
+
     AlertDialog(
         onDismissRequest = callbacks.onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -439,7 +445,7 @@ private fun AdminChangePasswordDialog(
             }
         },
         text = {
-            AdminPasswordFields(
+            AdminPasswordColumn(
                 input = AdminPasswordFieldsInput(
                     state = state,
                     isNewValid = isNewValid,
@@ -467,9 +473,27 @@ private fun AdminChangePasswordDialog(
     )
 }
 
-// ✅ FIX: 3 params instead of 9 — input bundle + callbacks bundle + 3 field-level callbacks
+// ✅ FIX: top-level @Composable field — no more local @Composable issue
 @Composable
-private fun AdminPasswordFields(
+private fun AdminPasswordField(config: AdminPasswordFieldConfig, callbacks: AdminPasswordFieldCallbacks) {
+    OutlinedTextField(
+        value = config.value, onValueChange = callbacks.onValueChange, label = { Text(config.label) },
+        visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        trailingIcon = {
+            IconButton(onClick = callbacks.onToggleVisible) {
+                Icon(if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    if (config.visible) "Hide password" else "Show password",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        supportingText = config.supportingText
+    )
+}
+
+// ✅ FIX: AdminPasswordColumn now just calls the top-level @Composable three times
+@Composable
+private fun AdminPasswordColumn(
     input: AdminPasswordFieldsInput,
     callbacks: AdminPasswordFieldsCallbacks,
     onCurrentChange: (String) -> Unit,
@@ -492,7 +516,7 @@ private fun AdminPasswordFields(
                 } else null
             ),
             callbacks = AdminPasswordFieldCallbacks(
-                { input2 -> if (!input2.contains('*')) onNewChange(input2) },
+                { v -> if (!v.contains('*')) onNewChange(v) },
                 callbacks.onToggleNew
             )
         )
@@ -507,28 +531,11 @@ private fun AdminPasswordFields(
                 } else null
             ),
             callbacks = AdminPasswordFieldCallbacks(
-                { input2 -> if (!input2.contains('*')) onConfirmChange(input2) },
+                { v -> if (!v.contains('*')) onConfirmChange(v) },
                 callbacks.onToggleConfirm
             )
         )
     }
-}
-
-@Composable
-private fun AdminPasswordField(config: AdminPasswordFieldConfig, callbacks: AdminPasswordFieldCallbacks) {
-    OutlinedTextField(
-        value = config.value, onValueChange = callbacks.onValueChange, label = { Text(config.label) },
-        visualTransformation = if (config.visible) VisualTransformation.None else PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-        trailingIcon = {
-            IconButton(onClick = callbacks.onToggleVisible) {
-                Icon(if (config.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    if (config.visible) "Hide password" else "Show password",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        supportingText = config.supportingText
-    )
 }
 
 private fun isPasswordStrong(pwd: String): Boolean =
@@ -541,7 +548,5 @@ private fun passwordHint(pwd: String): String = when {
     pwd.none { it.isLetter() } -> "Add a letter"
     pwd.none { it.isDigit() } -> "Add a number"
     pwd.none { it in ALLOWED_SPECIAL_CHARS } -> "Add a special character"
-    else -> "Password is strong ✅"
+    else -> "Password is strong "
 }
-
-private fun Color.customLuminance(): Float = 0.299f * red + 0.587f * green + 0.114f * blue
