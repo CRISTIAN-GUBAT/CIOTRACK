@@ -64,13 +64,10 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 data class ReportState(
-    val transactions: List<TransactionResponse>,
-    val isLoading: Boolean, val isExportingPDF: Boolean,
-    val selectedWallet: String?, val selectedType: String?,
-    val startDate: Date?, val endDate: Date?,
+    val transactions: List<TransactionResponse>, val isLoading: Boolean, val isExportingPDF: Boolean,
+    val selectedWallet: String?, val selectedType: String?, val startDate: Date?, val endDate: Date?,
     val storeName: String, val currentDate: String,
-    val showPrinterDialog: Boolean, val isPrinting: Boolean,
-    val pairedDevices: List<BluetoothDevice>
+    val showPrinterDialog: Boolean, val isPrinting: Boolean, val pairedDevices: List<BluetoothDevice>
 ) {
     val hasActiveFilters: Boolean
         get() = startDate != null || endDate != null || selectedWallet != null || selectedType != null
@@ -94,8 +91,6 @@ private data class PrinterDialogCallbacks(
     val onRefreshDevices: () -> Unit, val onPrintSelected: (String) -> Unit, val onDismiss: () -> Unit,
     val getDeviceName: (BluetoothDevice) -> String, val getDeviceAddress: (BluetoothDevice) -> String
 )
-private data class RowDrawSpec(val canvas: android.graphics.Canvas, val columns: PdfColumns, val y: Float, val rowIndex: Int, val transaction: TransactionResponse, val paints: PdfPaints)
-private data class HeaderDrawSpec(val canvas: android.graphics.Canvas, val logoBitmap: Bitmap?, val storeName: String, val startDate: Date?, val endDate: Date?, val paints: PdfPaints, val totalTransactions: Int)
 
 class ReportActivity : ComponentActivity() {
 
@@ -117,7 +112,6 @@ class ReportActivity : ComponentActivity() {
     private var lastGeneratedPdfPath by mutableStateOf("")
     private var startDate by mutableStateOf<Date?>(null)
     private var endDate by mutableStateOf<Date?>(null)
-
     private val walletTypes = listOf("All", "GCash", "Maya", "GrabPay", "ShopeePay", "Coins.ph")
     private val transactionTypes = listOf("All", "Cash In", "Cash Out")
 
@@ -291,14 +285,14 @@ class ReportActivity : ComponentActivity() {
     }
 }
 
+// ============================================================
+// PDF GENERATOR (compact — inline, no new file)
+// ============================================================
+
 private data class PdfTotals(val totalCashIn: Double, val totalCashOut: Double, val totalFees: Double, val totalTransactions: Int, val totalAmount: Double)
 private data class PdfColumns(val xStart: Float, val col1: Float, val col2: Float, val col3: Float, val col4: Float, val col5: Float, val col6: Float)
-
-private fun computePdfTotals(txs: List<TransactionResponse>): PdfTotals {
-    val cashIn = txs.filter { it.transaction_type == "cash-in" }.sumOf { it.amount }
-    val cashOut = txs.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
-    return PdfTotals(cashIn, cashOut, txs.sumOf { it.service_fee }, txs.size, cashIn + cashOut)
-}
+private data class RowDrawSpec(val canvas: android.graphics.Canvas, val columns: PdfColumns, val y: Float, val rowIndex: Int, val transaction: TransactionResponse, val paints: PdfPaints)
+private data class HeaderDrawSpec(val canvas: android.graphics.Canvas, val logoBitmap: Bitmap?, val storeName: String, val startDate: Date?, val endDate: Date?, val paints: PdfPaints, val totalTransactions: Int)
 
 private object ReportPdfGenerator {
     private const val PAGE_WIDTH = 595f
@@ -320,7 +314,9 @@ private object ReportPdfGenerator {
                 ?: BitmapFactory.decodeResource(context.resources, R.drawable.logo)
         } catch (_: Resources.NotFoundException) { null }
         val paints = PdfPaints()
-        val totals = computePdfTotals(transactions)
+        val cashIn = transactions.filter { it.transaction_type == "cash-in" }.sumOf { it.amount }
+        val cashOut = transactions.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
+        val totals = PdfTotals(cashIn, cashOut, transactions.sumOf { it.service_fee }, transactions.size, cashIn + cashOut)
         val columns = PdfColumns(X_START, X_START + 5f, X_START + 45f, X_START + 155f, X_START + 280f, X_START + 390f, X_START + 470f)
         var pageIndex = 1
         var page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH.toInt(), PAGE_HEIGHT.toInt(), pageIndex).create())
@@ -356,18 +352,17 @@ private object ReportPdfGenerator {
         c.drawRect(X_START, y - 8f, X_END, y + 145f, p.headerBg)
         c.drawRect(X_START, y - 8f, X_END, y + 145f, p.headerBorder)
         var textTop = y + 28f
-        if (spec.logoBitmap != null) {
-            val aspect = spec.logoBitmap.width.toFloat() / spec.logoBitmap.height.toFloat()
+        spec.logoBitmap?.let { bmp ->
+            val aspect = bmp.width.toFloat() / bmp.height.toFloat()
             var w = 140f; var h = w / aspect
             if (h > 50f) { h = 50f; w = h * aspect }
-            c.drawBitmap(spec.logoBitmap, null, android.graphics.RectF(CENTER_X - w / 2, y + 8f, CENTER_X + w / 2, y + 8f + h), null)
+            c.drawBitmap(bmp, null, android.graphics.RectF(CENTER_X - w / 2, y + 8f, CENTER_X + w / 2, y + 8f + h), null)
             textTop = y + 8f + h + 22f
         }
         c.drawText(spec.storeName, CENTER_X, textTop, p.storeName)
         c.drawLine(X_START + 40f, textTop + 17f, X_END - 40f, textTop + 17f, p.divider)
         c.drawText("TRANSACTION REPORT", CENTER_X, textTop + 42f, p.reportTitle)
-        val dateStr = formatDateRange(spec.startDate, spec.endDate)
-        c.drawText(dateStr, CENTER_X, textTop + 62f, p.subtitle)
+        c.drawText(formatDateRange(spec.startDate, spec.endDate), CENTER_X, textTop + 62f, p.subtitle)
         y = textTop + 92f
         c.drawText("TRANSACTION LIST (${spec.totalTransactions})", X_START, y, p.sectionTitle)
         y += 15f; c.drawLine(X_START, y, X_END, y, p.divider); y += 15f
@@ -492,6 +487,10 @@ private class PdfPaints {
     private fun fill(color: Int) = android.graphics.Paint().apply { this.color = color; style = android.graphics.Paint.Style.FILL }
     private fun stroke(color: Int, width: Float) = android.graphics.Paint().apply { this.color = color; strokeWidth = width; style = android.graphics.Paint.Style.STROKE }
 }
+
+// ============================================================
+// MAIN SCREEN
+// ============================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -628,7 +627,11 @@ private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbac
             Spacer(Modifier.height(8.dp))
             QuickDateRangeButtons(callbacks.onStartDateChange, callbacks.onEndDateChange)
             Spacer(Modifier.height(12.dp))
-            ReportExportSummaryBanner(state)
+            Surface(shape = RoundedCornerShape(8.dp), color = ComposeColor(0xFF1A73E8).copy(alpha = 0.1f), modifier = Modifier.fillMaxWidth()) {
+                Text("${state.transactions.size} transaction${if (state.transactions.size != 1) "s" else ""} will be included in PDF",
+                    style = MaterialTheme.typography.bodySmall, color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
             Spacer(Modifier.height(12.dp))
             ExportPdfButton(state.isExportingPDF, state.transactions.isNotEmpty(), callbacks.onExportPDF)
         }
@@ -664,15 +667,6 @@ private fun ReportDateRangeSection(state: ReportState, callbacks: ReportCallback
             onEndCleared = { callbacks.onEndDateChange(null) }
         )
     )
-}
-
-@Composable
-private fun ReportExportSummaryBanner(state: ReportState) {
-    Surface(shape = RoundedCornerShape(8.dp), color = ComposeColor(0xFF1A73E8).copy(alpha = 0.1f), modifier = Modifier.fillMaxWidth()) {
-        Text("${state.transactions.size} transaction${if (state.transactions.size != 1) "s" else ""} will be included in PDF",
-            style = MaterialTheme.typography.bodySmall, color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-    }
 }
 
 @Composable
