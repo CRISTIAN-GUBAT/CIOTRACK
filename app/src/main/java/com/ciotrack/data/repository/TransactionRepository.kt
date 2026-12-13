@@ -60,7 +60,7 @@ internal object RepoConfig {
 }
 
 // ============================================================
-// SHARED SUPPORT (error handling, auth context, row existence)
+// SHARED SUPPORT
 // ============================================================
 
 internal class RepositorySupport(
@@ -206,16 +206,19 @@ internal object RepoJsonHelpers {
 }
 
 // ============================================================
-// AUTH SERVICE
+// AUTH SERVICE (9 functions)
 // ============================================================
 
-internal class AuthService(private val support: RepositorySupport) {
+internal class AuthService(
+    private val support: RepositorySupport,
+    private val userProfile: UserProfileService
+) {
     private val client get() = support.client
     private val TAG = RepoConfig.TAG
 
     suspend fun signUp(email: String, username: String, password: String, storeName: String): Result<UserInfo> {
         return try {
-            if (isUsernameTaken(username)) return Result.failure(DataRepositoryException("USERNAME_TAKEN"))
+            if (userProfile.isUsernameTaken(username)) return Result.failure(DataRepositoryException("USERNAME_TAKEN"))
             val userMetadata: JsonObject = buildJsonObject {
                 put("username", username)
                 put("full_name", storeName)
@@ -260,12 +263,12 @@ internal class AuthService(private val support: RepositorySupport) {
             client.auth.signInWith(Email) { this.email = email; this.password = password }
             val userData = client.auth.currentSessionOrNull()?.user
                 ?: return Result.failure(DataRepositoryException("Session error. Please try again."))
-            val role = getUserRoleFromDatabase(userData.id)
+            val role = userProfile.getUserRoleFromDatabase(userData.id)
             if (role == "archived") {
                 client.auth.signOut()
                 return Result.failure(DataRepositoryException("Your account has been archived. Please contact the administrator."))
             }
-            val profile = getUserProfileFromDatabase(userData.id)
+            val profile = userProfile.getUserProfileFromDatabase(userData.id)
             Result.success(User(
                 id = userData.id,
                 username = profile?.username ?: username,
@@ -309,7 +312,7 @@ internal class AuthService(private val support: RepositorySupport) {
 
     suspend fun changePassword(currentPassword: String, newPassword: String): Result<Boolean> {
         return try {
-            val user = getCurrentUser() ?: return Result.failure(DataRepositoryException("User not authenticated"))
+            val user = userProfile.getCurrentUser() ?: return Result.failure(DataRepositoryException("User not authenticated"))
             if (signIn(user.username, currentPassword).isFailure)
                 return Result.failure(DataRepositoryException("Current password is incorrect"))
             client.auth.updateUser { password = newPassword }
@@ -318,6 +321,15 @@ internal class AuthService(private val support: RepositorySupport) {
         catch (e: RestException) { support.handleError("changePassword", e, "change password") }
         catch (e: IOException) { support.handleError("changePassword", e, "change password") }
     }
+}
+
+// ============================================================
+// USER PROFILE SERVICE (8 functions)
+// ============================================================
+
+internal class UserProfileService(private val support: RepositorySupport) {
+    private val client get() = support.client
+    private val TAG = RepoConfig.TAG
 
     suspend fun getCurrentUser(): User? = try {
         val session = client.auth.currentSessionOrNull()
@@ -387,7 +399,7 @@ internal class AuthService(private val support: RepositorySupport) {
 }
 
 // ============================================================
-// WALLET ACCOUNT SERVICE
+// WALLET ACCOUNT SERVICE (7 functions)
 // ============================================================
 
 internal class WalletAccountService(
@@ -503,7 +515,7 @@ internal class WalletAccountService(
 }
 
 // ============================================================
-// TRANSACTION SERVICE
+// TRANSACTION SERVICE (9 functions)
 // ============================================================
 
 internal class TransactionService(private val support: RepositorySupport) {
@@ -699,6 +711,14 @@ internal class TransactionService(private val support: RepositorySupport) {
             printedAt = d["printed_at"] ?: "", status = d["status"] ?: "completed"
         )
     }
+}
+
+// ============================================================
+// TRANSACTION STATUS SERVICE (3 functions)
+// ============================================================
+
+internal class TransactionStatusService(private val support: RepositorySupport) {
+    private val client get() = support.client
 
     suspend fun updatePrintedAt(transactionId: String): Result<Boolean> {
         return try {
@@ -745,7 +765,7 @@ internal class TransactionService(private val support: RepositorySupport) {
 }
 
 // ============================================================
-// FEE SERVICE
+// FEE SERVICE (6 functions)
 // ============================================================
 
 internal class FeeService(private val support: RepositorySupport) {
@@ -885,7 +905,7 @@ internal class FeeService(private val support: RepositorySupport) {
 }
 
 // ============================================================
-// ANALYTICS SERVICE
+// ANALYTICS SERVICE (2 functions)
 // ============================================================
 
 internal class AnalyticsService(
@@ -1039,8 +1059,10 @@ class TransactionRepository(private val context: Context) {
         context = context,
         supabaseClient = SupabaseClientManager.getClient()
     )
+    private val userProfile = UserProfileService(support)
+    private val auth: AuthService = AuthService(support, userProfile)
     private val transactionService = TransactionService(support)
-    private val auth: AuthService = AuthService(support)
+    private val transactionStatus = TransactionStatusService(support)
     private val wallet: WalletAccountService = WalletAccountService(support, transactionService)
     private val fees: FeeService = FeeService(support)
     private val analytics: AnalyticsService = AnalyticsService(support, transactionService)
@@ -1057,14 +1079,16 @@ class TransactionRepository(private val context: Context) {
     suspend fun updatePassword(newPassword: String) = auth.updatePassword(newPassword)
     suspend fun changePassword(currentPassword: String, newPassword: String) =
         auth.changePassword(currentPassword, newPassword)
-    suspend fun getCurrentUser() = auth.getCurrentUser()
-    suspend fun getCurrentUserRole() = auth.getCurrentUserRole()
-    suspend fun getUserRoleFromDatabase(userId: String) = auth.getUserRoleFromDatabase(userId)
-    suspend fun getUserProfileFromDatabase(userId: String) = auth.getUserProfileFromDatabase(userId)
-    suspend fun getUserProfile(userId: String) = auth.getUserProfile(userId)
-    suspend fun isEmailTaken(email: String) = auth.isEmailTaken(email)
-    suspend fun isUsernameTaken(username: String) = auth.isUsernameTaken(username)
-    suspend fun updateProfileName(userId: String, newName: String) = auth.updateProfileName(userId, newName)
+
+    // ---------- User profile (delegates) ----------
+    suspend fun getCurrentUser() = userProfile.getCurrentUser()
+    suspend fun getCurrentUserRole() = userProfile.getCurrentUserRole()
+    suspend fun getUserRoleFromDatabase(userId: String) = userProfile.getUserRoleFromDatabase(userId)
+    suspend fun getUserProfileFromDatabase(userId: String) = userProfile.getUserProfileFromDatabase(userId)
+    suspend fun getUserProfile(userId: String) = userProfile.getUserProfile(userId)
+    suspend fun isEmailTaken(email: String) = userProfile.isEmailTaken(email)
+    suspend fun isUsernameTaken(username: String) = userProfile.isUsernameTaken(username)
+    suspend fun updateProfileName(userId: String, newName: String) = userProfile.updateProfileName(userId, newName)
 
     // ---------- Wallet accounts (delegates) ----------
     suspend fun addEWalletAccount(name: String, accountNumber: String, walletType: String) =
@@ -1092,9 +1116,11 @@ class TransactionRepository(private val context: Context) {
         accountId: String, ocrResult: OCRResult, walletType: String,
         receiptImageUrl: String = "", manualFee: Double? = null
     ) = transactionService.saveTransaction(accountId, ocrResult, walletType, receiptImageUrl, manualFee)
-    suspend fun updatePrintedAt(transactionId: String) = transactionService.updatePrintedAt(transactionId)
+
+    // ---------- Transaction status (delegates) ----------
+    suspend fun updatePrintedAt(transactionId: String) = transactionStatus.updatePrintedAt(transactionId)
     suspend fun updateTransactionStatus(transactionId: String, status: String) =
-        transactionService.updateTransactionStatus(transactionId, status)
+        transactionStatus.updateTransactionStatus(transactionId, status)
 
     // ---------- Fee tiers (delegates) ----------
     suspend fun saveFeeTier(minAmount: Double, maxAmount: Double, feeAmount: Double, discountPercent: Double = 0.0) =
