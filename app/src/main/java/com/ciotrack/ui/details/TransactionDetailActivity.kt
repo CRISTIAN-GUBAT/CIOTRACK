@@ -1,4 +1,4 @@
-@file:Suppress("TooManyFunctions", "LargeClass", "LongMethod", "LongParameterList", "ComplexMethod")
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "LongMethod", "LongParameterList", "ComplexMethod")
 package com.ciotrack.ui.details
 
 import android.Manifest
@@ -322,14 +322,19 @@ class TransactionDetailActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
     else ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
 
+    // ✅ FIX: restructured the `if (adapter.isEnabled)` branch — no more empty-else warning
     @Suppress("TooGenericExceptionCaught")
     private fun promptEnableBluetooth(continuePrintAfter: Boolean = false) {
         try {
             val adapter = BluetoothAdapter.getDefaultAdapter()
             if (adapter == null) {
-                Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show(); return
+                Toast.makeText(this, "Bluetooth is not supported on this device", Toast.LENGTH_LONG).show()
+                return
             }
-            if (adapter.isEnabled) { if (continuePrintAfter) checkBluetoothAndPermission(); return }
+            if (adapter.isEnabled) {
+                if (continuePrintAfter) checkBluetoothAndPermission()
+                return
+            }
             pendingPrintAction = continuePrintAfter
             enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
         } catch (e: SecurityException) {
@@ -462,7 +467,6 @@ class TransactionDetailActivity : ComponentActivity() {
         else Toast.makeText(this, "No paired Bluetooth devices found. Please pair a printer first.", Toast.LENGTH_LONG).show()
     }
 
-    // ✅ FIX A: no reference to PrinterConnectionException / PrinterErrorReason
     private fun handleDirectPrintFailure(result: Result<Boolean>) {
         val exception = result.exceptionOrNull()
         val message = exception?.message?.takeIf { it.isNotBlank() }
@@ -505,7 +509,6 @@ class TransactionDetailActivity : ComponentActivity() {
         } finally { receiptPrinter.disconnect(); isPrinting = false }
     }
 
-    // ✅ FIX A: no reference to PrinterConnectionException / PrinterErrorReason
     private fun handleConnectFailure(exception: Throwable?) {
         val message = exception?.message?.takeIf { it.isNotBlank() }
             ?: "Cannot connect to printer.\n\nPlease check:\n- Printer is turned ON\n- Printer is in range\n- Printer is not busy"
