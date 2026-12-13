@@ -76,8 +76,7 @@ private fun filterPercentageUpTo100(input: String): String {
 private fun filterNonZeroPositiveAmount(input: String): String {
     if (input.isEmpty()) return ""
     val filtered = filterDecimalNumbers(input)
-    if (filtered.isEmpty()) return ""
-    if (filtered.substringBefore('.') == "0") return ""
+    if (filtered.isEmpty() || filtered.substringBefore('.') == "0") return ""
     return filtered
 }
 
@@ -107,25 +106,22 @@ private object FeeFormValidator {
     fun validate(form: FeeTierForm, existingTiers: List<FeeSetup>, excludeTierId: String?, isAuthenticated: Boolean): ValidationResult {
         if (form.minAmount.isEmpty() || form.maxAmount.isEmpty() || form.feeAmount.isEmpty())
             return ValidationResult.Failure("Please fill all required fields")
-        val min = parseDoubleSafe(form.minAmount)
-        val max = parseDoubleSafe(form.maxAmount)
-        val fee = parseDoubleSafe(form.feeAmount)
+        val min = parseDoubleSafe(form.minAmount); val max = parseDoubleSafe(form.maxAmount); val fee = parseDoubleSafe(form.feeAmount)
         val discount = if (form.discountEnabled) parseDoubleSafe(form.discountPercent) ?: 0.0 else 0.0
-        if (min == null || max == null || fee == null) return ValidationResult.Failure("Please enter valid numbers")
-        if (min <= 0.0) return ValidationResult.Failure("Minimum amount must be greater than 0")
-        if (max <= 0.0) return ValidationResult.Failure("Maximum amount must be greater than 0")
-        if (min >= max) return ValidationResult.Failure("Minimum amount must be less than maximum amount")
-        if (fee < 0) return ValidationResult.Failure("Fee amount cannot be negative")
-        if (form.discountEnabled && (discount < 0 || discount > 100)) return ValidationResult.Failure("Discount must be between 0% and 100%")
-        if (!isAuthenticated) return ValidationResult.Failure("Please login first")
-        if (hasOverlapWith(min, max, existingTiers, excludeTierId)) return ValidationResult.Failure("This range overlaps with an existing tier")
-        return ValidationResult.Success(FeeTierFormData(min, max, fee, discount))
+        return when {
+            min == null || max == null || fee == null -> ValidationResult.Failure("Please enter valid numbers")
+            min <= 0.0 -> ValidationResult.Failure("Minimum amount must be greater than 0")
+            max <= 0.0 -> ValidationResult.Failure("Maximum amount must be greater than 0")
+            min >= max -> ValidationResult.Failure("Minimum amount must be less than maximum amount")
+            fee < 0 -> ValidationResult.Failure("Fee amount cannot be negative")
+            form.discountEnabled && (discount < 0 || discount > 100) -> ValidationResult.Failure("Discount must be between 0% and 100%")
+            !isAuthenticated -> ValidationResult.Failure("Please login first")
+            hasOverlapWith(min, max, existingTiers, excludeTierId) -> ValidationResult.Failure("This range overlaps with an existing tier")
+            else -> ValidationResult.Success(FeeTierFormData(min, max, fee, discount))
+        }
     }
 }
 
-// ============================================================
-// ACTIVITY
-// ============================================================
 class FeeSetupActivity : ComponentActivity() {
     private lateinit var repository: TransactionRepository
     private var feeTiers by mutableStateOf(emptyList<FeeSetup>())
@@ -188,30 +184,12 @@ class FeeSetupActivity : ComponentActivity() {
                         onRefresh = { lifecycleScope.launch { if (isAuthenticated) loadFeeTiers() } }
                     )
                 )
-                if (showAddDialog) {
-                    FeeTierDialog(
-                        config = FeeTierDialogConfig("Add Fee Tier", form, isLoading || isSaving, errorMessage),
-                        onFormChange = { form = it },
-                        onConfirm = { if (!isSaving) submitFeeTier(isEdit = false) },
-                        onDismiss = { setDialogState(DialogKind.NONE, null) }
-                    )
-                }
-                if (showEditDialog && editingTier != null) {
-                    FeeTierDialog(
-                        config = FeeTierDialogConfig("Edit Fee Tier", form, isLoading || isSaving, errorMessage),
-                        onFormChange = { form = it },
-                        onConfirm = { if (!isSaving) submitFeeTier(isEdit = true) },
-                        onDismiss = { setDialogState(DialogKind.NONE, null) }
-                    )
-                }
-                if (showDeleteDialog && deletingTier != null) {
-                    DeleteConfirmationDialog(
-                        tier = deletingTier!!,
-                        onConfirm = { deletingTier?.let { deleteFeeTier(it) } },
-                        onDismiss = { setDialogState(DialogKind.NONE, null) },
-                        isDeleting = isLoading
-                    )
-                }
+                if (showAddDialog) FeeTierDialog(FeeTierDialogConfig("Add Fee Tier", form, isLoading || isSaving, errorMessage),
+                    { form = it }, { if (!isSaving) submitFeeTier(false) }, { setDialogState(DialogKind.NONE, null) })
+                if (showEditDialog && editingTier != null) FeeTierDialog(FeeTierDialogConfig("Edit Fee Tier", form, isLoading || isSaving, errorMessage),
+                    { form = it }, { if (!isSaving) submitFeeTier(true) }, { setDialogState(DialogKind.NONE, null) })
+                if (showDeleteDialog && deletingTier != null) DeleteConfirmationDialog(deletingTier!!,
+                    { deletingTier?.let { deleteFeeTier(it) } }, { setDialogState(DialogKind.NONE, null) }, isLoading)
             }
         }
     }
@@ -219,16 +197,11 @@ class FeeSetupActivity : ComponentActivity() {
     private enum class DialogKind { NONE, ADD, EDIT, DELETE }
 
     private fun setDialogState(kind: DialogKind, tier: FeeSetup?) {
-        showAddDialog = kind == DialogKind.ADD
-        showEditDialog = kind == DialogKind.EDIT
-        showDeleteDialog = kind == DialogKind.DELETE
+        showAddDialog = kind == DialogKind.ADD; showEditDialog = kind == DialogKind.EDIT; showDeleteDialog = kind == DialogKind.DELETE
         editingTier = if (kind == DialogKind.EDIT) tier else null
         deletingTier = if (kind == DialogKind.DELETE) tier else null
         form = when (kind) {
-            DialogKind.EDIT -> tier?.let {
-                FeeTierForm(it.minAmount.toString(), it.maxAmount.toString(), it.feeAmount.toString(),
-                    it.discountPercent.toString(), it.discountPercent > 0)
-            } ?: FeeTierForm()
+            DialogKind.EDIT -> tier?.let { FeeTierForm(it.minAmount.toString(), it.maxAmount.toString(), it.feeAmount.toString(), it.discountPercent.toString(), it.discountPercent > 0) } ?: FeeTierForm()
             else -> FeeTierForm()
         }
         errorMessage = null; isSaving = false
@@ -236,29 +209,21 @@ class FeeSetupActivity : ComponentActivity() {
 
     private fun startAuthAndLoad() {
         lifecycleScope.launch {
-            var user = repository.getCurrentUser()
-            var attempts = 0
+            var user = repository.getCurrentUser(); var attempts = 0
             while (user == null && attempts < 5) { delay(300); user = repository.getCurrentUser(); attempts++ }
             if (user == null) {
                 Toast.makeText(this@FeeSetupActivity, "Please login first", Toast.LENGTH_SHORT).show()
-                startActivity(Intent(this@FeeSetupActivity, LoginActivity::class.java))
-                finish()
-            } else {
-                isAuthenticated = true
-                loadFeeTiers()
-            }
+                startActivity(Intent(this@FeeSetupActivity, LoginActivity::class.java)); finish()
+            } else { isAuthenticated = true; loadFeeTiers() }
         }
     }
 
-    // ✅ FIX: nested blocks extracted into resolvePendingEdit / resolvePendingDelete
     private suspend fun loadFeeTiers() {
-        isLoading = true
-        errorMessage = null
+        isLoading = true; errorMessage = null
         val result = repository.getFeeTiers()
         if (result.isSuccess) {
             feeTiers = (result.getOrNull() ?: emptyList()).sortedBy { it.minAmount }
-            resolvePendingEdit()
-            resolvePendingDelete()
+            resolvePendingEdit(); resolvePendingDelete()
         } else {
             errorMessage = "Error: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
             Toast.makeText(this, "Failed to load fee tiers: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
@@ -266,19 +231,15 @@ class FeeSetupActivity : ComponentActivity() {
         isLoading = false
     }
 
-    // ✅ Extracted: flattens to 2 levels
     private fun resolvePendingEdit() {
-        val id = pendingEditTierId ?: return
-        pendingEditTierId = null
+        val id = pendingEditTierId ?: return; pendingEditTierId = null
         if (editingTier != null) return
         val found = feeTiers.find { it.id == id }
         if (found != null) editingTier = found else showEditDialog = false
     }
 
-    // ✅ Extracted: flattens to 2 levels
     private fun resolvePendingDelete() {
-        val id = pendingDeleteTierId ?: return
-        pendingDeleteTierId = null
+        val id = pendingDeleteTierId ?: return; pendingDeleteTierId = null
         if (deletingTier != null) return
         val found = feeTiers.find { it.id == id }
         if (found != null) deletingTier = found else showDeleteDialog = false
@@ -289,27 +250,17 @@ class FeeSetupActivity : ComponentActivity() {
         errorMessage = null
         val tier = if (isEdit) editingTier else null
         when (val v = FeeFormValidator.validate(form, feeTiers, tier?.id, isAuthenticated)) {
-            is ValidationResult.Failure -> {
-                errorMessage = v.message
-                Toast.makeText(this, v.message, Toast.LENGTH_SHORT).show()
-            }
+            is ValidationResult.Failure -> { errorMessage = v.message; Toast.makeText(this, v.message, Toast.LENGTH_SHORT).show() }
             is ValidationResult.Success -> {
                 isSaving = true
                 lifecycleScope.launch {
-                    val r = if (isEdit && tier != null) {
-                        repository.updateFeeTier(tier.id, v.data.minAmount, v.data.maxAmount, v.data.feeAmount, v.data.discountPercent)
-                    } else {
-                        repository.saveFeeTier(v.data.minAmount, v.data.maxAmount, v.data.feeAmount, v.data.discountPercent)
-                    }
+                    val r = if (isEdit && tier != null) repository.updateFeeTier(tier.id, v.data.minAmount, v.data.maxAmount, v.data.feeAmount, v.data.discountPercent)
+                    else repository.saveFeeTier(v.data.minAmount, v.data.maxAmount, v.data.feeAmount, v.data.discountPercent)
                     if (r.isSuccess) {
-                        Toast.makeText(this@FeeSetupActivity,
-                            if (isEdit) "Fee tier updated successfully!" else "Fee tier added successfully!",
-                            Toast.LENGTH_SHORT).show()
-                        setDialogState(DialogKind.NONE, null)
-                        loadFeeTiers()
+                        Toast.makeText(this@FeeSetupActivity, if (isEdit) "Fee tier updated successfully!" else "Fee tier added successfully!", Toast.LENGTH_SHORT).show()
+                        setDialogState(DialogKind.NONE, null); loadFeeTiers()
                     } else {
-                        errorMessage = r.exceptionOrNull()?.message ?: "Unknown error"
-                        isSaving = false
+                        errorMessage = r.exceptionOrNull()?.message ?: "Unknown error"; isSaving = false
                         Toast.makeText(this@FeeSetupActivity, "Failed: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -319,102 +270,79 @@ class FeeSetupActivity : ComponentActivity() {
 
     private fun deleteFeeTier(tier: FeeSetup) {
         showDeleteDialog = false
-        if (!isAuthenticated) {
-            Toast.makeText(this, "Please login first", Toast.LENGTH_SHORT).show()
-            deletingTier = null
-            return
-        }
+        if (!isAuthenticated) { Toast.makeText(this, "Please login first", Toast.LENGTH_SHORT).show(); deletingTier = null; return }
         isLoading = true
         lifecycleScope.launch {
             try {
                 val result = repository.deleteFeeTier(tier.id)
-                if (result.isSuccess) {
-                    Toast.makeText(this@FeeSetupActivity, "Fee tier deleted successfully!", Toast.LENGTH_SHORT).show()
-                    feeTiers = feeTiers.filter { it.id != tier.id }.sortedBy { it.minAmount }
-                } else {
-                    Toast.makeText(this@FeeSetupActivity, "Failed to delete: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
-                }
+                if (result.isSuccess) { Toast.makeText(this@FeeSetupActivity, "Fee tier deleted successfully!", Toast.LENGTH_SHORT).show(); feeTiers = feeTiers.filter { it.id != tier.id }.sortedBy { it.minAmount } }
+                else Toast.makeText(this@FeeSetupActivity, "Failed to delete: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
             } finally { isLoading = false; deletingTier = null }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (isAuthenticated) lifecycleScope.launch { loadFeeTiers() }
-    }
+    override fun onResume() { super.onResume(); if (isAuthenticated) lifecycleScope.launch { loadFeeTiers() } }
 }
 
 // ============================================================
-// DIALOGS
+// DELETE DIALOG — inline card, compact
 // ============================================================
 @Composable
 fun DeleteConfirmationDialog(tier: FeeSetup, onConfirm: () -> Unit, onDismiss: () -> Unit, isDeleting: Boolean) {
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
+    val v = MaterialTheme.colorScheme.onSurfaceVariant
+    val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.size(48.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(28.dp))
-                    }
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(28.dp)) }
                 }
                 Column {
                     Text("Delete Fee Tier?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                    Text("This action cannot be undone", style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
+                    Text("This action cannot be undone", style = MaterialTheme.typography.bodySmall, color = v)
                 }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Are you sure you want to delete this fee tier?", style = MaterialTheme.typography.bodyMedium)
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Range:", color = onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                            Text("${currencyFormat.format(tier.minAmount)} - ${currencyFormat.format(tier.maxAmount)}",
-                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                            Text("Range:", color = v, style = MaterialTheme.typography.bodySmall)
+                            Text("${cf.format(tier.minAmount)} - ${cf.format(tier.maxAmount)}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Fee:", color = onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                            Text(currencyFormat.format(tier.feeAmount), fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                            Text("Fee:", color = v, style = MaterialTheme.typography.bodySmall)
+                            Text(cf.format(tier.feeAmount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
                         }
-                        if (tier.discountPercent > 0) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Discount:", color = onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                Text("${tier.discountPercent}% OFF", fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFE65100), style = MaterialTheme.typography.bodyMedium)
-                            }
+                        if (tier.discountPercent > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Discount:", color = v, style = MaterialTheme.typography.bodySmall)
+                            Text("${tier.discountPercent}% OFF", fontWeight = FontWeight.Bold, color = Color(0xFFE65100), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
-                Text("This will permanently remove this fee tier from the system.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("This will permanently remove this fee tier.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
             Button(onClick = onConfirm, enabled = !isDeleting, shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.width(120.dp).height(48.dp)) {
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), modifier = Modifier.width(120.dp).height(48.dp)) {
                 if (isDeleting) CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onError)
                 else Text("Delete", fontWeight = FontWeight.Medium)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                Text("Cancel", color = onSurfaceVariant, fontWeight = FontWeight.Medium)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) { Text("Cancel", color = v, fontWeight = FontWeight.Medium) } }
     )
 }
 
+// ============================================================
+// CARD — badge row compacted
+// ============================================================
 @Composable
 fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit, onDelete: () -> Unit) {
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val pc = MaterialTheme.colorScheme.primary
     val hasDiscount = tier.discountPercent > 0
     val discountedFee = if (hasDiscount) tier.feeAmount - (tier.feeAmount * tier.discountPercent / 100.0) else tier.feeAmount
     Card(Modifier.fillMaxWidth().clickable { onEdit() }, shape = RoundedCornerShape(16.dp),
@@ -428,20 +356,15 @@ fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit
                     Text(currencyFormat.format(tier.maxAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Edit, "Edit", tint = primaryColor, modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                    }
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Edit, "Edit", tint = pc, modifier = Modifier.size(20.dp)) }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)) }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(8.dp), color = primaryColor.copy(alpha = 0.15f)) {
-                    Text("Fee: ${currencyFormat.format(tier.feeAmount)}",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.bodySmall, color = primaryColor, fontWeight = FontWeight.Medium)
+                Surface(shape = RoundedCornerShape(8.dp), color = pc.copy(alpha = 0.15f)) {
+                    Text("Fee: ${currencyFormat.format(tier.feeAmount)}", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall, color = pc, fontWeight = FontWeight.Medium)
                 }
                 if (hasDiscount) {
                     Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFFF6F00).copy(alpha = 0.15f)) {
@@ -458,150 +381,119 @@ fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit
     }
 }
 
+// ============================================================
+// DIALOG — content + discount section fully inlined into text lambda
+// ============================================================
 @Composable
 fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val pc = MaterialTheme.colorScheme.primary
+    val oc = MaterialTheme.colorScheme.outline
+    val onSV = MaterialTheme.colorScheme.onSurfaceVariant
+    val orange = Color(0xFFFF6F00)
+    val green = Color(0xFF2E7D32)
     AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp),
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth().heightIn(max = 650.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(shape = CircleShape, color = primaryColor.copy(alpha = 0.15f), modifier = Modifier.size(48.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Settings, null, tint = primaryColor, modifier = Modifier.size(28.dp))
-                    }
+                Surface(shape = CircleShape, color = pc.copy(alpha = 0.15f), modifier = Modifier.size(48.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Settings, null, tint = pc, modifier = Modifier.size(28.dp)) }
                 }
                 Column {
                     Text(config.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Set the fee range and amount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Set the fee range and amount", style = MaterialTheme.typography.bodySmall, color = onSV)
                 }
             }
         },
-        text = { FeeTierDialogContent(config, onFormChange) },
+        text = {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(value = config.form.minAmount,
+                    onValueChange = { onFormChange(config.form.copy(minAmount = filterNonZeroPositiveAmount(it))) },
+                    label = { Text("Minimum Amount (₱)") }, placeholder = { Text("e.g., 1.00") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = pc, modifier = Modifier.size(20.dp)) })
+                OutlinedTextField(value = config.form.maxAmount,
+                    onValueChange = { onFormChange(config.form.copy(maxAmount = filterNonZeroPositiveAmount(it))) },
+                    label = { Text("Maximum Amount (₱)") }, placeholder = { Text("e.g., 100.00") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingDown, null, tint = pc, modifier = Modifier.size(20.dp)) })
+                OutlinedTextField(value = config.form.feeAmount,
+                    onValueChange = { onFormChange(config.form.copy(feeAmount = filterDecimalNumbers(it))) },
+                    label = { Text("Fee Amount (₱)") }, placeholder = { Text("e.g., 5.00") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
+                    leadingIcon = { Icon(Icons.Default.AttachMoney, null, tint = pc, modifier = Modifier.size(20.dp)) })
+                // ✅ DiscountSection inlined
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    border = if (config.form.discountEnabled) BorderStroke(2.dp, orange) else null,
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Enable Discount", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                color = if (config.form.discountEnabled) orange else onSV)
+                            Text(if (config.form.discountEnabled) "Discount will be applied" else "No discount applied", style = MaterialTheme.typography.bodySmall, color = onSV)
+                        }
+                        Switch(checked = config.form.discountEnabled, onCheckedChange = { onFormChange(config.form.copy(discountEnabled = it)) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = orange, checkedTrackColor = orange.copy(alpha = 0.5f)),
+                            modifier = Modifier.size(48.dp))
+                    }
+                }
+                if (config.form.discountEnabled) {
+                    OutlinedTextField(value = config.form.discountPercent,
+                        onValueChange = { onFormChange(config.form.copy(discountPercent = filterPercentageUpTo100(it))) },
+                        label = { Text("Discount (%)") }, placeholder = { Text("e.g., 10 (0% to 100%)") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = orange, unfocusedBorderColor = oc, focusedLabelColor = orange),
+                        leadingIcon = { Icon(Icons.Default.Percent, null, tint = orange, modifier = Modifier.size(20.dp)) })
+                    val cur = config.form.feeAmount.toDoubleOrNull() ?: 0.0
+                    val disc = config.form.discountPercent.toDoubleOrNull() ?: 0.0
+                    if (disc > 0 && disc <= 100 && config.form.feeAmount.isNotEmpty()) {
+                        val finalFee = cur - (cur * disc / 100.0)
+                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = green.copy(alpha = 0.15f))) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Discount Calculation Preview", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = green)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column { Text("Original", style = MaterialTheme.typography.bodySmall, color = onSV)
+                                        Text("₱${String.format(Locale.US, "%,.2f", cur)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFFC62828)) }
+                                    Column { Text("Discount", style = MaterialTheme.typography.bodySmall, color = onSV)
+                                        Text("${String.format(Locale.US, "%.0f", disc)}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = orange) }
+                                    Column { Text("Final", style = MaterialTheme.typography.bodySmall, color = onSV)
+                                        Text("₱${String.format(Locale.US, "%,.2f", finalFee)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = green) }
+                                }
+                                Text("You save: ₱${String.format(Locale.US, "%,.2f", cur - finalFee)}", style = MaterialTheme.typography.bodySmall, color = green, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+                if (config.errorMessage != null) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                            Text(config.errorMessage, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
         confirmButton = {
             Button(onClick = onConfirm,
-                enabled = !config.isLoading && config.form.minAmount.isNotEmpty() &&
-                        config.form.maxAmount.isNotEmpty() && config.form.feeAmount.isNotEmpty(),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor, contentColor = MaterialTheme.colorScheme.onPrimary),
+                enabled = !config.isLoading && config.form.minAmount.isNotEmpty() && config.form.maxAmount.isNotEmpty() && config.form.feeAmount.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = pc, contentColor = MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier.width(120.dp).height(48.dp)) {
                 if (config.isLoading) CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 else Text("Save", fontWeight = FontWeight.Medium)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) { Text("Cancel", color = onSV, fontWeight = FontWeight.Medium) } }
     )
-}
-
-@Composable
-private fun FeeTierDialogContent(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Unit) {
-    val pc = MaterialTheme.colorScheme.primary
-    val oc = MaterialTheme.colorScheme.outline
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        OutlinedTextField(
-            value = config.form.minAmount,
-            onValueChange = { onFormChange(config.form.copy(minAmount = filterNonZeroPositiveAmount(it))) },
-            label = { Text("Minimum Amount (₱)") }, placeholder = { Text("e.g., 1.00") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = pc, modifier = Modifier.size(20.dp)) }
-        )
-        OutlinedTextField(
-            value = config.form.maxAmount,
-            onValueChange = { onFormChange(config.form.copy(maxAmount = filterNonZeroPositiveAmount(it))) },
-            label = { Text("Maximum Amount (₱)") }, placeholder = { Text("e.g., 100.00") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingDown, null, tint = pc, modifier = Modifier.size(20.dp)) }
-        )
-        OutlinedTextField(
-            value = config.form.feeAmount,
-            onValueChange = { onFormChange(config.form.copy(feeAmount = filterDecimalNumbers(it))) },
-            label = { Text("Fee Amount (₱)") }, placeholder = { Text("e.g., 5.00") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
-            leadingIcon = { Icon(Icons.Default.AttachMoney, null, tint = pc, modifier = Modifier.size(20.dp)) }
-        )
-        FeeTierDiscountSection(config.form, onFormChange)
-        if (config.errorMessage != null) {
-            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
-                    Text(config.errorMessage, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeeTierDiscountSection(form: FeeTierForm, onFormChange: (FeeTierForm) -> Unit) {
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val outlineColor = MaterialTheme.colorScheme.outline
-    val orange = Color(0xFFFF6F00)
-    val green = Color(0xFF2E7D32)
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        border = if (form.discountEnabled) BorderStroke(2.dp, orange) else null,
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Enable Discount", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                    color = if (form.discountEnabled) orange else onSurfaceVariant)
-                Text(if (form.discountEnabled) "Discount will be applied to the fee" else "No discount applied",
-                    style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
-            }
-            Switch(checked = form.discountEnabled, onCheckedChange = { onFormChange(form.copy(discountEnabled = it)) },
-                colors = SwitchDefaults.colors(checkedThumbColor = orange, checkedTrackColor = orange.copy(alpha = 0.5f)),
-                modifier = Modifier.size(48.dp))
-        }
-    }
-    if (!form.discountEnabled) return
-    OutlinedTextField(
-        value = form.discountPercent,
-        onValueChange = { onFormChange(form.copy(discountPercent = filterPercentageUpTo100(it))) },
-        label = { Text("Discount (%)") }, placeholder = { Text("e.g., 10 (0% to 100%)") },
-        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = orange, unfocusedBorderColor = outlineColor, focusedLabelColor = orange),
-        leadingIcon = { Icon(Icons.Default.Percent, null, tint = orange, modifier = Modifier.size(20.dp)) }
-    )
-    if (form.discountPercent.isEmpty() || form.feeAmount.isEmpty()) return
-    val currentFee = form.feeAmount.toDoubleOrNull() ?: 0.0
-    val discountValue = form.discountPercent.toDoubleOrNull() ?: 0.0
-    if (discountValue <= 0 || discountValue > 100) return
-    val finalFee = currentFee - (currentFee * discountValue / 100.0)
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = green.copy(alpha = 0.15f))) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Discount Calculation Preview", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = green)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.Start) {
-                    Text("Original Fee", style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
-                    Text("₱${String.format(Locale.US, "%,.2f", currentFee)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Discount", style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
-                    Text("${String.format(Locale.US, "%.0f", discountValue)}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = orange)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Final Fee", style = MaterialTheme.typography.bodySmall, color = onSurfaceVariant)
-                    Text("₱${String.format(Locale.US, "%,.2f", finalFee)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = green)
-                }
-            }
-            Text("You save: ₱${String.format(Locale.US, "%,.2f", currentFee - finalFee)}",
-                style = MaterialTheme.typography.bodySmall, color = green, fontWeight = FontWeight.Medium)
-        }
-    }
 }
 
 // ============================================================
@@ -611,7 +503,7 @@ private fun FeeTierDiscountSection(form: FeeTierForm, onFormChange: (FeeTierForm
 @Composable
 fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
     val pc = MaterialTheme.colorScheme.primary
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
+    val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -623,9 +515,8 @@ fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = callbacks.onAddClick, containerColor = pc,
-                contentColor = MaterialTheme.colorScheme.onPrimary, shape = RoundedCornerShape(16.dp),
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp)) {
+            FloatingActionButton(onClick = callbacks.onAddClick, containerColor = pc, contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp), elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp)) {
                 Icon(Icons.Default.Add, "Add Fee Tier")
             }
         }
@@ -639,11 +530,10 @@ fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
                     }
                 }
                 state.feeTiers.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
                         Text("No Fee Tiers Set", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Add fee tiers to automatically calculate\nservice fees for transactions",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Text("Add fee tiers to automatically calculate\nservice fees for transactions", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         Button(onClick = callbacks.onAddClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 8.dp)) {
                             Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Your First Fee Tier")
                         }
@@ -652,8 +542,7 @@ fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
                 else -> Column(Modifier.fillMaxSize().padding(16.dp)) {
                     Text("Your Fee Tiers", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text("${state.feeTiers.size} tier${if (state.feeTiers.size > 1) "s" else ""} configured",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 16.dp))
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
                     if (state.errorMessage != null) {
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -664,9 +553,7 @@ fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
                         Spacer(Modifier.height(8.dp))
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-                        items(state.feeTiers) { tier ->
-                            FeeTierCard(tier, currencyFormat, onEdit = { callbacks.onEditClick(tier) }, onDelete = { callbacks.onDeleteClick(tier) })
-                        }
+                        items(state.feeTiers) { tier -> FeeTierCard(tier, cf, onEdit = { callbacks.onEditClick(tier) }, onDelete = { callbacks.onDeleteClick(tier) }) }
                         item { Spacer(Modifier.height(80.dp)) }
                     }
                 }
