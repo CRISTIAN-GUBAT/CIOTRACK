@@ -119,6 +119,7 @@ class RegisterActivity : ComponentActivity() {
         }
     }
 
+    // ✅ FIX: eliminated all `return@launch` labels by restructuring with if/else and helper flags
     @Suppress("TooGenericExceptionCaught")
     private fun performRegister(email: String, storeName: String, username: String,
                                 password: String, confirmPassword: String) {
@@ -137,37 +138,44 @@ class RegisterActivity : ComponentActivity() {
             password != confirmPassword -> "Passwords do not match."
             else -> null
         }
-        if (error != null) { Toast.makeText(this, error, Toast.LENGTH_LONG).show(); return }
-
-        lifecycleScope.launch {
-            try {
-                if (repository.isEmailTaken(email)) {
-                    Toast.makeText(this@RegisterActivity,
-                        "This email is already registered. Try signing in.", Toast.LENGTH_LONG).show()
-                    return@launch
+        if (error != null) {
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+        } else {
+            lifecycleScope.launch {
+                try {
+                    val proceed = when {
+                        repository.isEmailTaken(email) -> {
+                            Toast.makeText(this@RegisterActivity,
+                                "This email is already registered. Try signing in.", Toast.LENGTH_LONG).show()
+                            false
+                        }
+                        repository.isUsernameTaken(username) -> {
+                            Toast.makeText(this@RegisterActivity,
+                                "This username is already taken. Please choose another.", Toast.LENGTH_LONG).show()
+                            false
+                        }
+                        else -> true
+                    }
+                    if (proceed) {
+                        val result = repository.signUp(email, username, password, storeName)
+                        if (result.isFailure) {
+                            Log.e("RegisterActivity", "Sign up error: ${result.exceptionOrNull()?.message}",
+                                result.exceptionOrNull())
+                            Toast.makeText(this@RegisterActivity, mapRegisterError(result.exceptionOrNull()),
+                                Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(this@RegisterActivity,
+                                "Account created. Verification code sent to $email.", Toast.LENGTH_LONG).show()
+                            startActivity(Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
+                                putExtra("email", email); putExtra("username", username); putExtra("mode", "signup")
+                            })
+                            finish()
+                        }
+                    }
+                } catch (e: RuntimeException) {
+                    Log.e("RegisterActivity", "Exception: ${e.message}", e)
+                    Toast.makeText(this@RegisterActivity, mapRegisterError(e), Toast.LENGTH_LONG).show()
                 }
-                if (repository.isUsernameTaken(username)) {
-                    Toast.makeText(this@RegisterActivity,
-                        "This username is already taken. Please choose another.", Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-                val result = repository.signUp(email, username, password, storeName)
-                if (result.isFailure) {
-                    Log.e("RegisterActivity", "Sign up error: ${result.exceptionOrNull()?.message}",
-                        result.exceptionOrNull())
-                    Toast.makeText(this@RegisterActivity, mapRegisterError(result.exceptionOrNull()),
-                        Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-                Toast.makeText(this@RegisterActivity,
-                    "Account created. Verification code sent to $email.", Toast.LENGTH_LONG).show()
-                startActivity(Intent(this@RegisterActivity, VerifyOtpActivity::class.java).apply {
-                    putExtra("email", email); putExtra("username", username); putExtra("mode", "signup")
-                })
-                finish()
-            } catch (e: RuntimeException) {
-                Log.e("RegisterActivity", "Exception: ${e.message}", e)
-                Toast.makeText(this@RegisterActivity, mapRegisterError(e), Toast.LENGTH_LONG).show()
             }
         }
     }

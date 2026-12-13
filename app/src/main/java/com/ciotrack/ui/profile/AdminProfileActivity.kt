@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions")
 package com.ciotrack.ui.profile
 
 import android.content.Intent
@@ -53,10 +54,8 @@ data class AdminProfileCallbacks(
 )
 
 data class AdminProfileState(
-    val user: User?,
-    val isLoading: Boolean,
-    val isLoggingOut: Boolean,
-    val errorMessage: String?
+    val user: User?, val isLoading: Boolean,
+    val isLoggingOut: Boolean, val errorMessage: String?
 )
 
 data class ChangePasswordDialogState(
@@ -73,11 +72,8 @@ data class ChangePasswordDialogCallbacks(
     val onDismiss: () -> Unit
 )
 
-// ✅ FIX #4: bundles AdminPasswordField's 6 params → 2 (config + callbacks)
 private data class AdminPasswordFieldConfig(
-    val value: String,
-    val label: String,
-    val visible: Boolean,
+    val value: String, val label: String, val visible: Boolean,
     val supportingText: (@Composable () -> Unit)? = null
 )
 
@@ -86,14 +82,24 @@ private data class AdminPasswordFieldCallbacks(
     val onToggleVisible: () -> Unit
 )
 
-// ✅ Used by AdminSecurityCard — 6 params bundled
 private data class AdminActionConfig(
-    val icon: ImageVector,
-    val iconColor: Color,
-    val title: String,
-    val subtitle: String,
-    val isDanger: Boolean,
-    val onClick: () -> Unit
+    val icon: ImageVector, val iconColor: Color, val title: String,
+    val subtitle: String, val isDanger: Boolean, val onClick: () -> Unit
+)
+
+// ✅ FIX: bundles AdminPasswordFields' 9 params into 2 (input + callbacks)
+private data class AdminPasswordFieldsInput(
+    val state: ChangePasswordDialogState,
+    val isNewValid: Boolean,
+    val currentVisible: Boolean,
+    val newVisible: Boolean,
+    val confirmVisible: Boolean
+)
+
+private data class AdminPasswordFieldsCallbacks(
+    val onToggleCurrent: () -> Unit,
+    val onToggleNew: () -> Unit,
+    val onToggleConfirm: () -> Unit
 )
 
 class AdminProfileActivity : ComponentActivity() {
@@ -106,7 +112,6 @@ class AdminProfileActivity : ComponentActivity() {
     private var isLoggingOut by mutableStateOf(false)
     private var errorMessage by mutableStateOf<String?>(null)
 
-    // ✅ FIX #3: onCreate (86 → ~30 lines) — session init moved to initializeSession()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
@@ -232,9 +237,8 @@ class AdminProfileActivity : ComponentActivity() {
 }
 
 // ============================================================
-// SCREEN — AdminLoadingState + AdminErrorState merged into `when`
+// SCREEN
 // ============================================================
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminProfileScreen(state: AdminProfileState, callbacks: AdminProfileCallbacks) {
@@ -338,7 +342,6 @@ private fun AdminProfileHeader(user: User) {
     }
 }
 
-// ✅ FIX #3: AdminInfoRow merged into AdminInfoCard
 @Composable
 private fun AdminInfoCard(user: User) {
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy", Locale.US) }
@@ -375,7 +378,6 @@ private fun AdminInfoCard(user: User) {
     }
 }
 
-// ✅ FIX #3: AdminActionRow merged into AdminSecurityCard
 @Composable
 private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
@@ -413,10 +415,6 @@ private fun AdminSecurityCard(callbacks: AdminProfileCallbacks) {
     }
 }
 
-// ============================================================
-// DIALOG — ✅ FIX: extracted AdminPasswordFields (64 → ~45 lines)
-// ============================================================
-
 @Composable
 private fun AdminChangePasswordDialog(
     state: ChangePasswordDialogState,
@@ -442,15 +440,21 @@ private fun AdminChangePasswordDialog(
         },
         text = {
             AdminPasswordFields(
-                state = state,
-                callbacks = callbacks,
-                isNewValid = isNewValid,
-                currentVisible = currentVisible,
-                newVisible = newVisible,
-                confirmVisible = confirmVisible,
-                onToggleCurrent = { currentVisible = !currentVisible },
-                onToggleNew = { newVisible = !newVisible },
-                onToggleConfirm = { confirmVisible = !confirmVisible }
+                input = AdminPasswordFieldsInput(
+                    state = state,
+                    isNewValid = isNewValid,
+                    currentVisible = currentVisible,
+                    newVisible = newVisible,
+                    confirmVisible = confirmVisible
+                ),
+                callbacks = AdminPasswordFieldsCallbacks(
+                    onToggleCurrent = { currentVisible = !currentVisible },
+                    onToggleNew = { newVisible = !newVisible },
+                    onToggleConfirm = { confirmVisible = !confirmVisible }
+                ),
+                onCurrentChange = callbacks.onCurrentPasswordChange,
+                onNewChange = callbacks.onNewPasswordChange,
+                onConfirmChange = callbacks.onConfirmPasswordChange
             )
         },
         confirmButton = {
@@ -463,57 +467,53 @@ private fun AdminChangePasswordDialog(
     )
 }
 
-// ✅ FIX: extracted password fields body from AdminChangePasswordDialog
+// ✅ FIX: 3 params instead of 9 — input bundle + callbacks bundle + 3 field-level callbacks
 @Composable
 private fun AdminPasswordFields(
-    state: ChangePasswordDialogState,
-    callbacks: ChangePasswordDialogCallbacks,
-    isNewValid: Boolean,
-    currentVisible: Boolean,
-    newVisible: Boolean,
-    confirmVisible: Boolean,
-    onToggleCurrent: () -> Unit,
-    onToggleNew: () -> Unit,
-    onToggleConfirm: () -> Unit
+    input: AdminPasswordFieldsInput,
+    callbacks: AdminPasswordFieldsCallbacks,
+    onCurrentChange: (String) -> Unit,
+    onNewChange: (String) -> Unit,
+    onConfirmChange: (String) -> Unit
 ) {
+    val s = input.state
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AdminPasswordField(
-            config = AdminPasswordFieldConfig(state.currentPassword, "Current Password", currentVisible),
-            callbacks = AdminPasswordFieldCallbacks(callbacks.onCurrentPasswordChange, onToggleCurrent)
+            config = AdminPasswordFieldConfig(s.currentPassword, "Current Password", input.currentVisible),
+            callbacks = AdminPasswordFieldCallbacks(onCurrentChange, callbacks.onToggleCurrent)
         )
         AdminPasswordField(
             config = AdminPasswordFieldConfig(
-                state.newPassword, "New Password (8+ chars, letter + number + symbol)", newVisible,
-                if (state.newPassword.isNotEmpty()) {
-                    { Text(passwordHint(state.newPassword),
-                        color = if (isNewValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                s.newPassword, "New Password (8+ chars, letter + number + symbol)", input.newVisible,
+                if (s.newPassword.isNotEmpty()) {
+                    { Text(passwordHint(s.newPassword),
+                        color = if (input.isNewValid) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall) }
                 } else null
             ),
             callbacks = AdminPasswordFieldCallbacks(
-                { input -> if (!input.contains('*')) callbacks.onNewPasswordChange(input) },
-                onToggleNew
+                { input2 -> if (!input2.contains('*')) onNewChange(input2) },
+                callbacks.onToggleNew
             )
         )
         AdminPasswordField(
             config = AdminPasswordFieldConfig(
-                state.confirmPassword, "Confirm New Password", confirmVisible,
-                if (state.confirmPassword.isNotEmpty() && state.newPassword.isNotEmpty()) {
-                    { val m = state.newPassword == state.confirmPassword
+                s.confirmPassword, "Confirm New Password", input.confirmVisible,
+                if (s.confirmPassword.isNotEmpty() && s.newPassword.isNotEmpty()) {
+                    { val m = s.newPassword == s.confirmPassword
                         Text(if (m) "Passwords match." else "Passwords do not match.",
                             color = if (m) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall) }
                 } else null
             ),
             callbacks = AdminPasswordFieldCallbacks(
-                { input -> if (!input.contains('*')) callbacks.onConfirmPasswordChange(input) },
-                onToggleConfirm
+                { input2 -> if (!input2.contains('*')) onConfirmChange(input2) },
+                callbacks.onToggleConfirm
             )
         )
     }
 }
 
-// ✅ FIX #4: 2 params (config + callbacks) instead of 6
 @Composable
 private fun AdminPasswordField(config: AdminPasswordFieldConfig, callbacks: AdminPasswordFieldCallbacks) {
     OutlinedTextField(

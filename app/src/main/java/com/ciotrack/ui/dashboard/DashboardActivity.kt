@@ -63,7 +63,7 @@ data class DashboardCallbacks(
 data class DashboardLoadResult(val summary: IncomeSummary, val hasAccounts: Boolean, val error: String?)
 
 // ============================================================
-// MERGED CALCULATOR — 7 funcs → 1
+// MERGED CALCULATOR
 // ============================================================
 private fun calculateIncomeSummary(transactions: List<TransactionResponse>): IncomeSummary {
     if (transactions.isEmpty()) return IncomeSummary()
@@ -117,9 +117,6 @@ private fun calculateIncomeSummary(transactions: List<TransactionResponse>): Inc
     )
 }
 
-// ============================================================
-// MERGED LOADER — 4 funcs → 1
-// ============================================================
 private suspend fun loadDashboardResult(repo: TransactionRepository): DashboardLoadResult {
     val accountsRes = repo.getEWalletAccounts()
     if (!accountsRes.isSuccess) return DashboardLoadResult(IncomeSummary(), false, null)
@@ -186,7 +183,8 @@ class DashboardActivity : ComponentActivity() {
                 startActivity(Intent(this@DashboardActivity, LoginActivity::class.java))
                 finish()
             } else {
-                loadUserData(u); loadDashboardData()
+                loadUserData(u)
+                loadDashboardData()
             }
         }
     }
@@ -217,21 +215,28 @@ class DashboardActivity : ComponentActivity() {
         val (d, t) = nowDateTime(); currentDate = d; currentTime = t
     }
 
+    // ✅ FIX: removed `return@launch` — restructured to if/else so no labels needed
     override fun onResume() {
-        super.onResume(); selectedTab = 0
+        super.onResume()
+        selectedTab = 0
         lifecycleScope.launch {
-            val u = repository.getCurrentUser() ?: return@launch
-            val role = repository.getUserRoleFromDatabase(u.id)
-            if (role == "admin") {
-                startActivity(Intent(this@DashboardActivity, AdminDashboardActivity::class.java))
-                finish(); return@launch
+            val u = repository.getCurrentUser()
+            if (u == null) {
+                // nothing to do
+            } else {
+                val role = repository.getUserRoleFromDatabase(u.id)
+                if (role == "admin") {
+                    startActivity(Intent(this@DashboardActivity, AdminDashboardActivity::class.java))
+                    finish()
+                } else {
+                    loadUserData(u)
+                    val acc = repository.getEWalletAccounts()
+                    hasAccounts = acc.isSuccess && !acc.getOrNull().isNullOrEmpty()
+                    val r = loadDashboardResult(repository)
+                    hasAccounts = r.hasAccounts; summary = r.summary; errorMessage = r.error
+                    val (d, t) = nowDateTime(); currentDate = d; currentTime = t
+                }
             }
-            loadUserData(u)
-            val acc = repository.getEWalletAccounts()
-            hasAccounts = acc.isSuccess && !acc.getOrNull().isNullOrEmpty()
-            val r = loadDashboardResult(repository)
-            hasAccounts = r.hasAccounts; summary = r.summary; errorMessage = r.error
-            val (d, t) = nowDateTime(); currentDate = d; currentTime = t
         }
     }
 
