@@ -79,7 +79,11 @@ data class ReportState(
     val showPrinterDialog: Boolean,
     val isPrinting: Boolean,
     val pairedDevices: List<BluetoothDevice>
-)
+) {
+    /** True when any user-applied filter is active. */
+    val hasActiveFilters: Boolean
+        get() = startDate != null || endDate != null || selectedWallet != null || selectedType != null
+}
 
 data class ReportCallbacks(
     val onWalletSelected: (String) -> Unit,
@@ -114,7 +118,7 @@ private data class RowDrawSpec(val canvas: android.graphics.Canvas, val columns:
 private data class HeaderDrawSpec(val canvas: android.graphics.Canvas, val logoBitmap: Bitmap?, val storeName: String, val startDate: Date?, val endDate: Date?, val paints: PdfPaints, val totalTransactions: Int)
 
 // ============================================================
-// ACTIVITY — 21 functions → 11
+// ACTIVITY — reduced to 11 functions
 // ============================================================
 
 class ReportActivity : ComponentActivity() {
@@ -151,24 +155,21 @@ class ReportActivity : ComponentActivity() {
         outState.putString("last_pdf_path", lastGeneratedPdfPath)
     }
 
+    // Inlines restoreStateFromBundle (previously a separate function).
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
         receiptPrinter = ReceiptPrinter(this)
-        restoreStateFromBundle(savedInstanceState)
+        savedInstanceState?.let { state ->
+            selectedWallet = state.getString("selected_wallet", "")?.takeIf { it.isNotEmpty() }
+            selectedType = state.getString("selected_type", "")?.takeIf { it.isNotEmpty() }
+            state.getLong("start_date", -1L).takeIf { it > 0 }?.let { startDate = Date(it) }
+            state.getLong("end_date", -1L).takeIf { it > 0 }?.let { endDate = Date(it) }
+            showPrinterDialog = state.getBoolean("show_printer_dialog", false)
+            lastGeneratedPdfPath = state.getString("last_pdf_path", "") ?: ""
+        }
         loadInitialData()
         setContent { CIOTRACKTheme { ReportRootContent() } }
-    }
-
-    // Inlined restoreStateFromBundle — no separate function
-    private fun restoreStateFromBundle(state: Bundle?) {
-        if (state == null) return
-        selectedWallet = state.getString("selected_wallet", "")?.takeIf { it.isNotEmpty() }
-        selectedType = state.getString("selected_type", "")?.takeIf { it.isNotEmpty() }
-        state.getLong("start_date", -1L).takeIf { it > 0 }?.let { startDate = Date(it) }
-        state.getLong("end_date", -1L).takeIf { it > 0 }?.let { endDate = Date(it) }
-        showPrinterDialog = state.getBoolean("show_printer_dialog", false)
-        lastGeneratedPdfPath = state.getString("last_pdf_path", "") ?: ""
     }
 
     private fun loadInitialData() {
@@ -184,35 +185,32 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
+    // Inlines buildState() and buildCallbacks() (previously two separate functions).
     @Composable
     private fun ReportRootContent() {
         ReportScreen(
-            state = buildState(),
-            callbacks = buildCallbacks(),
+            state = ReportState(
+                transactions = filteredTransactions, isLoading = isLoading, isExportingPDF = isExportingPDF,
+                selectedWallet = selectedWallet, selectedType = selectedType, startDate = startDate, endDate = endDate,
+                storeName = storeName, currentDate = currentDate, showPrinterDialog = showPrinterDialog,
+                isPrinting = isPrinting, pairedDevices = pairedDevices
+            ),
+            callbacks = ReportCallbacks(
+                onWalletSelected = { selectedWallet = if (it == "All") null else it; applyFilters() },
+                onTypeSelected = { selectedType = if (it == "All") null else it; applyFilters() },
+                onStartDateChange = { startDate = it; applyFilters() },
+                onEndDateChange = { endDate = it; applyFilters() },
+                onExportPDF = { checkStoragePermissionAndExport() },
+                onBackClick = { finish() },
+                onDismissPrinterDialog = { showPrinterDialog = false; receiptPrinter.disconnect() },
+                onPrintSelected = { deviceAddress -> lifecycleScope.launch { printReceipt(deviceAddress) } },
+                onRefreshDevices = { pairedDevices = safeBluetoothCall { receiptPrinter.getPairedDevices() } ?: emptyList() },
+                getDeviceName = { device -> safeBluetoothCall { device.name } ?: "Unknown Device" },
+                getDeviceAddress = { device -> safeBluetoothCall { device.address } ?: "N/A" }
+            ),
             options = ReportOptions(walletTypes, transactionTypes)
         )
     }
-
-    private fun buildState() = ReportState(
-        transactions = filteredTransactions, isLoading = isLoading, isExportingPDF = isExportingPDF,
-        selectedWallet = selectedWallet, selectedType = selectedType, startDate = startDate, endDate = endDate,
-        storeName = storeName, currentDate = currentDate, showPrinterDialog = showPrinterDialog,
-        isPrinting = isPrinting, pairedDevices = pairedDevices
-    )
-
-    private fun buildCallbacks() = ReportCallbacks(
-        onWalletSelected = { selectedWallet = if (it == "All") null else it; applyFilters() },
-        onTypeSelected = { selectedType = if (it == "All") null else it; applyFilters() },
-        onStartDateChange = { startDate = it; applyFilters() },
-        onEndDateChange = { endDate = it; applyFilters() },
-        onExportPDF = { checkStoragePermissionAndExport() },
-        onBackClick = { finish() },
-        onDismissPrinterDialog = { showPrinterDialog = false; receiptPrinter.disconnect() },
-        onPrintSelected = { deviceAddress -> lifecycleScope.launch { printReceipt(deviceAddress) } },
-        onRefreshDevices = { pairedDevices = safeBluetoothCall { receiptPrinter.getPairedDevices() } ?: emptyList() },
-        getDeviceName = { device -> safeBluetoothCall { device.name } ?: "Unknown Device" },
-        getDeviceAddress = { device -> safeBluetoothCall { device.address } ?: "N/A" }
-    )
 
     // Merged parseTransactionSavedDate + parseDateString
     private fun parseSavedDate(transaction: TransactionResponse): Date? {
@@ -249,17 +247,15 @@ class ReportActivity : ComponentActivity() {
         }
     }
 
-    // Merged getPairedDevicesSafe / getDeviceNameSafe / getDeviceAddressSafe into one generic helper
+    // Merges hasBluetoothPermission into one generic helper.
     private fun <T> safeBluetoothCall(block: () -> T): T? = try {
-        if (!hasBluetoothPermission()) null else block()
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
+        }
+        if (!granted) null else block()
     } catch (_: SecurityException) { null }
-
-    // Merged hasBluetoothPermission into checkBluetoothPermission
-    private fun hasBluetoothPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-    } else {
-        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
-    }
 
     private val requestStoragePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) lifecycleScope.launch { exportToPDF() }
@@ -346,7 +342,6 @@ private fun computePdfTotals(txs: List<TransactionResponse>): PdfTotals {
     return PdfTotals(cashIn, cashOut, txs.sumOf { it.service_fee }, txs.size, cashIn + cashOut)
 }
 
-// Merged formatPdfDateRange + defaultPdfColumns + loadPdfLogo into ReportPdfGenerator
 private object ReportPdfGenerator {
 
     private const val PAGE_WIDTH = 595f
@@ -434,7 +429,6 @@ private object ReportPdfGenerator {
         }
     }
 
-    // ✅ Merged drawTableHeader + drawContinuedTableHeader + drawHeaderLabels
     private fun drawTableHeader(canvas: android.graphics.Canvas, y: Float, paints: PdfPaints, columns: PdfColumns, continued: Boolean): Float {
         var top = y
         if (continued) {
@@ -591,7 +585,6 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
     }
 }
 
-// ✅ ReportSummaryHeader + TotalAmountCard + TwoTileRow + SummaryTile merged into ReportSummarySection
 @Composable
 private fun ReportSummarySection(transactions: List<TransactionResponse>) {
     val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
@@ -629,7 +622,7 @@ private fun ReportSummarySection(transactions: List<TransactionResponse>) {
     }
 }
 
-// ✅ ReportEmptyState merged into ReportTransactionList
+// ✅ MINOR FIX: extracted hasActiveFilters to ReportState — condition now has complexity 1
 private fun LazyListScope.ReportTransactionList(state: ReportState) {
     if (state.isLoading) return
     if (state.transactions.isEmpty()) {
@@ -638,7 +631,7 @@ private fun LazyListScope.ReportTransactionList(state: ReportState) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Receipt, "No transactions", modifier = Modifier.size(48.dp), tint = ComposeColor.Gray)
                     Text("No transactions found", color = ComposeColor.Gray, fontWeight = FontWeight.Medium)
-                    if (state.startDate != null || state.endDate != null || state.selectedWallet != null || state.selectedType != null) {
+                    if (state.hasActiveFilters) {
                         Text("Try adjusting your filters", color = ComposeColor.Gray, fontSize = 12.sp)
                     }
                 }
@@ -667,7 +660,7 @@ private fun ReportHeaderCard(storeName: String, currentDate: String) {
             Box(Modifier.fillMaxWidth().height(6.dp).background(ComposeColor(0xFF1A73E8),
                 RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                AdaptiveLogo("CIOTRACK", Modifier.height(40.dp).widthIn(max = 200.dp))
+                AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
                 Spacer(Modifier.height(10.dp))
                 Text(storeName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -845,7 +838,7 @@ private fun ExportPdfButton(isExportingPDF: Boolean, enabled: Boolean, onExportP
 }
 
 // ============================================================
-// PRINTER DIALOG — PrintingIndicator + NoDevicesState + DeviceList merged in
+// PRINTER DIALOG
 // ============================================================
 
 @Composable
@@ -895,7 +888,7 @@ private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterD
 }
 
 // ============================================================
-// TRANSACTION ITEM — header/details/amount/badge merged in
+// TRANSACTION ITEM
 // ============================================================
 
 @Composable
