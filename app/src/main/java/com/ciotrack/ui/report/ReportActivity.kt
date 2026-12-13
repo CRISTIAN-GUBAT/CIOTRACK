@@ -7,7 +7,6 @@ import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfDocument
@@ -68,10 +67,7 @@ data class ReportState(
     val selectedWallet: String?, val selectedType: String?, val startDate: Date?, val endDate: Date?,
     val storeName: String, val currentDate: String,
     val showPrinterDialog: Boolean, val isPrinting: Boolean, val pairedDevices: List<BluetoothDevice>
-) {
-    val hasActiveFilters: Boolean
-        get() = startDate != null || endDate != null || selectedWallet != null || selectedType != null
-}
+) { val hasActiveFilters: Boolean get() = startDate != null || endDate != null || selectedWallet != null || selectedType != null }
 
 data class ReportCallbacks(
     val onWalletSelected: (String) -> Unit, val onTypeSelected: (String) -> Unit,
@@ -84,19 +80,10 @@ data class ReportCallbacks(
 
 data class ReportOptions(val walletTypes: List<String>, val transactionTypes: List<String>)
 
-private data class DateRangeState(val startDate: Date?, val endDate: Date?, val dateFormat: SimpleDateFormat)
-private data class DateRangeActions(val onStartClick: () -> Unit, val onEndClick: () -> Unit, val onStartCleared: () -> Unit, val onEndCleared: () -> Unit)
-private data class PrinterDialogConfig(val isPrinting: Boolean, val pairedDevices: List<BluetoothDevice>)
-private data class PrinterDialogCallbacks(
-    val onRefreshDevices: () -> Unit, val onPrintSelected: (String) -> Unit, val onDismiss: () -> Unit,
-    val getDeviceName: (BluetoothDevice) -> String, val getDeviceAddress: (BluetoothDevice) -> String
-)
-
 class ReportActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
     private lateinit var receiptPrinter: ReceiptPrinter
-
     private var transactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var filteredTransactions by mutableStateOf<List<TransactionResponse>>(emptyList())
     private var isLoading by mutableStateOf(true)
@@ -105,37 +92,24 @@ class ReportActivity : ComponentActivity() {
     private var isPrinting by mutableStateOf(false)
     private var isExportingPDF by mutableStateOf(false)
     private var showPrinterDialog by mutableStateOf(false)
-    private var selectedTransaction by mutableStateOf<TransactionResponse?>(null)
     private var pairedDevices by mutableStateOf<List<BluetoothDevice>>(emptyList())
     private var storeName by mutableStateOf("My Store")
     private var currentDate by mutableStateOf("")
-    private var lastGeneratedPdfPath by mutableStateOf("")
     private var startDate by mutableStateOf<Date?>(null)
     private var endDate by mutableStateOf<Date?>(null)
     private val walletTypes = listOf("All", "GCash", "Maya", "GrabPay", "ShopeePay", "Coins.ph")
     private val transactionTypes = listOf("All", "Cash In", "Cash Out")
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString("selected_wallet", selectedWallet ?: "")
-        outState.putString("selected_type", selectedType ?: "")
-        outState.putLong("start_date", startDate?.time ?: -1L)
-        outState.putLong("end_date", endDate?.time ?: -1L)
-        outState.putBoolean("show_printer_dialog", showPrinterDialog)
-        outState.putString("last_pdf_path", lastGeneratedPdfPath)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
         receiptPrinter = ReceiptPrinter(this)
-        savedInstanceState?.let { state ->
-            selectedWallet = state.getString("selected_wallet", "")?.takeIf { it.isNotEmpty() }
-            selectedType = state.getString("selected_type", "")?.takeIf { it.isNotEmpty() }
-            state.getLong("start_date", -1L).takeIf { it > 0 }?.let { startDate = Date(it) }
-            state.getLong("end_date", -1L).takeIf { it > 0 }?.let { endDate = Date(it) }
-            showPrinterDialog = state.getBoolean("show_printer_dialog", false)
-            lastGeneratedPdfPath = state.getString("last_pdf_path", "") ?: ""
+        savedInstanceState?.let { s ->
+            selectedWallet = s.getString("selected_wallet", "")?.takeIf { it.isNotEmpty() }
+            selectedType = s.getString("selected_type", "")?.takeIf { it.isNotEmpty() }
+            s.getLong("start_date", -1L).takeIf { it > 0 }?.let { startDate = Date(it) }
+            s.getLong("end_date", -1L).takeIf { it > 0 }?.let { endDate = Date(it) }
+            showPrinterDialog = s.getBoolean("show_printer_dialog", false)
         }
         loadInitialData()
         setContent {
@@ -177,68 +151,58 @@ class ReportActivity : ComponentActivity() {
         onDismissPrinterDialog = { showPrinterDialog = false; receiptPrinter.disconnect() },
         onPrintSelected = { addr -> lifecycleScope.launch { printReceipt(addr) } },
         onRefreshDevices = { pairedDevices = safeBluetoothCall { receiptPrinter.getPairedDevices() } ?: emptyList() },
-        getDeviceName = { device -> safeBluetoothCall { device.name } ?: "Unknown Device" },
-        getDeviceAddress = { device -> safeBluetoothCall { device.address } ?: "N/A" }
+        getDeviceName = { d -> safeBluetoothCall { d.name } ?: "Unknown Device" },
+        getDeviceAddress = { d -> safeBluetoothCall { d.address } ?: "N/A" }
     )
 
-    private fun parseSavedDate(transaction: TransactionResponse): Date? {
-        val dateString = transaction.created_at ?: return null
-        if (dateString.isEmpty() || dateString.startsWith("No date")) return null
+    private fun parseSavedDate(t: TransactionResponse): Date? {
+        val ds = t.created_at ?: return null
+        if (ds.isEmpty() || ds.startsWith("No date")) return null
         val utc = TimeZone.getTimeZone("UTC")
-        val formats = listOf(
+        val fmts = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
             "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX",
             "yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd HH:mm:ss.SSS", "yyyy-MM-dd HH:mm:ss"
         ).map { SimpleDateFormat(it, Locale.US).apply { if (!it.contains("XXX")) timeZone = utc } }
-        for (f in formats) try { f.isLenient = false; f.parse(dateString)?.let { return it } } catch (_: ParseException) {}
+        for (f in fmts) try { f.isLenient = false; f.parse(ds)?.let { return it } } catch (_: ParseException) {}
         return null
     }
 
     private fun applyFilters() {
         val s = startDate; val e = endDate
         filteredTransactions = transactions.filter { t ->
-            val walletMatch = selectedWallet == null || t.wallet_type == selectedWallet
-            val typeMatch = selectedType == null || t.transaction_type == when (selectedType) {
+            val w = selectedWallet == null || t.wallet_type == selectedWallet
+            val ty = selectedType == null || t.transaction_type == when (selectedType) {
                 "Cash In" -> "cash-in"; "Cash Out" -> "cash-out"; else -> null
             }
             val d = parseSavedDate(t)
-            val dateMatch = when {
-                s == null && e == null -> true
-                d == null -> false
+            val dt = when {
+                s == null && e == null -> true; d == null -> false
                 s != null && e != null -> d.time in s.time..e.time
-                s != null -> d.time >= s.time
-                e != null -> d.time <= e.time
-                else -> true
+                s != null -> d.time >= s.time; e != null -> d.time <= e.time; else -> true
             }
-            walletMatch && typeMatch && dateMatch
+            w && ty && dt
         }
     }
 
     private fun <T> safeBluetoothCall(block: () -> T): T? = try {
-        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        } else {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
-        }
-        if (!granted) null else block()
+        else ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH) == PackageManager.PERMISSION_GRANTED
+        if (!ok) null else block()
     } catch (_: SecurityException) { null }
 
-    private val requestStoragePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    private val storagePermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) lifecycleScope.launch { exportToPDF() }
         else Toast.makeText(this, "Storage permission required to save PDF", Toast.LENGTH_SHORT).show()
-    }
-
-    private val requestBluetoothPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perms ->
-        if (perms.values.all { it }) { showPrinterDialog = true; pairedDevices = safeBluetoothCall { receiptPrinter.getPairedDevices() } ?: emptyList() }
-        else Toast.makeText(this, "Bluetooth permission required for printing", Toast.LENGTH_SHORT).show()
     }
 
     private fun checkStoragePermissionAndExport() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) lifecycleScope.launch { exportToPDF() }
         else if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)
             lifecycleScope.launch { exportToPDF() }
-        else requestStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        else storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
 
     private suspend fun exportToPDF() {
@@ -247,7 +211,6 @@ class ReportActivity : ComponentActivity() {
         try {
             val pdfFile = ReportPdfGenerator.generate(this, filteredTransactions, storeName, startDate, endDate)
             if (pdfFile == null) { Toast.makeText(this, "Failed to generate PDF", Toast.LENGTH_SHORT).show(); return }
-            lastGeneratedPdfPath = pdfFile.absolutePath
             Toast.makeText(this, "PDF generated: ${pdfFile.name}", Toast.LENGTH_LONG).show()
             try {
                 val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", pdfFile)
@@ -261,17 +224,14 @@ class ReportActivity : ComponentActivity() {
     }
 
     private suspend fun printReceipt(deviceAddress: String) {
-        val transaction = selectedTransaction ?: return
         isPrinting = true
         try {
             if (receiptPrinter.connectToDevice(deviceAddress).isFailure) {
                 Toast.makeText(this, "Failed to connect", Toast.LENGTH_SHORT).show(); return
             }
-            if (receiptPrinter.printReceipt(transaction, storeName).isSuccess) {
+            if (receiptPrinter.printReceipt(filteredTransactions.firstOrNull() ?: return, storeName).isSuccess)
                 Toast.makeText(this, "Receipt printed!", Toast.LENGTH_SHORT).show()
-                try { repository.updatePrintedAt(transaction.id) } catch (e: IllegalStateException) { Log.e("ReportActivity", "updatePrintedAt: ${e.message}") }
-                loadReport()
-            } else Toast.makeText(this, "Print failed", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(this, "Print failed", Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) { Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show() }
         finally { receiptPrinter.disconnect(); isPrinting = false; showPrinterDialog = false }
     }
@@ -286,20 +246,14 @@ class ReportActivity : ComponentActivity() {
 }
 
 // ============================================================
-// PDF GENERATOR (compact — inline, no new file)
+// PDF GENERATOR (compact)
 // ============================================================
-
-private data class PdfTotals(val totalCashIn: Double, val totalCashOut: Double, val totalFees: Double, val totalTransactions: Int, val totalAmount: Double)
-private data class PdfColumns(val xStart: Float, val col1: Float, val col2: Float, val col3: Float, val col4: Float, val col5: Float, val col6: Float)
-private data class RowDrawSpec(val canvas: android.graphics.Canvas, val columns: PdfColumns, val y: Float, val rowIndex: Int, val transaction: TransactionResponse, val paints: PdfPaints)
-private data class HeaderDrawSpec(val canvas: android.graphics.Canvas, val logoBitmap: Bitmap?, val storeName: String, val startDate: Date?, val endDate: Date?, val paints: PdfPaints, val totalTransactions: Int)
+private data class PdfTotals(val cashIn: Double, val cashOut: Double, val fees: Double, val count: Int, val total: Double)
 
 private object ReportPdfGenerator {
-    private const val PAGE_WIDTH = 595f
-    private const val PAGE_HEIGHT = 842f
-    private const val X_START = 40f
-    private const val X_END = PAGE_WIDTH - 40f
-    private const val CENTER_X = PAGE_WIDTH / 2
+    private const val PW = 595f; private const val PH = 842f
+    private const val XS = 40f; private const val XE = PW - 40f
+    private const val CX = PW / 2
 
     fun generate(context: android.content.Context, transactions: List<TransactionResponse>, storeName: String, startDate: Date?, endDate: Date?): File? =
         try { buildPdf(context, transactions, storeName, startDate, endDate) }
@@ -307,191 +261,182 @@ private object ReportPdfGenerator {
         catch (e: IllegalStateException) { Log.e("ReportPdfGenerator", "State: ${e.message}", e); null }
         catch (e: IllegalArgumentException) { Log.e("ReportPdfGenerator", "Arg: ${e.message}", e); null }
 
-    private fun buildPdf(context: android.content.Context, transactions: List<TransactionResponse>, storeName: String, startDate: Date?, endDate: Date?): File? {
-        val document = PdfDocument()
-        val logoBitmap = try {
+    private fun buildPdf(context: android.content.Context, txs: List<TransactionResponse>, storeName: String, startDate: Date?, endDate: Date?): File? {
+        val doc = PdfDocument()
+        val logo = try {
             BitmapFactory.decodeResource(context.resources, R.drawable.lightlogo)
                 ?: BitmapFactory.decodeResource(context.resources, R.drawable.logo)
         } catch (_: Resources.NotFoundException) { null }
-        val paints = PdfPaints()
-        val cashIn = transactions.filter { it.transaction_type == "cash-in" }.sumOf { it.amount }
-        val cashOut = transactions.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
-        val totals = PdfTotals(cashIn, cashOut, transactions.sumOf { it.service_fee }, transactions.size, cashIn + cashOut)
-        val columns = PdfColumns(X_START, X_START + 5f, X_START + 45f, X_START + 155f, X_START + 280f, X_START + 390f, X_START + 470f)
-        var pageIndex = 1
-        var page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH.toInt(), PAGE_HEIGHT.toInt(), pageIndex).create())
+        val p = PdfPaints()
+        val cashIn = txs.filter { it.transaction_type == "cash-in" }.sumOf { it.amount }
+        val cashOut = txs.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
+        val totals = PdfTotals(cashIn, cashOut, txs.sumOf { it.service_fee }, txs.size, cashIn + cashOut)
+        var pageIdx = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
         var canvas = page.canvas
-        var y = drawHeader(HeaderDrawSpec(canvas, logoBitmap, storeName, startDate, endDate, paints, totals.totalTransactions))
-        y = drawTableHeader(canvas, y, paints, columns, continued = false)
-        var rowIndex = 0
-        for (t in transactions) {
-            if (y > PAGE_HEIGHT - 150) {
-                document.finishPage(page); pageIndex++
-                page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH.toInt(), PAGE_HEIGHT.toInt(), pageIndex).create())
-                canvas = page.canvas
-                y = drawTableHeader(canvas, 40f, paints, columns, continued = true); rowIndex = 0
+        var y = drawHeader(canvas, logo, storeName, startDate, endDate, p, totals.count)
+        y = drawTableHeader(canvas, y, p, false)
+        var rowIdx = 0
+        for (t in txs) {
+            if (y > PH - 150) {
+                doc.finishPage(page); pageIdx++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
+                canvas = page.canvas; y = drawTableHeader(canvas, 40f, p, true); rowIdx = 0
             }
-            drawRow(RowDrawSpec(canvas, columns, y, rowIndex, t, paints)); y += 22f; rowIndex++
+            drawRow(canvas, y, rowIdx, t, p); y += 22f; rowIdx++
         }
         y += 30f
-        if (y > PAGE_HEIGHT - 180) {
-            document.finishPage(page); pageIndex++
-            page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH.toInt(), PAGE_HEIGHT.toInt(), pageIndex).create())
+        if (y > PH - 180) {
+            doc.finishPage(page); pageIdx++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
             canvas = page.canvas; y = 60f
         }
-        y = drawTotals(canvas, y, totals, paints)
-        y = drawSignatureBlock(canvas, y, paints)
-        drawFooter(canvas, pageIndex, paints)
-        document.finishPage(page); document.close()
-        return savePdfToStorage(context, document)
+        y = drawTotals(canvas, y, totals, p)
+        y = drawSignature(canvas, y, p)
+        drawFooter(canvas, pageIdx, p)
+        doc.finishPage(page); doc.close()
+        return savePdf(context, doc)
     }
 
-    private fun drawHeader(spec: HeaderDrawSpec): Float {
-        var y = 40f; val c = spec.canvas; val p = spec.paints
-        c.drawRect(X_START, y - 15f, X_END, y - 8f, p.accentBar)
-        c.drawRect(X_START, y - 8f, X_END, y + 145f, p.headerBg)
-        c.drawRect(X_START, y - 8f, X_END, y + 145f, p.headerBorder)
-        var textTop = y + 28f
-        spec.logoBitmap?.let { bmp ->
-            val aspect = bmp.width.toFloat() / bmp.height.toFloat()
-            var w = 140f; var h = w / aspect
-            if (h > 50f) { h = 50f; w = h * aspect }
-            c.drawBitmap(bmp, null, android.graphics.RectF(CENTER_X - w / 2, y + 8f, CENTER_X + w / 2, y + 8f + h), null)
-            textTop = y + 8f + h + 22f
+    private fun drawHeader(c: android.graphics.Canvas, logo: android.graphics.Bitmap?, storeName: String, sd: Date?, ed: Date?, p: PdfPaints, count: Int): Float {
+        var y = 40f
+        c.drawRect(XS, y - 15f, XE, y - 8f, p.accentBar)
+        c.drawRect(XS, y - 8f, XE, y + 145f, p.headerBg)
+        c.drawRect(XS, y - 8f, XE, y + 145f, p.headerBorder)
+        var top = y + 28f
+        logo?.let { bmp ->
+            val a = bmp.width.toFloat() / bmp.height.toFloat()
+            var w = 140f; var h = w / a
+            if (h > 50f) { h = 50f; w = h * a }
+            c.drawBitmap(bmp, null, android.graphics.RectF(CX - w / 2, y + 8f, CX + w / 2, y + 8f + h), null)
+            top = y + 8f + h + 22f
         }
-        c.drawText(spec.storeName, CENTER_X, textTop, p.storeName)
-        c.drawLine(X_START + 40f, textTop + 17f, X_END - 40f, textTop + 17f, p.divider)
-        c.drawText("TRANSACTION REPORT", CENTER_X, textTop + 42f, p.reportTitle)
-        c.drawText(formatDateRange(spec.startDate, spec.endDate), CENTER_X, textTop + 62f, p.subtitle)
-        y = textTop + 92f
-        c.drawText("TRANSACTION LIST (${spec.totalTransactions})", X_START, y, p.sectionTitle)
-        y += 15f; c.drawLine(X_START, y, X_END, y, p.divider); y += 15f
+        c.drawText(storeName, CX, top, p.storeName)
+        c.drawLine(XS + 40f, top + 17f, XE - 40f, top + 17f, p.divider)
+        c.drawText("TRANSACTION REPORT", CX, top + 42f, p.reportTitle)
+        val df = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
+        val tf = SimpleDateFormat("hh:mm a", Locale.getDefault())
+        val dateStr = when {
+            sd != null && ed != null -> "${df.format(sd)}  -  ${df.format(ed)}"
+            sd != null -> "From ${df.format(sd)}"
+            ed != null -> "Until ${df.format(ed)}"
+            else -> "${df.format(Date())}  |  ${tf.format(Date())}"
+        }
+        c.drawText(dateStr, CX, top + 62f, p.subtitle)
+        y = top + 92f
+        c.drawText("TRANSACTION LIST ($count)", XS, y, p.sectionTitle)
+        y += 15f; c.drawLine(XS, y, XE, y, p.divider); y += 15f
         return y
     }
 
-    private fun formatDateRange(startDate: Date?, endDate: Date?): String {
-        val df = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
-        val tf = SimpleDateFormat("hh:mm a", Locale.getDefault())
-        val now = Date()
-        return when {
-            startDate != null && endDate != null -> "${df.format(startDate)}  -  ${df.format(endDate)}"
-            startDate != null -> "From ${df.format(startDate)}"
-            endDate != null -> "Until ${df.format(endDate)}"
-            else -> "${df.format(now)}  |  ${tf.format(now)}"
-        }
-    }
-
-    private fun drawTableHeader(canvas: android.graphics.Canvas, y: Float, paints: PdfPaints, columns: PdfColumns, continued: Boolean): Float {
+    private fun drawTableHeader(c: android.graphics.Canvas, y: Float, p: PdfPaints, continued: Boolean): Float {
         var top = y
         if (continued) {
-            canvas.drawText("TRANSACTION LIST (continued)", columns.xStart, top, paints.continuedTitle)
-            top += 15f; canvas.drawLine(columns.xStart, top, X_END, top, paints.divider); top += 12f
+            c.drawText("TRANSACTION LIST (continued)", XS, top, p.continuedTitle)
+            top += 15f; c.drawLine(XS, top, XE, top, p.divider); top += 12f
         }
-        canvas.drawRect(columns.xStart, top, X_END, top + 28f, paints.tableHeaderBg)
+        c.drawRect(XS, top, XE, top + 28f, p.tableHeaderBg)
         val ty = top + 19f
-        canvas.drawText("#", columns.col1, ty, paints.headerText)
-        canvas.drawText("Reference", columns.col2, ty, paints.headerText)
-        canvas.drawText("Customer", columns.col3, ty, paints.headerText)
-        canvas.drawText("Amount", columns.col4, ty, paints.headerText)
-        canvas.drawText("Fee", columns.col5, ty, paints.headerText)
-        canvas.drawText("Status", columns.col6, ty, paints.headerText)
+        c.drawText("#", XS + 5f, ty, p.headerText)
+        c.drawText("Reference", XS + 45f, ty, p.headerText)
+        c.drawText("Customer", XS + 155f, ty, p.headerText)
+        c.drawText("Amount", XS + 280f, ty, p.headerText)
+        c.drawText("Fee", XS + 390f, ty, p.headerText)
+        c.drawText("Status", XS + 470f, ty, p.headerText)
         return top + 28f
     }
 
-    private fun drawRow(spec: RowDrawSpec) {
-        val c = spec.canvas; val col = spec.columns; val y = spec.y; val p = spec.paints; val t = spec.transaction
-        c.drawRect(col.xStart, y, col.xStart + 515f, y + 22f, if (spec.rowIndex % 2 == 0) p.rowAlt else p.rowNormal)
+    private fun drawRow(c: android.graphics.Canvas, y: Float, idx: Int, t: TransactionResponse, p: PdfPaints) {
+        c.drawRect(XS, y, XS + 515f, y + 22f, if (idx % 2 == 0) p.rowAlt else p.rowNormal)
         p.body.textSize = 9f; p.bodyBold.textSize = 9f
-        c.drawText("${spec.rowIndex + 1}", col.col1, y + 15f, p.body)
-        c.drawText(t.reference_number.take(14), col.col2, y + 15f, p.bodyBold)
-        c.drawText(t.customer_name?.take(15) ?: "Unknown", col.col3, y + 15f, p.body)
+        c.drawText("${idx + 1}", XS + 5f, y + 15f, p.body)
+        c.drawText(t.reference_number.take(14), XS + 45f, y + 15f, p.bodyBold)
+        c.drawText(t.customer_name?.take(15) ?: "Unknown", XS + 155f, y + 15f, p.body)
         val cf = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH"))
         p.amount.color = if (t.transaction_type == "cash-in") Color.rgb(40, 167, 69) else Color.rgb(230, 81, 0)
         p.amount.textSize = 9f
-        c.drawText(cf.format(t.amount), col.col4, y + 15f, p.amount)
-        c.drawText(if (t.service_fee > 0) cf.format(t.service_fee) else "—", col.col5, y + 15f, p.body)
+        c.drawText(cf.format(t.amount), XS + 280f, y + 15f, p.amount)
+        c.drawText(if (t.service_fee > 0) cf.format(t.service_fee) else "—", XS + 390f, y + 15f, p.body)
         p.status.color = when (t.status.lowercase()) {
             "completed" -> Color.rgb(40, 167, 69); "pending" -> Color.rgb(255, 193, 7)
             "failed" -> Color.rgb(220, 53, 69); else -> Color.GRAY
         }
         p.status.textSize = 9f
-        c.drawText(if (t.transaction_type == "cash-in") "Cash In" else "Cash Out", col.col6, y + 15f, p.status)
-        c.drawRect(col.xStart, y, col.xStart + 515f, y + 22f, p.border)
+        c.drawText(if (t.transaction_type == "cash-in") "Cash In" else "Cash Out", XS + 470f, y + 15f, p.status)
+        c.drawRect(XS, y, XS + 515f, y + 22f, p.border)
     }
 
-    private fun drawTotals(canvas: android.graphics.Canvas, startY: Float, totals: PdfTotals, paints: PdfPaints): Float {
+    private fun drawTotals(c: android.graphics.Canvas, startY: Float, totals: PdfTotals, p: PdfPaints): Float {
         var y = startY
-        canvas.drawLine(X_START, y, X_END, y, paints.totalsLine); y += 25f
-        canvas.drawText("TOTALS:", X_START, y, paints.totalsTitle); y += 30f
+        c.drawLine(XS, y, XE, y, p.totalsLine); y += 25f
+        c.drawText("TOTALS:", XS, y, p.totalsTitle); y += 30f
         val cf = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH"))
-        canvas.drawText("Total Amount:  ${cf.format(totals.totalAmount)}", X_START, y, paints.totalsText); y += 25f
-        canvas.drawText("Total Fees:    ${cf.format(totals.totalFees)}", X_START, y, paints.totalsText); y += 25f
-        canvas.drawText("Total Transactions:  ${totals.totalTransactions}", X_START, y, paints.totalsText); y += 60f
+        c.drawText("Total Amount:  ${cf.format(totals.total)}", XS, y, p.totalsText); y += 25f
+        c.drawText("Total Fees:    ${cf.format(totals.fees)}", XS, y, p.totalsText); y += 25f
+        c.drawText("Total Transactions:  ${totals.count}", XS, y, p.totalsText); y += 60f
         return y
     }
 
-    private fun drawSignatureBlock(canvas: android.graphics.Canvas, startY: Float, paints: PdfPaints): Float {
+    private fun drawSignature(c: android.graphics.Canvas, startY: Float, p: PdfPaints): Float {
         var y = startY
-        val sigLeftX = X_START + 20f; val sigRightX = sigLeftX + 180f
-        canvas.drawLine(sigLeftX, y, sigRightX, y, paints.signatureLine)
-        canvas.drawText("Signature", (sigLeftX + sigRightX) / 2, y + 18f, paints.signatureLabel)
+        val lx = XS + 20f; val rx = lx + 180f
+        c.drawLine(lx, y, rx, y, p.signatureLine)
+        c.drawText("Signature", (lx + rx) / 2, y + 18f, p.signatureLabel)
         y += 50f; return y
     }
 
-    private fun drawFooter(canvas: android.graphics.Canvas, pageNumber: Int, paints: PdfPaints) {
-        canvas.drawText("Generated by CIOTRACK v1.0.0", X_START, PAGE_HEIGHT - 30f, paints.footer)
-        paints.footer.textAlign = android.graphics.Paint.Align.RIGHT
-        canvas.drawText("Page $pageNumber", X_END, PAGE_HEIGHT - 30f, paints.footer)
-        paints.footer.textAlign = android.graphics.Paint.Align.LEFT
+    private fun drawFooter(c: android.graphics.Canvas, page: Int, p: PdfPaints) {
+        c.drawText("Generated by CIOTRACK v1.0.0", XS, PH - 30f, p.footer)
+        p.footer.textAlign = android.graphics.Paint.Align.RIGHT
+        c.drawText("Page $page", XE, PH - 30f, p.footer)
+        p.footer.textAlign = android.graphics.Paint.Align.LEFT
     }
 
-    private fun savePdfToStorage(context: android.content.Context, document: PdfDocument): File? {
-        val fileName = "Transaction_Report_${System.currentTimeMillis()}.pdf"
+    private fun savePdf(context: android.content.Context, doc: PdfDocument): File? {
+        val fn = "Transaction_Report_${System.currentTimeMillis()}.pdf"
         val dir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.cacheDir
         else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS) ?: context.cacheDir
         if (!dir.exists()) dir.mkdirs()
-        val file = File(dir, fileName)
-        return try { FileOutputStream(file).use { document.writeTo(it) }; file }
+        val file = File(dir, fn)
+        return try { FileOutputStream(file).use { doc.writeTo(it) }; file }
         catch (e: IOException) { Log.e("ReportPdfGenerator", "Save failed: ${e.message}", e); null }
     }
 }
 
 private class PdfPaints {
-    val storeName = paint(Color.rgb(26, 35, 126), 20f, bold = true).apply { textAlign = android.graphics.Paint.Align.CENTER }
-    val subtitle = paint(Color.rgb(80, 80, 80), 11f).apply { textAlign = android.graphics.Paint.Align.CENTER }
-    val headerText = paint(Color.WHITE, 10f, bold = true)
-    val body = paint(Color.BLACK, 10f)
-    val bodyBold = paint(Color.BLACK, 10f, bold = true)
-    val reportTitle = paint(Color.rgb(26, 115, 232), 16f, bold = true).apply { textAlign = android.graphics.Paint.Align.CENTER }
-    val sectionTitle = paint(Color.rgb(26, 115, 232), 14f, bold = true)
-    val continuedTitle = paint(Color.rgb(26, 115, 232), 13f, bold = true)
-    val totalsTitle = paint(Color.rgb(26, 115, 232), 14f, bold = true)
-    val totalsText = paint(Color.BLACK, 12f, bold = true)
-    val signatureLabel = paint(Color.BLACK, 11f).apply { textAlign = android.graphics.Paint.Align.CENTER }
-    val footer = paint(Color.GRAY, 8f)
-    val amount = paint(Color.BLACK, 9f, bold = true)
-    val status = paint(Color.BLACK, 9f, bold = true)
-    val headerBg = fill(Color.WHITE)
-    val headerBorder = stroke(Color.rgb(26, 115, 232), 1.5f)
-    val accentBar = fill(Color.rgb(26, 115, 232))
-    val tableHeaderBg = fill(Color.rgb(26, 115, 232))
-    val divider = paint(Color.rgb(200, 200, 200), 1f).apply { alpha = 120 }
-    val rowAlt = fill(Color.rgb(248, 249, 250))
-    val rowNormal = fill(Color.WHITE)
-    val border = stroke(Color.rgb(200, 200, 200), 0.5f)
-    val totalsLine = paint(Color.rgb(26, 115, 232), 2f)
-    val signatureLine = paint(Color.BLACK, 1.5f)
-
-    private fun paint(color: Int, size: Float, bold: Boolean = false) = android.graphics.Paint().apply { this.color = color; textSize = size; isFakeBoldText = bold }
-    private fun fill(color: Int) = android.graphics.Paint().apply { this.color = color; style = android.graphics.Paint.Style.FILL }
-    private fun stroke(color: Int, width: Float) = android.graphics.Paint().apply { this.color = color; strokeWidth = width; style = android.graphics.Paint.Style.STROKE }
+    fun pt(c: Int, s: Float, b: Boolean = false) = android.graphics.Paint().apply { color = c; textSize = s; isFakeBoldText = b }
+    fun fl(c: Int) = android.graphics.Paint().apply { color = c; style = android.graphics.Paint.Style.FILL }
+    fun st(c: Int, w: Float) = android.graphics.Paint().apply { color = c; strokeWidth = w; style = android.graphics.Paint.Style.STROKE }
+    val storeName = pt(Color.rgb(26, 35, 126), 20f, true).apply { textAlign = android.graphics.Paint.Align.CENTER }
+    val subtitle = pt(Color.rgb(80, 80, 80), 11f).apply { textAlign = android.graphics.Paint.Align.CENTER }
+    val headerText = pt(Color.WHITE, 10f, true)
+    val body = pt(Color.BLACK, 10f)
+    val bodyBold = pt(Color.BLACK, 10f, true)
+    val reportTitle = pt(Color.rgb(26, 115, 232), 16f, true).apply { textAlign = android.graphics.Paint.Align.CENTER }
+    val sectionTitle = pt(Color.rgb(26, 115, 232), 14f, true)
+    val continuedTitle = pt(Color.rgb(26, 115, 232), 13f, true)
+    val totalsTitle = pt(Color.rgb(26, 115, 232), 14f, true)
+    val totalsText = pt(Color.BLACK, 12f, true)
+    val signatureLabel = pt(Color.BLACK, 11f).apply { textAlign = android.graphics.Paint.Align.CENTER }
+    val footer = pt(Color.GRAY, 8f)
+    val amount = pt(Color.BLACK, 9f, true)
+    val status = pt(Color.BLACK, 9f, true)
+    val headerBg = fl(Color.WHITE)
+    val headerBorder = st(Color.rgb(26, 115, 232), 1.5f)
+    val accentBar = fl(Color.rgb(26, 115, 232))
+    val tableHeaderBg = fl(Color.rgb(26, 115, 232))
+    val divider = pt(Color.rgb(200, 200, 200), 1f).apply { alpha = 120 }
+    val rowAlt = fl(Color.rgb(248, 249, 250))
+    val rowNormal = fl(Color.WHITE)
+    val border = st(Color.rgb(200, 200, 200), 0.5f)
+    val totalsLine = pt(Color.rgb(26, 115, 232), 2f)
+    val signatureLine = pt(Color.BLACK, 1.5f)
 }
 
 // ============================================================
-// MAIN SCREEN
+// UI COMPOSABLES
 // ============================================================
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: ReportOptions) {
@@ -511,11 +456,10 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = ComposeColor(0xFF1A73E8), titleContentColor = ComposeColor.White,
-                    navigationIconContentColor = ComposeColor.White)
-            )
+                    navigationIconContentColor = ComposeColor.White))
         }
-    ) { paddingValues ->
-        LazyColumn(Modifier.fillMaxSize().padding(paddingValues).padding(16.dp),
+    ) { pv ->
+        LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { ReportHeaderCard(state.storeName, state.currentDate) }
             item { ReportFilterCard(state, options, callbacks) }
@@ -525,11 +469,9 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
         }
     }
     if (state.showPrinterDialog) {
-        ReportPrinterDialog(
-            PrinterDialogConfig(state.isPrinting, state.pairedDevices),
-            PrinterDialogCallbacks(callbacks.onRefreshDevices, callbacks.onPrintSelected, callbacks.onDismissPrinterDialog,
-                callbacks.getDeviceName, callbacks.getDeviceAddress)
-        )
+        ReportPrinterDialog(state.isPrinting, state.pairedDevices,
+            callbacks.onRefreshDevices, callbacks.onPrintSelected, callbacks.onDismissPrinterDialog,
+            callbacks.getDeviceName, callbacks.getDeviceAddress)
     }
 }
 
@@ -540,8 +482,8 @@ private fun ReportSummarySection(transactions: List<TransactionResponse>) {
     val cashOut = transactions.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
     val fees = transactions.sumOf { it.service_fee }
     val total = transactions.size
-    val cashInCount = transactions.count { it.transaction_type == "cash-in" }
-    val cashOutCount = transactions.count { it.transaction_type == "cash-out" }
+    val inCount = transactions.count { it.transaction_type == "cash-in" }
+    val outCount = transactions.count { it.transaction_type == "cash-out" }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
             colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF1A73E8).copy(alpha = 0.1f))) {
@@ -553,10 +495,10 @@ private fun ReportSummarySection(transactions: List<TransactionResponse>) {
         listOf(
             Triple("Cash In", cf.format(cashIn), ComposeColor(0xFF28A745)) to Triple("Cash Out", cf.format(cashOut), ComposeColor(0xFFE65100)),
             Triple("Service Fees", cf.format(fees), ComposeColor(0xFFFF8F00)) to Triple("Transactions", total.toString(), ComposeColor(0xFF6C757D)),
-            Triple("Cash In Count", cashInCount.toString(), ComposeColor(0xFF28A745)) to Triple("Cash Out Count", cashOutCount.toString(), ComposeColor(0xFFE65100))
-        ).forEach { (left, right) ->
+            Triple("Cash In Count", inCount.toString(), ComposeColor(0xFF28A745)) to Triple("Cash Out Count", outCount.toString(), ComposeColor(0xFFE65100))
+        ).forEach { (l, r) ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(left, right).forEach { (label, value, color) ->
+                listOf(l, r).forEach { (label, value, color) ->
                     Card(Modifier.weight(1f), shape = RoundedCornerShape(8.dp),
                         colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -578,19 +520,13 @@ private fun LazyListScope.ReportTransactionList(state: ReportState) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Receipt, "No transactions", modifier = Modifier.size(48.dp), tint = ComposeColor.Gray)
                     Text("No transactions found", color = ComposeColor.Gray, fontWeight = FontWeight.Medium)
-                    if (state.hasActiveFilters) {
-                        Text("Try adjusting your filters", color = ComposeColor.Gray, fontSize = 12.sp)
-                    }
+                    if (state.hasActiveFilters) Text("Try adjusting your filters", color = ComposeColor.Gray, fontSize = 12.sp)
                 }
             }
         }
     } else {
-        item {
-            Text("Transactions (${state.transactions.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
-        items(state.transactions) { t ->
-            ReportTransactionItem(t, remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) })
-        }
+        item { Text("Transactions (${state.transactions.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        items(state.transactions) { t -> ReportTransactionItem(t, remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }) }
     }
 }
 
@@ -600,16 +536,14 @@ private fun ReportHeaderCard(storeName: String, currentDate: String) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(6.dp).background(ComposeColor(0xFF1A73E8),
-                RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
+            Box(Modifier.fillMaxWidth().height(6.dp).background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
                 Spacer(Modifier.height(10.dp))
                 Text(storeName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(currentDate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Transaction Report", style = MaterialTheme.typography.bodySmall,
-                    color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
+                Text("Transaction Report", style = MaterialTheme.typography.bodySmall, color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -623,7 +557,7 @@ private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbac
             Spacer(Modifier.height(12.dp))
             FilterChipRow("Filter by Type", options.transactionTypes, state.selectedType, callbacks.onTypeSelected)
             Spacer(Modifier.height(12.dp))
-            ReportDateRangeSection(state, callbacks)
+            DateRangeSection(state, callbacks)
             Spacer(Modifier.height(8.dp))
             QuickDateRangeButtons(callbacks.onStartDateChange, callbacks.onEndDateChange)
             Spacer(Modifier.height(12.dp))
@@ -639,60 +573,45 @@ private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbac
 }
 
 @Composable
-private fun ReportDateRangeSection(state: ReportState, callbacks: ReportCallbacks) {
+private fun DateRangeSection(state: ReportState, callbacks: ReportCallbacks) {
     val context = LocalContext.current
-    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
-    DateRangeSection(
-        DateRangeState(state.startDate, state.endDate, dateFormat),
-        DateRangeActions(
-            onStartClick = {
-                val cal = Calendar.getInstance(); state.startDate?.let { cal.time = it }
-                val dialog = DatePickerDialog(context, { _, y, m, d ->
-                    Calendar.getInstance().apply { set(y, m, d, 0, 0, 0); set(Calendar.MILLISECOND, 0) }
-                        .let { callbacks.onStartDateChange(it.time) }
-                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
-                state.endDate?.let { dialog.datePicker.maxDate = it.time }
-                dialog.show()
-            },
-            onEndClick = {
-                val cal = Calendar.getInstance(); state.endDate?.let { cal.time = it }
-                val dialog = DatePickerDialog(context, { _, y, m, d ->
-                    Calendar.getInstance().apply { set(y, m, d, 23, 59, 59); set(Calendar.MILLISECOND, 999) }
-                        .let { callbacks.onEndDateChange(it.time) }
-                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
-                state.startDate?.let { dialog.datePicker.minDate = it.time }
-                dialog.show()
-            },
-            onStartCleared = { callbacks.onStartDateChange(null) },
-            onEndCleared = { callbacks.onEndDateChange(null) }
-        )
-    )
+    val df = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
+    Text("Date Range", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        DateButton("Start Date", state.startDate, df, {
+            val cal = Calendar.getInstance(); state.startDate?.let { cal.time = it }
+            val d = DatePickerDialog(context, { _, y, m, day ->
+                Calendar.getInstance().apply { set(y, m, day, 0, 0, 0); set(Calendar.MILLISECOND, 0) }
+                    .let { callbacks.onStartDateChange(it.time) }
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+            state.endDate?.let { d.datePicker.maxDate = it.time }; d.show()
+        }, { callbacks.onStartDateChange(null) })
+        DateButton("End Date", state.endDate, df, {
+            val cal = Calendar.getInstance(); state.endDate?.let { cal.time = it }
+            val d = DatePickerDialog(context, { _, y, m, day ->
+                Calendar.getInstance().apply { set(y, m, day, 23, 59, 59); set(Calendar.MILLISECOND, 999) }
+                    .let { callbacks.onEndDateChange(it.time) }
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+            state.startDate?.let { d.datePicker.minDate = it.time }; d.show()
+        }, { callbacks.onEndDateChange(null) })
+    }
 }
 
 @Composable
-private fun FilterChipRow(label: String, options: List<String>, selectedValue: String?, onSelected: (String) -> Unit) {
+private fun FilterChipRow(label: String, options: List<String>, sel: String?, onSel: (String) -> Unit) {
     Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
     Spacer(Modifier.height(8.dp))
     LazyRow(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(options) { option ->
-            val isSelected = if (selectedValue == null) option == "All" else selectedValue == option
-            FilterChip(selected = isSelected, onClick = { onSelected(option) }, label = { Text(option) })
+        items(options) { o ->
+            val isSel = if (sel == null) o == "All" else sel == o
+            FilterChip(selected = isSel, onClick = { onSel(o) }, label = { Text(o) })
         }
     }
 }
 
 @Composable
-private fun DateRangeSection(state: DateRangeState, actions: DateRangeActions) {
-    Text("Date Range", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DateRangeButton("Start Date", state.startDate, state.dateFormat, actions.onStartClick, actions.onStartCleared)
-        DateRangeButton("End Date", state.endDate, state.dateFormat, actions.onEndClick, actions.onEndCleared)
-    }
-}
-
-@Composable
-private fun RowScope.DateRangeButton(label: String, date: Date?, dateFormat: SimpleDateFormat, onClick: () -> Unit, onClear: () -> Unit) {
+private fun RowScope.DateButton(label: String, date: Date?, df: SimpleDateFormat, onClick: () -> Unit, onClear: () -> Unit) {
     OutlinedCard(Modifier.weight(1f).clickable { onClick() }, shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = if (date != null) ComposeColor(0xFFE3F2FD) else ComposeColor.White)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
@@ -700,24 +619,22 @@ private fun RowScope.DateRangeButton(label: String, date: Date?, dateFormat: Sim
             Icon(Icons.Default.DateRange, null, tint = ComposeColor(0xFF1A73E8), modifier = Modifier.size(18.dp))
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = ComposeColor.Gray)
-                Text(if (date != null) dateFormat.format(date) else "Select date",
+                Text(if (date != null) df.format(date) else "Select date",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (date != null) FontWeight.Medium else FontWeight.Normal,
                     color = if (date != null) ComposeColor(0xFF1A237E) else ComposeColor.Gray, maxLines = 1)
             }
-            if (date != null) {
-                Icon(Icons.Default.Close, "Clear", tint = ComposeColor.Gray,
-                    modifier = Modifier.size(16.dp).clickable { onClear() })
-            }
+            if (date != null) Icon(Icons.Default.Close, "Clear", tint = ComposeColor.Gray,
+                modifier = Modifier.size(16.dp).clickable { onClear() })
         }
     }
 }
 
 @Composable
-private fun QuickDateRangeButtons(onStartDateChange: (Date?) -> Unit, onEndDateChange: (Date?) -> Unit) {
+private fun QuickDateRangeButtons(onStart: (Date?) -> Unit, onEnd: (Date?) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Today", "This Week", "This Month").forEach { label ->
-            OutlinedButton(onClick = { applyQuickDateRange(label, onStartDateChange, onEndDateChange) },
+            OutlinedButton(onClick = { applyQuickRange(label, onStart, onEnd) },
                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                 Text(label, style = MaterialTheme.typography.labelSmall)
@@ -726,31 +643,31 @@ private fun QuickDateRangeButtons(onStartDateChange: (Date?) -> Unit, onEndDateC
     }
 }
 
-private fun applyQuickDateRange(label: String, onStartDateChange: (Date?) -> Unit, onEndDateChange: (Date?) -> Unit) {
+private fun applyQuickRange(label: String, onStart: (Date?) -> Unit, onEnd: (Date?) -> Unit) {
     val cal = Calendar.getInstance()
     when (label) {
         "Today" -> {
             cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            onStartDateChange(cal.time)
+            onStart(cal.time)
             cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
-            onEndDateChange(cal.time)
+            onEnd(cal.time)
         }
         "This Week" -> {
-            val endCal = (Calendar.getInstance().clone() as Calendar).apply {
+            val e = (Calendar.getInstance().clone() as Calendar).apply {
                 set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
             }
             cal.firstDayOfWeek = Calendar.MONDAY; cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-            if (cal.after(endCal)) cal.add(Calendar.DAY_OF_MONTH, -7)
+            if (cal.after(e)) cal.add(Calendar.DAY_OF_MONTH, -7)
             cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            onStartDateChange(cal.time); onEndDateChange(endCal.time)
+            onStart(cal.time); onEnd(e.time)
         }
         "This Month" -> {
             cal.set(Calendar.DAY_OF_MONTH, 1)
             cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            onStartDateChange(cal.time)
+            onStart(cal.time)
             cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
             cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
-            onEndDateChange(cal.time)
+            onEnd(cal.time)
         }
     }
 }
@@ -776,39 +693,37 @@ private fun ExportPdfButton(isExportingPDF: Boolean, enabled: Boolean, onExportP
 }
 
 @Composable
-private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterDialogCallbacks) {
+private fun ReportPrinterDialog(
+    isPrinting: Boolean, devices: List<BluetoothDevice>,
+    onRefresh: () -> Unit, onPrint: (String) -> Unit, onDismiss: () -> Unit,
+    getDeviceName: (BluetoothDevice) -> String, getDeviceAddress: (BluetoothDevice) -> String
+) {
     AlertDialog(
-        onDismissRequest = callbacks.onDismiss,
-        title = {
-            Column {
-                Text("Select Printer")
-                if (config.isPrinting) Text("Printing...", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
-            }
-        },
+        onDismissRequest = onDismiss,
+        title = { Column { Text("Select Printer"); if (isPrinting) Text("Printing...", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray) } },
         text = {
             when {
-                config.isPrinting -> Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                isPrinting -> Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(); Spacer(Modifier.height(8.dp))
                         Text("Printing receipt...", color = ComposeColor.Gray)
                     }
                 }
-                config.pairedDevices.isEmpty() -> Column {
+                devices.isEmpty() -> Column {
                     Text("No paired Bluetooth devices found.", color = ComposeColor.Red)
                     Spacer(Modifier.height(8.dp))
                     Text("Please pair a thermal printer in your device settings.", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = callbacks.onRefreshDevices, modifier = Modifier.fillMaxWidth()) { Text("Refresh") }
+                    TextButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh") }
                 }
                 else -> Column {
                     Text("Select a Bluetooth printer:", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    config.pairedDevices.forEach { device ->
-                        TextButton(onClick = { callbacks.onPrintSelected(callbacks.getDeviceAddress(device)) },
-                            modifier = Modifier.fillMaxWidth()) {
+                    devices.forEach { d ->
+                        TextButton(onClick = { onPrint(getDeviceAddress(d)) }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(callbacks.getDeviceName(device))
-                                Text(callbacks.getDeviceAddress(device), style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
+                                Text(getDeviceName(d))
+                                Text(getDeviceAddress(d), style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
                             }
                         }
                         HorizontalDivider()
@@ -816,7 +731,7 @@ private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterD
                 }
             }
         },
-        confirmButton = { TextButton(onClick = callbacks.onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         dismissButton = null
     )
 }
@@ -827,14 +742,12 @@ fun ReportTransactionItem(transaction: TransactionResponse, currencyFormat: Numb
     val displayDate = remember(transaction.date_time) { formatDateTime(transaction.date_time) }
     val printedDate = remember(transaction.printed_at, isPrinted) { if (isPrinted) formatDateTime(transaction.printed_at ?: "") else "" }
     val isCashIn = transaction.transaction_type == "cash-in"
-
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(transaction.reference_number, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    Surface(shape = RoundedCornerShape(4.dp),
-                        color = if (isCashIn) ComposeColor(0xFFE8F5E9) else ComposeColor(0xFFFFF3E0)) {
+                    Surface(shape = RoundedCornerShape(4.dp), color = if (isCashIn) ComposeColor(0xFFE8F5E9) else ComposeColor(0xFFFFF3E0)) {
                         Text(if (isCashIn) "Cash In" else "Cash Out",
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.bodySmall,
@@ -852,9 +765,8 @@ fun ReportTransactionItem(transaction: TransactionResponse, currencyFormat: Numb
                 Text(currencyFormat.format(transaction.amount), style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (isCashIn) ComposeColor(0xFF2E7D32) else ComposeColor(0xFFE65100))
-                if (transaction.service_fee > 0) {
+                if (transaction.service_fee > 0)
                     Text("Fee: ${currencyFormat.format(transaction.service_fee)}", style = MaterialTheme.typography.bodySmall, color = ComposeColor.Gray)
-                }
             }
             if (isPrinted && printedDate.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
