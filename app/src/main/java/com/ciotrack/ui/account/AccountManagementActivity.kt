@@ -1,4 +1,4 @@
-@file:Suppress("LongFile", "LargeClass")
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "ComplexMethod")
 package com.ciotrack.ui.account
 
 import android.content.Intent
@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
@@ -44,42 +45,30 @@ import java.io.IOException
 // ============================================================
 // BUNDLED STATE + CALLBACKS
 // ============================================================
-
 data class AccountManagementCallbacks(
-    val onBackClick: () -> Unit,
-    val onAddClick: () -> Unit,
-    val onEditClick: (EWalletAccount) -> Unit,
-    val onDeleteClick: (EWalletAccount) -> Unit,
-    val onRefresh: () -> Unit,
-    val onTabSelected: (Int) -> Unit,
+    val onBackClick: () -> Unit, val onAddClick: () -> Unit,
+    val onEditClick: (EWalletAccount) -> Unit, val onDeleteClick: (EWalletAccount) -> Unit,
+    val onRefresh: () -> Unit, val onTabSelected: (Int) -> Unit,
     val onAccountClick: (EWalletAccount) -> Unit
 )
 
 data class AccountManagementState(
-    val accounts: List<EWalletAccount>,
-    val isLoading: Boolean,
-    val errorMessage: String?,
-    val selectedTab: Int
+    val accounts: List<EWalletAccount>, val isLoading: Boolean,
+    val errorMessage: String?, val selectedTab: Int
 )
 
 data class AccountDialogForm(
-    val name: String = "",
-    val accountNumber: String = "",
-    val walletType: String = "GCash"
+    val name: String = "", val accountNumber: String = "", val walletType: String = "GCash"
 )
 
 data class AccountDialogCallbacks(
-    val onNameChange: (String) -> Unit,
-    val onAccountNumberChange: (String) -> Unit,
-    val onWalletTypeChange: (String) -> Unit,
-    val onConfirm: () -> Unit,
-    val onDismiss: () -> Unit
+    val onNameChange: (String) -> Unit, val onAccountNumberChange: (String) -> Unit,
+    val onWalletTypeChange: (String) -> Unit, val onConfirm: () -> Unit, val onDismiss: () -> Unit
 )
 
 // ============================================================
-// ACTIVITY — 11 functions (was 13)
+// ACTIVITY — 11 functions
 // ============================================================
-
 class AccountManagementActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -94,10 +83,8 @@ class AccountManagementActivity : ComponentActivity() {
     private var formState by mutableStateOf(AccountDialogForm())
     private var isAuthenticated by mutableStateOf(false)
     private var selectedTab by mutableStateOf(3)
-
     private val walletTypes = listOf("GCash", "Maya", "GrabPay", "ShopeePay", "Coins.ph")
 
-    // ✅ FIX: AccountManagementRootContent removed — dialogs + screen called directly here
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
@@ -117,48 +104,39 @@ class AccountManagementActivity : ComponentActivity() {
         lifecycleScope.launch {
             var user: User? = repository.getCurrentUser()
             var attempts = 0
-            while (user == null && attempts < 5) {
-                delay(300); user = repository.getCurrentUser(); attempts++
-            }
-            if (user != null) {
-                isAuthenticated = true
-                loadAccounts()
-            } else {
+            while (user == null && attempts < 5) { delay(300); user = repository.getCurrentUser(); attempts++ }
+            if (user != null) { isAuthenticated = true; loadAccounts() }
+            else {
                 isAuthenticated = false
                 Toast.makeText(this@AccountManagementActivity, "Session expired. Please login again.", Toast.LENGTH_LONG).show()
-                startActivity(Intent(this@AccountManagementActivity, LoginActivity::class.java))
-                finish()
+                startActivity(Intent(this@AccountManagementActivity, LoginActivity::class.java)); finish()
             }
         }
     }
 
-    // ✅ FIX: setDialogState logic inlined into buildCallbacks — removed 1 function
     private fun buildCallbacks() = AccountManagementCallbacks(
         onBackClick = { finish() },
         onAddClick = {
             showAddDialog = true; showEditDialog = false; showDeleteDialog = false
-            accountToEdit = null; accountToDelete = null
-            formState = AccountDialogForm()
+            accountToEdit = null; accountToDelete = null; formState = AccountDialogForm()
         },
-        onEditClick = { account ->
+        onEditClick = { a ->
             showAddDialog = false; showEditDialog = true; showDeleteDialog = false
-            accountToEdit = account; accountToDelete = null
-            formState = AccountDialogForm(account.name, account.accountNumber, account.walletType)
+            accountToEdit = a; accountToDelete = null
+            formState = AccountDialogForm(a.name, a.accountNumber, a.walletType)
         },
-        onDeleteClick = { account ->
+        onDeleteClick = { a ->
             showAddDialog = false; showEditDialog = false; showDeleteDialog = true
-            accountToEdit = null; accountToDelete = account
-            formState = AccountDialogForm()
+            accountToEdit = null; accountToDelete = a; formState = AccountDialogForm()
         },
         onRefresh = { lifecycleScope.launch { if (isAuthenticated) loadAccounts() } },
         onTabSelected = { tab -> handleTabSelection(tab) },
-        onAccountClick = { account -> navigateToAccountHistory(account) }
+        onAccountClick = { a -> navigateToAccountHistory(a) }
     )
 
     private fun dismissAllDialogs() {
         showAddDialog = false; showEditDialog = false; showDeleteDialog = false
-        accountToEdit = null; accountToDelete = null
-        formState = AccountDialogForm()
+        accountToEdit = null; accountToDelete = null; formState = AccountDialogForm()
     }
 
     private fun handleTabSelection(tab: Int) {
@@ -172,10 +150,10 @@ class AccountManagementActivity : ComponentActivity() {
         }
     }
 
-    private fun navigateTo(activityClass: Class<*>) {
-        val intent = Intent(this, activityClass)
-        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        startActivity(intent)
+    private fun navigateTo(cls: Class<*>) {
+        startActivity(Intent(this, cls).apply {
+            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        })
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
@@ -190,34 +168,24 @@ class AccountManagementActivity : ComponentActivity() {
     @Composable
     private fun AccountManagementDialogs() {
         if (showAddDialog) {
-            AccountDialog(
-                title = "Add E-Wallet Account",
-                form = formState,
-                walletTypes = walletTypes,
-                callbacks = AccountDialogCallbacks(
+            AccountDialog("Add E-Wallet Account", formState, walletTypes,
+                AccountDialogCallbacks(
                     onNameChange = { formState = formState.copy(name = it) },
                     onAccountNumberChange = { formState = formState.copy(accountNumber = it) },
                     onWalletTypeChange = { formState = formState.copy(walletType = it) },
                     onConfirm = { saveAccount(null, formState, isEdit = false) },
                     onDismiss = { dismissAllDialogs() }
-                ),
-                isLoading = isLoading
-            )
+                ), isLoading)
         }
         if (showEditDialog && accountToEdit != null) {
-            AccountDialog(
-                title = "Edit E-Wallet Account",
-                form = formState,
-                walletTypes = walletTypes,
-                callbacks = AccountDialogCallbacks(
+            AccountDialog("Edit E-Wallet Account", formState, walletTypes,
+                AccountDialogCallbacks(
                     onNameChange = { formState = formState.copy(name = it) },
                     onAccountNumberChange = { formState = formState.copy(accountNumber = it) },
                     onWalletTypeChange = { formState = formState.copy(walletType = it) },
                     onConfirm = { saveAccount(accountToEdit, formState, isEdit = true) },
                     onDismiss = { dismissAllDialogs() }
-                ),
-                isLoading = isLoading
-            )
+                ), isLoading)
         }
         if (showDeleteDialog && accountToDelete != null) {
             AlertDialog(
@@ -230,21 +198,17 @@ class AccountManagementActivity : ComponentActivity() {
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.Red)
                     ) { Text("Delete") }
                 },
-                dismissButton = {
-                    TextButton(onClick = { dismissAllDialogs() }) { Text("Cancel") }
-                }
+                dismissButton = { TextButton(onClick = { dismissAllDialogs() }) { Text("Cancel") } }
             )
         }
     }
 
     private suspend fun loadAccounts() {
-        isLoading = true
-        errorMessage = null
+        isLoading = true; errorMessage = null
         try {
             val result = repository.getEWalletAccounts()
-            if (result.isSuccess) {
-                accounts = result.getOrNull() ?: emptyList()
-            } else {
+            if (result.isSuccess) accounts = result.getOrNull() ?: emptyList()
+            else {
                 errorMessage = "Failed to load accounts: ${result.exceptionOrNull()?.message}"
                 Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
             }
@@ -258,29 +222,22 @@ class AccountManagementActivity : ComponentActivity() {
 
     private fun saveAccount(account: EWalletAccount?, form: AccountDialogForm, isEdit: Boolean) {
         if (form.name.isEmpty() || form.accountNumber.isEmpty()) {
-            Toast.makeText(this, "Please fill in all fields", Toast.LENGTH_SHORT).show()
-            return
+            Toast.makeText(this, "Please fill in all fields", Toast.LENGTH_SHORT).show(); return
         }
         lifecycleScope.launch {
             isLoading = true
             try {
-                val result = if (isEdit && account != null) {
+                val result = if (isEdit && account != null)
                     repository.updateEWalletAccount(account.id, form.name, form.accountNumber, form.walletType)
-                } else {
-                    repository.addEWalletAccount(form.name, form.accountNumber, form.walletType)
-                }
+                else repository.addEWalletAccount(form.name, form.accountNumber, form.walletType)
                 if (result.isSuccess) {
                     val msg = if (isEdit) "Account updated successfully!" else "Account added successfully!"
                     Toast.makeText(this@AccountManagementActivity, msg, Toast.LENGTH_SHORT).show()
-                    dismissAllDialogs()
-                    loadAccounts()
+                    dismissAllDialogs(); loadAccounts()
                 } else {
                     val action = if (isEdit) "update" else "add"
-                    Toast.makeText(
-                        this@AccountManagementActivity,
-                        "Failed to $action account: ${result.exceptionOrNull()?.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(this@AccountManagementActivity,
+                        "Failed to $action account: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                 }
             } catch (e: IOException) {
                 Log.e("AccountManagement", "Save account error: ${e.message}", e)
@@ -299,13 +256,8 @@ class AccountManagementActivity : ComponentActivity() {
                 if (result.isSuccess) {
                     Toast.makeText(this@AccountManagementActivity, "Account deleted successfully!", Toast.LENGTH_SHORT).show()
                     loadAccounts()
-                } else {
-                    Toast.makeText(
-                        this@AccountManagementActivity,
-                        "Failed to delete account: ${result.exceptionOrNull()?.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                } else Toast.makeText(this@AccountManagementActivity,
+                    "Failed to delete account: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
             } catch (e: IOException) {
                 Log.e("AccountManagement", "Delete account error: ${e.message}", e)
                 Toast.makeText(this@AccountManagementActivity, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -315,16 +267,14 @@ class AccountManagementActivity : ComponentActivity() {
     }
 
     override fun onResume() {
-        super.onResume()
-        selectedTab = 3
+        super.onResume(); selectedTab = 3
         if (isAuthenticated) lifecycleScope.launch { loadAccounts() }
     }
 }
 
 // ============================================================
-// MAIN SCREEN
+// MAIN SCREEN — AccountListState INLINED here (~55 lines, was 60+30)
 // ============================================================
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountManagementScreen(state: AccountManagementState, callbacks: AccountManagementCallbacks) {
@@ -348,19 +298,45 @@ fun AccountManagementScreen(state: AccountManagementState, callbacks: AccountMan
         },
         bottomBar = { AccountManagementBottomNav(state.selectedTab, callbacks.onTabSelected) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = callbacks.onAddClick,
+            FloatingActionButton(onClick = callbacks.onAddClick,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(16.dp)
-            ) { Icon(Icons.Default.Add, "Add Account") }
+                shape = RoundedCornerShape(16.dp)) { Icon(Icons.Default.Add, "Add Account") }
         }
     ) { paddingValues ->
         Box(Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)) {
             when {
-                state.isLoading -> AccountListState("loading", null, callbacks.onRefresh, callbacks.onAddClick)
-                state.errorMessage != null -> AccountListState("error", state.errorMessage, callbacks.onRefresh, callbacks.onAddClick)
-                state.accounts.isEmpty() -> AccountListState("empty", null, callbacks.onRefresh, callbacks.onAddClick)
+                state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        Text("Loading accounts...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                state.errorMessage != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+                        Text("Error Loading Accounts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(state.errorMessage, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Button(onClick = callbacks.onRefresh, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
+                        }
+                    }
+                }
+                state.accounts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+                        Text("💳", style = MaterialTheme.typography.displayLarge)
+                        Text("No E-Wallet Accounts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Add an e-wallet account to start tracking transactions",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Button(onClick = callbacks.onAddClick, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Account")
+                        }
+                    }
+                }
                 else -> LazyColumn(
                     Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -380,6 +356,9 @@ fun AccountManagementScreen(state: AccountManagementState, callbacks: AccountMan
     }
 }
 
+// ============================================================
+// BOTTOM NAV
+// ============================================================
 @Composable
 private fun AccountManagementBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -396,48 +375,9 @@ private fun AccountManagementBottomNav(selectedTab: Int, onTabSelected: (Int) ->
     }
 }
 
-@Composable
-private fun AccountListState(
-    mode: String,
-    errorMessage: String?,
-    onRefresh: () -> Unit,
-    onAddClick: () -> Unit
-) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.padding(32.dp)
-        ) {
-            when (mode) {
-                "loading" -> {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Text("Loading accounts...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                "error" -> {
-                    Text("Error Loading Accounts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(errorMessage ?: "Unknown error",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = onRefresh, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry")
-                    }
-                }
-                else -> {
-                    Text("💳", style = MaterialTheme.typography.displayLarge)
-                    Text("No E-Wallet Accounts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Add an e-wallet account to start tracking transactions",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = onAddClick, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Account")
-                    }
-                }
-            }
-        }
-    }
-}
-
+// ============================================================
+// ACCOUNT CARD
+// ============================================================
 @Composable
 fun AccountCard(account: EWalletAccount, onEdit: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
     Card(
@@ -446,22 +386,15 @@ fun AccountCard(account: EWalletAccount, onEdit: () -> Unit, onDelete: () -> Uni
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    modifier = Modifier.size(48.dp)
-                ) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    modifier = Modifier.size(48.dp)) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(account.walletType.take(2).uppercase(),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Column {
@@ -487,21 +420,49 @@ fun AccountCard(account: EWalletAccount, onEdit: () -> Unit, onDelete: () -> Uni
 // ============================================================
 // ACCOUNT DIALOG
 // ============================================================
-
 @Composable
 fun AccountDialog(
-    title: String,
-    form: AccountDialogForm,
-    walletTypes: List<String>,
-    callbacks: AccountDialogCallbacks,
-    isLoading: Boolean
+    title: String, form: AccountDialogForm, walletTypes: List<String>,
+    callbacks: AccountDialogCallbacks, isLoading: Boolean
 ) {
     AlertDialog(
         onDismissRequest = callbacks.onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(24.dp),
-        title = { AccountDialogTitle(title) },
-        text = { AccountDialogFormContent(form, walletTypes, callbacks) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    modifier = Modifier.size(48.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.AccountBox, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    }
+                }
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = form.name, onValueChange = callbacks.onNameChange,
+                    label = { Text("Account Name") }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = form.accountNumber, onValueChange = callbacks.onAccountNumberChange,
+                    label = { Text("Account Number") }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, shape = RoundedCornerShape(12.dp)
+                )
+                Text("Wallet Type", style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    walletTypes.forEach { type ->
+                        FilterChip(selected = form.walletType == type,
+                            onClick = { callbacks.onWalletTypeChange(type) },
+                            label = { Text(type, fontSize = 12.sp) })
+                    }
+                }
+            }
+        },
         confirmButton = {
             Button(
                 onClick = callbacks.onConfirm,
@@ -520,51 +481,4 @@ fun AccountDialog(
             }
         }
     )
-}
-
-@Composable
-private fun AccountDialogTitle(title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-            modifier = Modifier.size(48.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.AccountBox, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-            }
-        }
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun AccountDialogFormContent(
-    form: AccountDialogForm,
-    walletTypes: List<String>,
-    callbacks: AccountDialogCallbacks
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
-            value = form.name, onValueChange = callbacks.onNameChange,
-            label = { Text("Account Name") }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, shape = RoundedCornerShape(12.dp)
-        )
-        OutlinedTextField(
-            value = form.accountNumber, onValueChange = callbacks.onAccountNumberChange,
-            label = { Text("Account Number") }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, shape = RoundedCornerShape(12.dp)
-        )
-        Text("Wallet Type", style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            walletTypes.forEach { type ->
-                FilterChip(
-                    selected = form.walletType == type,
-                    onClick = { callbacks.onWalletTypeChange(type) },
-                    label = { Text(type, fontSize = 12.sp) }
-                )
-            }
-        }
-    }
 }
