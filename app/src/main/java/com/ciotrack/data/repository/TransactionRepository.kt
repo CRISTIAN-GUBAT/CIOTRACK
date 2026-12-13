@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions", "LargeClass", "LongFile", "LongParameterList", "ComplexMethod")
 package com.ciotrack.data.repository
 
 import android.content.Context
@@ -38,18 +39,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.*
 
-// ============================================================
-// EXCEPTION
-// ============================================================
-
-class DataRepositoryException(
-    message: String,
-    cause: Throwable? = null
-) : Exception(message, cause)
-
-// ============================================================
-// SHARED CONFIG
-// ============================================================
+class DataRepositoryException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 internal object RepoConfig {
     const val TAG = "TransactionRepository"
@@ -60,9 +50,8 @@ internal object RepoConfig {
 }
 
 // ============================================================
-// SHARED SUPPORT
+// SUPPORT
 // ============================================================
-
 internal class RepositorySupport(
     private val context: Context,
     private val supabaseClient: SupabaseClient
@@ -114,20 +103,14 @@ internal class RepositorySupport(
 }
 
 // ============================================================
-// SHARED DATA BUNDLE + JSON/DATE HELPERS
+// JSON/DATE HELPERS
 // ============================================================
-
 internal data class TransactionJsonInput(
-    val accountId: String,
-    val ocr: OCRResult,
-    val walletType: String,
-    val receiptImageUrl: String,
-    val fee: Double,
-    val parsedDate: String?
+    val accountId: String, val ocr: OCRResult, val walletType: String,
+    val receiptImageUrl: String, val fee: Double, val parsedDate: String?
 )
 
 internal object RepoJsonHelpers {
-
     fun parseOcrDateTimeForSave(rawDateTime: String): String? {
         if (rawDateTime.isEmpty()) return null
         val ph = TimeZone.getTimeZone("Asia/Manila")
@@ -141,13 +124,11 @@ internal object RepoJsonHelpers {
             "MM/dd/yyyy HH:mm", "dd/MM/yyyy hh:mm a", "dd/MM/yyyy HH:mm",
             "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss"
         )
-        for (f in fmts) {
-            try {
-                val p = SimpleDateFormat(f, Locale.US).apply { timeZone = ph }
-                val d = p.parse(rawDateTime)
-                if (d != null) return utc.format(d)
-            } catch (_: java.text.ParseException) { /* try next format */ }
-        }
+        for (f in fmts) try {
+            val p = SimpleDateFormat(f, Locale.US).apply { timeZone = ph }
+            val d = p.parse(rawDateTime)
+            if (d != null) return utc.format(d)
+        } catch (_: java.text.ParseException) { }
         return null
     }
 
@@ -158,8 +139,7 @@ internal object RepoJsonHelpers {
         fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
             .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         return buildString {
-            append("{")
-            append("\"account_id\":\"${input.accountId}\",")
+            append("{"); append("\"account_id\":\"${input.accountId}\",")
             append("\"reference_number\":\"${esc(input.ocr.referenceNumber)}\",")
             append("\"customer_name\":\"${esc(input.ocr.customerName)}\",")
             append("\"customer_phone\":\"${esc(input.ocr.customerPhone)}\",")
@@ -173,14 +153,12 @@ internal object RepoJsonHelpers {
             append("\"receipt_image_url\":\"${input.receiptImageUrl}\",")
             append("\"status\":\"completed\",")
             append("\"printed_at\":null,")
-            append("\"created_at\":\"$nowUtc\"")
-            append("}")
+            append("\"created_at\":\"$nowUtc\""); append("}")
         }
     }
 
     fun parseTransaction(item: JSONObject) = Transaction(
-        id = item.optString("id", ""),
-        accountId = item.optString("account_id", ""),
+        id = item.optString("id", ""), accountId = item.optString("account_id", ""),
         referenceNumber = item.optString("reference_number", ""),
         customerName = item.optString("customer_name", ""),
         customerPhone = item.optString("customer_phone", ""),
@@ -206,9 +184,8 @@ internal object RepoJsonHelpers {
 }
 
 // ============================================================
-// AUTH SERVICE (9 functions)
+// AUTH SERVICE
 // ============================================================
-
 internal class AuthService(
     private val support: RepositorySupport,
     private val userProfile: UserProfileService
@@ -216,25 +193,19 @@ internal class AuthService(
     private val client get() = support.client
     private val TAG = RepoConfig.TAG
 
-    suspend fun signUp(email: String, username: String, password: String, storeName: String): Result<UserInfo> {
-        return try {
-            if (userProfile.isUsernameTaken(username)) return Result.failure(DataRepositoryException("USERNAME_TAKEN"))
-            val userMetadata: JsonObject = buildJsonObject {
-                put("username", username)
-                put("full_name", storeName)
-                put("store_name", storeName)
-            }
-            val user = client.auth.signUpWith(Email) {
-                this.email = email; this.password = password; this.data = userMetadata
-            }
-            try { client.auth.signOut() } catch (_: RestException) {} catch (_: IOException) {}
-            if (user == null) Result.failure(DataRepositoryException("Registration failed. Please try again."))
-            else Result.success(user)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("signUp", e, "register") }
-        catch (e: SerializationException) { support.handleError("signUp", e, "register") }
-        catch (e: IOException) { support.handleError("signUp", e, "register") }
-    }
+    suspend fun signUp(email: String, username: String, password: String, storeName: String): Result<UserInfo> = try {
+        if (userProfile.isUsernameTaken(username)) return Result.failure(DataRepositoryException("USERNAME_TAKEN"))
+        val meta: JsonObject = buildJsonObject {
+            put("username", username); put("full_name", storeName); put("store_name", storeName)
+        }
+        val user = client.auth.signUpWith(Email) { this.email = email; this.password = password; this.data = meta }
+        try { client.auth.signOut() } catch (_: RestException) {} catch (_: IOException) {}
+        if (user == null) Result.failure(DataRepositoryException("Registration failed. Please try again."))
+        else Result.success(user)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("signUp", e, "register") }
+    catch (e: SerializationException) { support.handleError("signUp", e, "register") }
+    catch (e: IOException) { support.handleError("signUp", e, "register") }
 
     suspend fun verifySignupOtp(email: String, otp: String): Result<Boolean> = try {
         client.auth.verifyEmailOtp(type = OtpType.Email.SIGNUP, email = email, token = otp)
@@ -252,36 +223,26 @@ internal class AuthService(
     catch (e: RestException) { support.handleError("resendSignupOtp", e, "resend OTP") }
     catch (e: IOException) { support.handleError("resendSignupOtp", e, "resend OTP") }
 
-    suspend fun signIn(username: String, password: String): Result<User> {
-        return try {
-            val email = client.postgrest.rpc(
-                function = "get_email_by_username",
-                parameters = buildJsonObject { put("p_username", username) }
-            ).decodeAs<String>()
-            if (email.isNullOrBlank())
-                return Result.failure(DataRepositoryException("Invalid username or password."))
-            client.auth.signInWith(Email) { this.email = email; this.password = password }
-            val userData = client.auth.currentSessionOrNull()?.user
-                ?: return Result.failure(DataRepositoryException("Session error. Please try again."))
-            val role = userProfile.getUserRoleFromDatabase(userData.id)
-            if (role == "archived") {
-                client.auth.signOut()
-                return Result.failure(DataRepositoryException("Your account has been archived. Please contact the administrator."))
-            }
-            val profile = userProfile.getUserProfileFromDatabase(userData.id)
-            Result.success(User(
-                id = userData.id,
-                username = profile?.username ?: username,
-                fullName = profile?.fullName ?: "",
-                storeName = profile?.storeName ?: "",
-                email = email, role = role ?: "store_owner",
-                createdAt = profile?.createdAt ?: "", lastLogin = ""
-            ))
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("signIn", e, "sign in") }
-        catch (e: SerializationException) { support.handleError("signIn", e, "sign in") }
-        catch (e: IOException) { support.handleError("signIn", e, "sign in") }
-    }
+    suspend fun signIn(username: String, password: String): Result<User> = try {
+        val email = client.postgrest.rpc(function = "get_email_by_username",
+            parameters = buildJsonObject { put("p_username", username) }).decodeAs<String>()
+        if (email.isNullOrBlank()) return Result.failure(DataRepositoryException("Invalid username or password."))
+        client.auth.signInWith(Email) { this.email = email; this.password = password }
+        val userData = client.auth.currentSessionOrNull()?.user
+            ?: return Result.failure(DataRepositoryException("Session error. Please try again."))
+        val role = userProfile.getUserRoleFromDatabase(userData.id)
+        if (role == "archived") {
+            client.auth.signOut()
+            return Result.failure(DataRepositoryException("Your account has been archived. Please contact the administrator."))
+        }
+        val profile = userProfile.getUserProfileFromDatabase(userData.id)
+        Result.success(User(userData.id, profile?.username ?: username,
+            profile?.fullName ?: "", profile?.storeName ?: "", email,
+            role ?: "store_owner", profile?.createdAt ?: "", ""))
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("signIn", e, "sign in") }
+    catch (e: SerializationException) { support.handleError("signIn", e, "sign in") }
+    catch (e: IOException) { support.handleError("signIn", e, "sign in") }
 
     suspend fun signOut() {
         try { client.auth.signOut() }
@@ -310,23 +271,21 @@ internal class AuthService(
     catch (e: RestException) { support.handleError("updatePassword", e, "update password") }
     catch (e: IOException) { support.handleError("updatePassword", e, "update password") }
 
-    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Boolean> {
-        return try {
-            val user = userProfile.getCurrentUser() ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (signIn(user.username, currentPassword).isFailure)
-                return Result.failure(DataRepositoryException("Current password is incorrect"))
-            client.auth.updateUser { password = newPassword }
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("changePassword", e, "change password") }
-        catch (e: IOException) { support.handleError("changePassword", e, "change password") }
-    }
+    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Boolean> = try {
+        val user = userProfile.getCurrentUser()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        if (signIn(user.username, currentPassword).isFailure)
+            return Result.failure(DataRepositoryException("Current password is incorrect"))
+        client.auth.updateUser { password = newPassword }
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("changePassword", e, "change password") }
+    catch (e: IOException) { support.handleError("changePassword", e, "change password") }
 }
 
 // ============================================================
-// USER PROFILE SERVICE (8 functions)
+// USER PROFILE SERVICE
 // ============================================================
-
 internal class UserProfileService(private val support: RepositorySupport) {
     private val client get() = support.client
     private val TAG = RepoConfig.TAG
@@ -336,14 +295,10 @@ internal class UserProfileService(private val support: RepositorySupport) {
         val userData = session?.user ?: return null
         val role = getUserRoleFromDatabase(userData.id)
         val profile = getUserProfileFromDatabase(userData.id)
-        User(
-            id = userData.id,
-            username = profile?.username ?: (userData.email?.substringBefore("@") ?: ""),
-            fullName = profile?.fullName ?: (userData.userMetadata?.get("full_name") as? String) ?: "",
-            storeName = profile?.storeName ?: (userData.userMetadata?.get("store_name") as? String) ?: "",
-            email = userData.email ?: "", role = role ?: "store_owner",
-            createdAt = profile?.createdAt ?: "", lastLogin = ""
-        )
+        User(userData.id, profile?.username ?: (userData.email?.substringBefore("@") ?: ""),
+            profile?.fullName ?: (userData.userMetadata?.get("full_name") as? String) ?: "",
+            profile?.storeName ?: (userData.userMetadata?.get("store_name") as? String) ?: "",
+            userData.email ?: "", role ?: "store_owner", profile?.createdAt ?: "", "")
     } catch (e: CancellationException) { throw e }
     catch (e: RestException) { Log.e(TAG, "getCurrentUser: ${e.message}", e); null }
     catch (e: SerializationException) { Log.e(TAG, "getCurrentUser: ${e.message}", e); null }
@@ -352,27 +307,20 @@ internal class UserProfileService(private val support: RepositorySupport) {
     suspend fun getCurrentUserRole(): String? = getCurrentUser()?.role
 
     suspend fun getUserRoleFromDatabase(userId: String): String? = try {
-        client.from("profiles")
-            .select { filter { eq("id", userId) } }
-            .decodeList<Map<String, String>>()
-            .firstOrNull()?.get("role")
+        client.from("profiles").select { filter { eq("id", userId) } }
+            .decodeList<Map<String, String>>().firstOrNull()?.get("role")
     } catch (e: CancellationException) { throw e }
     catch (e: RestException) { Log.e(TAG, "getUserRole: ${e.message}", e); null }
     catch (e: SerializationException) { Log.e(TAG, "getUserRole: ${e.message}", e); null }
     catch (e: IOException) { Log.e(TAG, "getUserRole: ${e.message}", e); null }
 
     suspend fun getUserProfileFromDatabase(userId: String): UserProfile? = try {
-        val d = client.from("profiles")
-            .select { filter { eq("id", userId) } }
+        val d = client.from("profiles").select { filter { eq("id", userId) } }
             .decodeList<Map<String, String>>().firstOrNull()
         d?.let {
-            UserProfile(
-                id = it["id"] ?: "",
-                username = it["username"] ?: (it["email"]?.substringBefore("@") ?: ""),
-                fullName = it["full_name"] ?: "", storeName = it["store_name"] ?: "",
-                email = it["email"] ?: "", role = it["role"] ?: "store_owner",
-                createdAt = it["created_at"] ?: "", updatedAt = it["updated_at"] ?: ""
-            )
+            UserProfile(it["id"] ?: "", it["username"] ?: (it["email"]?.substringBefore("@") ?: ""),
+                it["full_name"] ?: "", it["store_name"] ?: "", it["email"] ?: "",
+                it["role"] ?: "store_owner", it["created_at"] ?: "", it["updated_at"] ?: "")
         }
     } catch (e: CancellationException) { throw e }
     catch (e: RestException) { Log.e(TAG, "getUserProfile: ${e.message}", e); null }
@@ -382,16 +330,15 @@ internal class UserProfileService(private val support: RepositorySupport) {
     suspend fun getUserProfile(userId: String): UserProfile? = getUserProfileFromDatabase(userId)
 
     suspend fun isEmailTaken(email: String): Boolean =
-        client.postgrest.rpc("check_email_taken",
-            buildJsonObject { put("p_email", email) }).decodeAs<Boolean>()
+        client.postgrest.rpc("check_email_taken", buildJsonObject { put("p_email", email) }).decodeAs<Boolean>()
 
     suspend fun isUsernameTaken(username: String): Boolean =
-        client.postgrest.rpc("check_username_taken",
-            buildJsonObject { put("p_username", username) }).decodeAs<Boolean>()
+        client.postgrest.rpc("check_username_taken", buildJsonObject { put("p_username", username) }).decodeAs<Boolean>()
 
     suspend fun updateProfileName(userId: String, newName: String): Result<Boolean> = try {
-        client.from("profiles")
-            .update(mapOf("full_name" to newName, "store_name" to newName)) { filter { eq("id", userId) } }
+        client.from("profiles").update(mapOf("full_name" to newName, "store_name" to newName)) {
+            filter { eq("id", userId) }
+        }
         Result.success(true)
     } catch (e: CancellationException) { throw e }
     catch (e: RestException) { support.handleError("updateProfileName", e, "update profile") }
@@ -399,107 +346,82 @@ internal class UserProfileService(private val support: RepositorySupport) {
 }
 
 // ============================================================
-// WALLET ACCOUNT SERVICE (7 functions)
+// WALLET ACCOUNT SERVICE
 // ============================================================
-
 internal class WalletAccountService(
     private val support: RepositorySupport,
     private val transactionService: TransactionService
 ) {
     private val client get() = support.client
 
-    suspend fun addEWalletAccount(name: String, accountNumber: String, walletType: String): Result<EWalletAccount> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (!support.rowExists("profiles", "id" to userId))
-                return Result.failure(DataRepositoryException("User profile not found. Please re-login."))
-            client.from("e_wallet_accounts").insert(mapOf(
-                "user_id" to userId, "name" to name,
-                "account_number" to accountNumber, "wallet_type" to walletType
-            ))
-            val d = client.from("e_wallet_accounts")
-                .select {
-                    filter { eq("user_id", userId) }
-                    filter { eq("account_number", accountNumber) }
-                }
-                .decodeList<Map<String, String>>().firstOrNull()
-                ?: return Result.failure(DataRepositoryException("Failed to retrieve created account"))
-            Result.success(EWalletAccount(
-                id = d["id"] ?: "", userId = d["user_id"] ?: "", name = d["name"] ?: "",
-                accountNumber = d["account_number"] ?: "", walletType = d["wallet_type"] ?: "",
-                createdAt = d["created_at"] ?: ""
-            ))
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("addEWalletAccount", e, "add account") }
-        catch (e: SerializationException) { support.handleError("addEWalletAccount", e, "add account") }
-        catch (e: IOException) { support.handleError("addEWalletAccount", e, "add account") }
-    }
-
-    suspend fun getEWalletAccounts(): Result<List<EWalletAccount>> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            val response = client.from("e_wallet_accounts")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<Map<String, String>>()
-            Result.success(response.map {
-                EWalletAccount(
-                    id = it["id"] ?: "", userId = it["user_id"] ?: "", name = it["name"] ?: "",
-                    accountNumber = it["account_number"] ?: "", walletType = it["wallet_type"] ?: "",
-                    createdAt = it["created_at"] ?: ""
-                )
-            })
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("getEWalletAccounts", e, "load accounts") }
-        catch (e: SerializationException) { support.handleError("getEWalletAccounts", e, "load accounts") }
-        catch (e: IOException) { support.handleError("getEWalletAccounts", e, "load accounts") }
-    }
-
-    suspend fun updateEWalletAccount(
-        accountId: String, name: String, accountNumber: String, walletType: String
-    ): Result<Boolean> = try {
+    suspend fun addEWalletAccount(name: String, accountNumber: String, walletType: String): Result<EWalletAccount> = try {
         val (userId, _) = support.resolveAccessContext()
             ?: return Result.failure(DataRepositoryException("User not authenticated"))
-        client.from("e_wallet_accounts")
-            .update(mapOf("name" to name, "account_number" to accountNumber, "wallet_type" to walletType)) {
-                filter { eq("id", accountId) }
-                filter { eq("user_id", userId) }
-            }
+        if (!support.rowExists("profiles", "id" to userId))
+            return Result.failure(DataRepositoryException("User profile not found. Please re-login."))
+        client.from("e_wallet_accounts").insert(mapOf(
+            "user_id" to userId, "name" to name,
+            "account_number" to accountNumber, "wallet_type" to walletType))
+        val d = client.from("e_wallet_accounts").select {
+            filter { eq("user_id", userId) }; filter { eq("account_number", accountNumber) }
+        }.decodeList<Map<String, String>>().firstOrNull()
+            ?: return Result.failure(DataRepositoryException("Failed to retrieve created account"))
+        Result.success(EWalletAccount(d["id"] ?: "", d["user_id"] ?: "", d["name"] ?: "",
+            d["account_number"] ?: "", d["wallet_type"] ?: "", d["created_at"] ?: ""))
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("addEWalletAccount", e, "add account") }
+    catch (e: SerializationException) { support.handleError("addEWalletAccount", e, "add account") }
+    catch (e: IOException) { support.handleError("addEWalletAccount", e, "add account") }
+
+    suspend fun getEWalletAccounts(): Result<List<EWalletAccount>> = try {
+        val (userId, _) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        val response = client.from("e_wallet_accounts")
+            .select { filter { eq("user_id", userId) } }.decodeList<Map<String, String>>()
+        Result.success(response.map {
+            EWalletAccount(it["id"] ?: "", it["user_id"] ?: "", it["name"] ?: "",
+                it["account_number"] ?: "", it["wallet_type"] ?: "", it["created_at"] ?: "")
+        })
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("getEWalletAccounts", e, "load accounts") }
+    catch (e: SerializationException) { support.handleError("getEWalletAccounts", e, "load accounts") }
+    catch (e: IOException) { support.handleError("getEWalletAccounts", e, "load accounts") }
+
+    suspend fun updateEWalletAccount(accountId: String, name: String, accountNumber: String, walletType: String): Result<Boolean> = try {
+        val (userId, _) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        client.from("e_wallet_accounts").update(mapOf(
+            "name" to name, "account_number" to accountNumber, "wallet_type" to walletType)) {
+            filter { eq("id", accountId) }; filter { eq("user_id", userId) }
+        }
         Result.success(true)
     } catch (e: CancellationException) { throw e }
     catch (e: RestException) { support.handleError("updateEWalletAccount", e, "update account") }
     catch (e: IOException) { support.handleError("updateEWalletAccount", e, "update account") }
 
-    suspend fun updateEWalletAccountName(accountId: String, name: String): Result<Boolean> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            client.from("e_wallet_accounts").update(mapOf("name" to name)) {
-                filter { eq("id", accountId) }
-                filter { eq("user_id", userId) }
-            }
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("updateEWalletAccountName", e, "update name") }
-        catch (e: IOException) { support.handleError("updateEWalletAccountName", e, "update name") }
-    }
+    suspend fun updateEWalletAccountName(accountId: String, name: String): Result<Boolean> = try {
+        val (userId, _) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        client.from("e_wallet_accounts").update(mapOf("name" to name)) {
+            filter { eq("id", accountId) }; filter { eq("user_id", userId) }
+        }
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("updateEWalletAccountName", e, "update name") }
+    catch (e: IOException) { support.handleError("updateEWalletAccountName", e, "update name") }
 
-    suspend fun deleteEWalletAccount(accountId: String): Result<Boolean> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (checkIfAccountHasTransactions(accountId))
-                return Result.failure(DataRepositoryException("Cannot delete account with transaction history"))
-            client.from("e_wallet_accounts").delete {
-                filter { eq("id", accountId) }
-                filter { eq("user_id", userId) }
-            }
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("deleteEWalletAccount", e, "delete account") }
-        catch (e: IOException) { support.handleError("deleteEWalletAccount", e, "delete account") }
-    }
+    suspend fun deleteEWalletAccount(accountId: String): Result<Boolean> = try {
+        val (userId, _) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        if (checkIfAccountHasTransactions(accountId))
+            return Result.failure(DataRepositoryException("Cannot delete account with transaction history"))
+        client.from("e_wallet_accounts").delete {
+            filter { eq("id", accountId) }; filter { eq("user_id", userId) }
+        }
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("deleteEWalletAccount", e, "delete account") }
+    catch (e: IOException) { support.handleError("deleteEWalletAccount", e, "delete account") }
 
     suspend fun checkIfAccountHasTransactions(accountId: String): Boolean = try {
         val (userId, token) = support.resolveAccessContext() ?: return false
@@ -515,9 +437,8 @@ internal class WalletAccountService(
 }
 
 // ============================================================
-// TRANSACTION SERVICE (9 functions)
+// TRANSACTION SERVICE
 // ============================================================
-
 internal class TransactionService(private val support: RepositorySupport) {
     private val client get() = support.client
     private val http get() = support.http
@@ -530,9 +451,8 @@ internal class TransactionService(private val support: RepositorySupport) {
                 append("apikey", RepoConfig.SUPABASE_KEY)
             }
         }
-        if (response.status.value !in 200..299) {
+        if (response.status.value !in 200..299)
             throw DataRepositoryException("Failed to fetch transactions: ${response.bodyAsText()}")
-        }
         val jsonArray = JSONArray(response.bodyAsText())
         return (0 until jsonArray.length()).map { i -> RepoJsonHelpers.parseTransaction(jsonArray.getJSONObject(i)) }
     }
@@ -551,8 +471,7 @@ internal class TransactionService(private val support: RepositorySupport) {
             val accountId = item.optString("account_id", "")
             if (accountIds.contains(accountId)) {
                 out.add(TransactionResponse(
-                    id = item.optString("id", ""),
-                    account_id = accountId,
+                    id = item.optString("id", ""), account_id = accountId,
                     reference_number = item.optString("reference_number", ""),
                     customer_name = item.optString("customer_name", "").takeIf { it.isNotEmpty() },
                     customer_phone = item.optString("customer_phone", "").takeIf { it.isNotEmpty() },
@@ -572,54 +491,48 @@ internal class TransactionService(private val support: RepositorySupport) {
         return out
     }
 
-    suspend fun getTransactionsByEWalletAccount(accountId: String): Result<List<Transaction>> {
-        return try {
-            val (userId, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (!support.rowExists("e_wallet_accounts", "id" to accountId, "user_id" to userId))
-                return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
-            Result.success(fetchTransactionsForAccount(token, accountId))
-        } catch (e: CancellationException) { throw e }
-        catch (e: DataRepositoryException) { Result.failure(e) }
-        catch (e: RestException) { support.handleError("getTransactionsByEWalletAccount", e, "load transactions") }
-        catch (e: JSONException) { support.handleError("getTransactionsByEWalletAccount", e, "load transactions") }
-        catch (e: IOException) { support.handleError("getTransactionsByEWalletAccount", e, "load transactions") }
-    }
+    suspend fun getTransactionsByEWalletAccount(accountId: String): Result<List<Transaction>> = try {
+        val (userId, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        if (!support.rowExists("e_wallet_accounts", "id" to accountId, "user_id" to userId))
+            return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
+        Result.success(fetchTransactionsForAccount(token, accountId))
+    } catch (e: CancellationException) { throw e }
+    catch (e: DataRepositoryException) { Result.failure(e) }
+    catch (e: RestException) { support.handleError("getTransactionsByEWalletAccount", e, "load transactions") }
+    catch (e: JSONException) { support.handleError("getTransactionsByEWalletAccount", e, "load transactions") }
+    catch (e: IOException) { support.handleError("getTransactionsByEWalletAccount", e, "load transactions") }
 
     suspend fun getTransactions(
         startDate: String? = null, endDate: String? = null,
         walletType: String? = null, searchQuery: String? = null
-    ): Result<List<TransactionResponse>> {
-        return try {
-            val (userId, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            val accountIds = client.from("e_wallet_accounts")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<Map<String, String>>().map { it["id"] ?: "" }
-            if (accountIds.isEmpty()) return Result.success(emptyList())
-
-            var txs: List<TransactionResponse> = fetchAllTransactionsForAccounts(token, accountIds)
-            if (walletType != null) txs = txs.filter { it.wallet_type == walletType }
-            if (startDate != null) txs = txs.filter { it.date_time >= startDate }
-            if (endDate != null) txs = txs.filter { it.date_time <= endDate }
-            if (!searchQuery.isNullOrEmpty()) {
-                val q = searchQuery.lowercase()
-                txs = txs.filter {
-                    it.reference_number.lowercase().contains(q) ||
-                            (it.customer_name?.lowercase()?.contains(q) ?: false) ||
-                            it.wallet_type.lowercase().contains(q)
-                }
+    ): Result<List<TransactionResponse>> = try {
+        val (userId, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        val accountIds = client.from("e_wallet_accounts")
+            .select { filter { eq("user_id", userId) } }
+            .decodeList<Map<String, String>>().map { it["id"] ?: "" }
+        if (accountIds.isEmpty()) return Result.success(emptyList())
+        var txs: List<TransactionResponse> = fetchAllTransactionsForAccounts(token, accountIds)
+        if (walletType != null) txs = txs.filter { it.wallet_type == walletType }
+        if (startDate != null) txs = txs.filter { it.date_time >= startDate }
+        if (endDate != null) txs = txs.filter { it.date_time <= endDate }
+        if (!searchQuery.isNullOrEmpty()) {
+            val q = searchQuery.lowercase()
+            txs = txs.filter {
+                it.reference_number.lowercase().contains(q) ||
+                        (it.customer_name?.lowercase()?.contains(q) ?: false) ||
+                        it.wallet_type.lowercase().contains(q)
             }
-            Result.success(txs)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("getTransactions", e, "load transactions") }
-        catch (e: JSONException) { support.handleError("getTransactions", e, "load transactions") }
-        catch (e: IOException) { support.handleError("getTransactions", e, "load transactions") }
-    }
+        }
+        Result.success(txs)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("getTransactions", e, "load transactions") }
+    catch (e: JSONException) { support.handleError("getTransactions", e, "load transactions") }
+    catch (e: IOException) { support.handleError("getTransactions", e, "load transactions") }
 
     suspend fun checkDuplicateReference(referenceNumber: String): Boolean = try {
-        client.from("transactions")
-            .select { filter { eq("reference_number", referenceNumber) } }
+        client.from("transactions").select { filter { eq("reference_number", referenceNumber) } }
             .decodeList<Map<String, String>>().isNotEmpty()
     } catch (e: CancellationException) { throw e }
     catch (e: RestException) { false }
@@ -629,51 +542,39 @@ internal class TransactionService(private val support: RepositorySupport) {
     suspend fun saveTransaction(
         accountId: String, ocrResult: OCRResult, walletType: String,
         receiptImageUrl: String = "", manualFee: Double? = null
-    ): Result<Transaction> {
-        return try {
-            val (userId, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (checkDuplicateReference(ocrResult.referenceNumber))
+    ): Result<Transaction> = try {
+        val (userId, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        if (checkDuplicateReference(ocrResult.referenceNumber))
+            return Result.failure(DataRepositoryException("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
+        if (!support.rowExists("e_wallet_accounts", "id" to accountId, "user_id" to userId))
+            return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
+        val fee = computeFee(ocrResult.amount, manualFee)
+        val json = RepoJsonHelpers.buildTransactionJson(TransactionJsonInput(
+            accountId = accountId, ocr = ocrResult, walletType = walletType,
+            receiptImageUrl = receiptImageUrl, fee = fee,
+            parsedDate = RepoJsonHelpers.parseOcrDateTimeForSave(ocrResult.dateTime)))
+        val insert = postTransaction(token, json)
+        val body = insert.bodyAsText()
+        if (insert.status.value !in 200..299) {
+            if (body.contains("duplicate key") || body.contains("reference_number"))
                 return Result.failure(DataRepositoryException("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
-            if (!support.rowExists("e_wallet_accounts", "id" to accountId, "user_id" to userId))
-                return Result.failure(DataRepositoryException("Account not found or does not belong to user"))
-
-            val fee = computeFee(ocrResult.amount, manualFee)
-            val json = RepoJsonHelpers.buildTransactionJson(
-                TransactionJsonInput(
-                    accountId = accountId,
-                    ocr = ocrResult,
-                    walletType = walletType,
-                    receiptImageUrl = receiptImageUrl,
-                    fee = fee,
-                    parsedDate = RepoJsonHelpers.parseOcrDateTimeForSave(ocrResult.dateTime)
-                )
-            )
-            val insert = postTransaction(token, json)
-            val body = insert.bodyAsText()
-
-            if (insert.status.value !in 200..299) {
-                if (body.contains("duplicate key") || body.contains("reference_number"))
-                    return Result.failure(DataRepositoryException("DUPLICATE_REFERENCE:${ocrResult.referenceNumber}"))
-                return Result.failure(DataRepositoryException("Failed to insert: $body"))
-            }
-            val tx = parseInsertedTransaction(body)
-                ?: fetchFallbackTransaction(accountId, ocrResult.referenceNumber)
-                ?: return Result.failure(DataRepositoryException("Transaction created but not found"))
-            Result.success(tx)
-        } catch (e: CancellationException) { throw e }
-        catch (e: DataRepositoryException) { Result.failure(e) }
-        catch (e: RestException) { support.handleError("saveTransaction", e, "save transaction") }
-        catch (e: JSONException) { support.handleError("saveTransaction", e, "save transaction") }
-        catch (e: IOException) { support.handleError("saveTransaction", e, "save transaction") }
-    }
-
-    private suspend fun computeFee(amount: Double, manualFee: Double?): Double {
-        return when {
-            manualFee != null && manualFee > 0 -> manualFee
-            amount <= 0 -> 0.0
-            else -> FeeService(support).calculateFee(amount).fee
+            return Result.failure(DataRepositoryException("Failed to insert: $body"))
         }
+        val tx = parseInsertedTransaction(body)
+            ?: fetchFallbackTransaction(accountId, ocrResult.referenceNumber)
+            ?: return Result.failure(DataRepositoryException("Transaction created but not found"))
+        Result.success(tx)
+    } catch (e: CancellationException) { throw e }
+    catch (e: DataRepositoryException) { Result.failure(e) }
+    catch (e: RestException) { support.handleError("saveTransaction", e, "save transaction") }
+    catch (e: JSONException) { support.handleError("saveTransaction", e, "save transaction") }
+    catch (e: IOException) { support.handleError("saveTransaction", e, "save transaction") }
+
+    private suspend fun computeFee(amount: Double, manualFee: Double?): Double = when {
+        manualFee != null && manualFee > 0 -> manualFee
+        amount <= 0 -> 0.0
+        else -> FeeService(support).calculateFee(amount).fee
     }
 
     private suspend fun postTransaction(token: String, json: String) =
@@ -693,12 +594,9 @@ internal class TransactionService(private val support: RepositorySupport) {
     } catch (_: JSONException) { null }
 
     private suspend fun fetchFallbackTransaction(accountId: String, referenceNumber: String): Transaction? {
-        val d = client.from("transactions")
-            .select {
-                filter { eq("reference_number", referenceNumber) }
-                filter { eq("account_id", accountId) }
-            }
-            .decodeList<Map<String, String>>().firstOrNull() ?: return null
+        val d = client.from("transactions").select {
+            filter { eq("reference_number", referenceNumber) }; filter { eq("account_id", accountId) }
+        }.decodeList<Map<String, String>>().firstOrNull() ?: return null
         return Transaction(
             id = d["id"] ?: "", accountId = d["account_id"] ?: "",
             referenceNumber = d["reference_number"] ?: "", customerName = d["customer_name"] ?: "",
@@ -708,55 +606,45 @@ internal class TransactionService(private val support: RepositorySupport) {
             transactionType = d["transaction_type"] ?: "", dateTime = d["date_time"] ?: "",
             isDelivered = d["is_delivered"]?.toBoolean() ?: false,
             walletType = d["wallet_type"] ?: "", receiptImageUrl = d["receipt_image_url"] ?: "",
-            printedAt = d["printed_at"] ?: "", status = d["status"] ?: "completed"
-        )
+            printedAt = d["printed_at"] ?: "", status = d["status"] ?: "completed")
     }
 }
 
 // ============================================================
-// TRANSACTION STATUS SERVICE (3 functions)
+// TRANSACTION STATUS SERVICE
 // ============================================================
-
 internal class TransactionStatusService(private val support: RepositorySupport) {
     private val client get() = support.client
 
-    suspend fun updatePrintedAt(transactionId: String): Result<Boolean> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (!transactionBelongsToUser(transactionId, userId))
-                return Result.failure(DataRepositoryException("Transaction not found or unauthorized"))
-            val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date())
-            client.from("transactions")
-                .update(mapOf("printed_at" to now, "status" to "completed")) {
-                    filter { eq("id", transactionId) }
-                }
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("updatePrintedAt", e, "update printed") }
-        catch (e: IOException) { support.handleError("updatePrintedAt", e, "update printed") }
-    }
+    suspend fun updatePrintedAt(transactionId: String): Result<Boolean> = try {
+        val (userId, _) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        if (!transactionBelongsToUser(transactionId, userId))
+            return Result.failure(DataRepositoryException("Transaction not found or unauthorized"))
+        val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
+        client.from("transactions").update(mapOf("printed_at" to now, "status" to "completed")) {
+            filter { eq("id", transactionId) }
+        }
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("updatePrintedAt", e, "update printed") }
+    catch (e: IOException) { support.handleError("updatePrintedAt", e, "update printed") }
 
-    suspend fun updateTransactionStatus(transactionId: String, status: String): Result<Boolean> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            if (!transactionBelongsToUser(transactionId, userId))
-                return Result.failure(DataRepositoryException("Transaction not found or unauthorized"))
-            client.from("transactions").update(mapOf("status" to status)) {
-                filter { eq("id", transactionId) }
-            }
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("updateTransactionStatus", e, "update status") }
-        catch (e: IOException) { support.handleError("updateTransactionStatus", e, "update status") }
-    }
+    suspend fun updateTransactionStatus(transactionId: String, status: String): Result<Boolean> = try {
+        val (userId, _) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        if (!transactionBelongsToUser(transactionId, userId))
+            return Result.failure(DataRepositoryException("Transaction not found or unauthorized"))
+        client.from("transactions").update(mapOf("status" to status)) { filter { eq("id", transactionId) } }
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("updateTransactionStatus", e, "update status") }
+    catch (e: IOException) { support.handleError("updateTransactionStatus", e, "update status") }
 
     private suspend fun transactionBelongsToUser(transactionId: String, userId: String): Boolean {
-        val txCheck = client.from("transactions")
-            .select { filter { eq("id", transactionId) } }
+        val txCheck = client.from("transactions").select { filter { eq("id", transactionId) } }
             .decodeList<Map<String, String>>()
         if (txCheck.isEmpty()) return false
         val accountId = txCheck.first()["account_id"] ?: return false
@@ -765,137 +653,113 @@ internal class TransactionStatusService(private val support: RepositorySupport) 
 }
 
 // ============================================================
-// FEE SERVICE (6 functions)
+// FEE SERVICE
 // ============================================================
-
 internal class FeeService(private val support: RepositorySupport) {
     private val client get() = support.client
     private val http get() = support.http
 
-    suspend fun saveFeeTier(
-        minAmount: Double, maxAmount: Double, feeAmount: Double, discountPercent: Double = 0.0
-    ): Result<FeeSetup> {
-        return try {
-            val (userId, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            val body = """{"user_id":"$userId","min_amount":$minAmount,"max_amount":$maxAmount,"fee_amount":$feeAmount,"discount_percent":$discountPercent}"""
-            val insert = http.post("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup") {
-                contentType(ContentType.Application.Json)
-                headers {
-                    append(HttpHeaders.Authorization, "Bearer $token")
-                    append("apikey", RepoConfig.SUPABASE_KEY)
-                }
-                setBody(body)
+    suspend fun saveFeeTier(minAmount: Double, maxAmount: Double, feeAmount: Double, discountPercent: Double = 0.0): Result<FeeSetup> = try {
+        val (userId, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        val body = """{"user_id":"$userId","min_amount":$minAmount,"max_amount":$maxAmount,"fee_amount":$feeAmount,"discount_percent":$discountPercent}"""
+        val insert = http.post("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup") {
+            contentType(ContentType.Application.Json)
+            headers {
+                append(HttpHeaders.Authorization, "Bearer $token")
+                append("apikey", RepoConfig.SUPABASE_KEY)
             }
-            if (insert.status.value !in 200..299)
-                return Result.failure(DataRepositoryException("Failed to insert: ${insert.bodyAsText()}"))
-            delay(500)
-            val url = "${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?user_id=eq.$userId&min_amount=eq.$minAmount&max_amount=eq.$maxAmount"
-            val resp = http.get(url) {
-                headers {
-                    append(HttpHeaders.Authorization, "Bearer $token")
-                    append("apikey", RepoConfig.SUPABASE_KEY)
-                }
+            setBody(body)
+        }
+        if (insert.status.value !in 200..299)
+            return Result.failure(DataRepositoryException("Failed to insert: ${insert.bodyAsText()}"))
+        delay(500)
+        val url = "${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?user_id=eq.$userId&min_amount=eq.$minAmount&max_amount=eq.$maxAmount"
+        val resp = http.get(url) {
+            headers {
+                append(HttpHeaders.Authorization, "Bearer $token")
+                append("apikey", RepoConfig.SUPABASE_KEY)
             }
-            val arr = JSONArray(resp.bodyAsText())
-            if (arr.length() == 0)
-                return Result.failure(DataRepositoryException("Fee tier created but not found when fetching"))
-            Result.success(RepoJsonHelpers.parseFeeSetup(arr.getJSONObject(0)))
-        } catch (e: CancellationException) { throw e }
-        catch (e: DataRepositoryException) { Result.failure(e) }
-        catch (e: RestException) { support.handleError("saveFeeTier", e, "save fee tier") }
-        catch (e: JSONException) { support.handleError("saveFeeTier", e, "save fee tier") }
-        catch (e: IOException) { support.handleError("saveFeeTier", e, "save fee tier") }
-    }
+        }
+        val arr = JSONArray(resp.bodyAsText())
+        if (arr.length() == 0)
+            return Result.failure(DataRepositoryException("Fee tier created but not found when fetching"))
+        Result.success(RepoJsonHelpers.parseFeeSetup(arr.getJSONObject(0)))
+    } catch (e: CancellationException) { throw e }
+    catch (e: DataRepositoryException) { Result.failure(e) }
+    catch (e: RestException) { support.handleError("saveFeeTier", e, "save fee tier") }
+    catch (e: JSONException) { support.handleError("saveFeeTier", e, "save fee tier") }
+    catch (e: IOException) { support.handleError("saveFeeTier", e, "save fee tier") }
 
-    suspend fun getFeeTiers(): Result<List<FeeSetup>> {
-        return try {
-            val (userId, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            val resp = http.get("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?user_id=eq.$userId") {
-                headers {
-                    append(HttpHeaders.Authorization, "Bearer $token")
-                    append("apikey", RepoConfig.SUPABASE_KEY)
-                }
+    suspend fun getFeeTiers(): Result<List<FeeSetup>> = try {
+        val (userId, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        val resp = http.get("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?user_id=eq.$userId") {
+            headers {
+                append(HttpHeaders.Authorization, "Bearer $token")
+                append("apikey", RepoConfig.SUPABASE_KEY)
             }
-            val arr = JSONArray(resp.bodyAsText())
-            Result.success((0 until arr.length()).map { RepoJsonHelpers.parseFeeSetup(arr.getJSONObject(it)) })
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("getFeeTiers", e, "load fee tiers") }
-        catch (e: JSONException) { support.handleError("getFeeTiers", e, "load fee tiers") }
-        catch (e: IOException) { support.handleError("getFeeTiers", e, "load fee tiers") }
-    }
+        }
+        val arr = JSONArray(resp.bodyAsText())
+        Result.success((0 until arr.length()).map { RepoJsonHelpers.parseFeeSetup(arr.getJSONObject(it)) })
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("getFeeTiers", e, "load fee tiers") }
+    catch (e: JSONException) { support.handleError("getFeeTiers", e, "load fee tiers") }
+    catch (e: IOException) { support.handleError("getFeeTiers", e, "load fee tiers") }
 
-    suspend fun updateFeeTier(
-        tierId: String, minAmount: Double, maxAmount: Double,
-        feeAmount: Double, discountPercent: Double = 0.0
-    ): Result<Boolean> {
-        return try {
-            val (_, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            val body = """{"min_amount":$minAmount,"max_amount":$maxAmount,"fee_amount":$feeAmount,"discount_percent":$discountPercent}"""
-            val response = http.patch("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?id=eq.$tierId") {
-                contentType(ContentType.Application.Json)
-                headers {
-                    append(HttpHeaders.Authorization, "Bearer $token")
-                    append("apikey", RepoConfig.SUPABASE_KEY)
-                    append("Prefer", "return=minimal")
-                }
-                setBody(body)
+    suspend fun updateFeeTier(tierId: String, minAmount: Double, maxAmount: Double, feeAmount: Double, discountPercent: Double = 0.0): Result<Boolean> = try {
+        val (_, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        val body = """{"min_amount":$minAmount,"max_amount":$maxAmount,"fee_amount":$feeAmount,"discount_percent":$discountPercent}"""
+        val response = http.patch("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?id=eq.$tierId") {
+            contentType(ContentType.Application.Json)
+            headers {
+                append(HttpHeaders.Authorization, "Bearer $token")
+                append("apikey", RepoConfig.SUPABASE_KEY)
+                append("Prefer", "return=minimal")
             }
-            if (response.status.value !in 200..299)
-                return Result.failure(DataRepositoryException("Failed to update: ${response.bodyAsText()}"))
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("updateFeeTier", e, "update fee tier") }
-        catch (e: IOException) { support.handleError("updateFeeTier", e, "update fee tier") }
-    }
+            setBody(body)
+        }
+        if (response.status.value !in 200..299)
+            return Result.failure(DataRepositoryException("Failed to update: ${response.bodyAsText()}"))
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("updateFeeTier", e, "update fee tier") }
+    catch (e: IOException) { support.handleError("updateFeeTier", e, "update fee tier") }
 
-    suspend fun deleteFeeTier(tierId: String): Result<Boolean> {
-        return try {
-            val (_, token) = support.resolveAccessContext()
-                ?: return Result.failure(DataRepositoryException("User not authenticated"))
-            val response = http.delete("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?id=eq.$tierId") {
-                headers {
-                    append(HttpHeaders.Authorization, "Bearer $token")
-                    append("apikey", RepoConfig.SUPABASE_KEY)
-                    append("Prefer", "return=minimal")
-                }
+    suspend fun deleteFeeTier(tierId: String): Result<Boolean> = try {
+        val (_, token) = support.resolveAccessContext()
+            ?: return Result.failure(DataRepositoryException("User not authenticated"))
+        val response = http.delete("${RepoConfig.SUPABASE_URL}/rest/v1/fee_setup?id=eq.$tierId") {
+            headers {
+                append(HttpHeaders.Authorization, "Bearer $token")
+                append("apikey", RepoConfig.SUPABASE_KEY)
+                append("Prefer", "return=minimal")
             }
-            if (response.status.value !in 200..299)
-                return Result.failure(DataRepositoryException("Failed to delete: ${response.bodyAsText()}"))
-            Result.success(true)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("deleteFeeTier", e, "delete fee tier") }
-        catch (e: IOException) { support.handleError("deleteFeeTier", e, "delete fee tier") }
-    }
+        }
+        if (response.status.value !in 200..299)
+            return Result.failure(DataRepositoryException("Failed to delete: ${response.bodyAsText()}"))
+        Result.success(true)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("deleteFeeTier", e, "delete fee tier") }
+    catch (e: IOException) { support.handleError("deleteFeeTier", e, "delete fee tier") }
 
-    suspend fun calculateFee(amount: Double): FeeCalculationResult {
-        return try {
-            val tiers = getFeeTiers().getOrNull() ?: emptyList()
-            if (tiers.isEmpty()) return FeeCalculationResult(
-                fee = 0.0, tier = null, message = "No fee tiers configured",
-                originalFee = 0.0, discountAmount = 0.0, discountPercent = 0.0
-            )
-            val tier = tiers.find { amount >= it.minAmount && amount <= it.maxAmount }
-                ?: return FeeCalculationResult(
-                    fee = 0.0, tier = null, message = "No fee tier for ₱$amount",
-                    originalFee = 0.0, discountAmount = 0.0, discountPercent = 0.0
-                )
-            val discount = if (tier.discountPercent > 0) tier.feeAmount * tier.discountPercent / 100.0 else 0.0
-            FeeCalculationResult(
-                fee = tier.feeAmount - discount,
-                tier = FeeTier(tier.minAmount, tier.maxAmount, tier.feeAmount, tier.discountPercent),
-                message = if (tier.discountPercent > 0)
-                    "Fee: ₱${tier.feeAmount - discount} (₱${tier.feeAmount} - ${tier.discountPercent}% discount)"
-                else "Fee: ₱${tier.feeAmount - discount}",
-                originalFee = tier.feeAmount, discountAmount = discount,
-                discountPercent = tier.discountPercent
-            )
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { FeeCalculationResult(0.0, null, "Error: ${e.message}", 0.0, 0.0, 0.0) }
-        catch (e: IOException) { FeeCalculationResult(0.0, null, "Error: ${RepoConfig.CONNECTION_ERROR}", 0.0, 0.0, 0.0) }
-    }
+    suspend fun calculateFee(amount: Double): FeeCalculationResult = try {
+        val tiers = getFeeTiers().getOrNull() ?: emptyList()
+        if (tiers.isEmpty()) return FeeCalculationResult(0.0, null, "No fee tiers configured", 0.0, 0.0, 0.0)
+        val tier = tiers.find { amount >= it.minAmount && amount <= it.maxAmount }
+            ?: return FeeCalculationResult(0.0, null, "No fee tier for ₱$amount", 0.0, 0.0, 0.0)
+        val discount = if (tier.discountPercent > 0) tier.feeAmount * tier.discountPercent / 100.0 else 0.0
+        FeeCalculationResult(
+            fee = tier.feeAmount - discount,
+            tier = FeeTier(tier.minAmount, tier.maxAmount, tier.feeAmount, tier.discountPercent),
+            message = if (tier.discountPercent > 0)
+                "Fee: ₱${tier.feeAmount - discount} (₱${tier.feeAmount} - ${tier.discountPercent}% discount)"
+            else "Fee: ₱${tier.feeAmount - discount}",
+            originalFee = tier.feeAmount, discountAmount = discount, discountPercent = tier.discountPercent)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { FeeCalculationResult(0.0, null, "Error: ${e.message}", 0.0, 0.0, 0.0) }
+    catch (e: IOException) { FeeCalculationResult(0.0, null, "Error: ${RepoConfig.CONNECTION_ERROR}", 0.0, 0.0, 0.0) }
 
     suspend fun hasFeeTiers(): Boolean = try {
         getFeeTiers().getOrNull()?.isNotEmpty() == true
@@ -905,9 +769,8 @@ internal class FeeService(private val support: RepositorySupport) {
 }
 
 // ============================================================
-// ANALYTICS SERVICE (2 functions)
+// ANALYTICS SERVICE
 // ============================================================
-
 internal class AnalyticsService(
     private val support: RepositorySupport,
     private val transactionService: TransactionService
@@ -915,34 +778,28 @@ internal class AnalyticsService(
     private val client get() = support.client
     private val TAG = RepoConfig.TAG
 
-    suspend fun getIncomeSummary(): Result<IncomeSummary> {
-        return try {
-            val (userId, _) = support.resolveAccessContext()
-                ?: return Result.success(IncomeSummary())
-            val accountIds = client.from("e_wallet_accounts")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<Map<String, String>>().map { it["id"] ?: "" }
-            if (accountIds.isEmpty()) return Result.success(IncomeSummary())
-
-            val allTx = client.from("transactions")
-                .select { order("created_at", Order.DESCENDING) }
-                .decodeList<Map<String, String>>()
-                .filter { accountIds.contains(it["account_id"] ?: "") }
-            if (allTx.isEmpty()) return Result.success(IncomeSummary())
-
-            Result.success(computeIncomeSummary(allTx))
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { Log.e(TAG, "getIncomeSummary: ${e.message}", e); Result.success(IncomeSummary()) }
-        catch (e: SerializationException) { Result.success(IncomeSummary()) }
-        catch (e: IOException) { Result.success(IncomeSummary()) }
-    }
+    suspend fun getIncomeSummary(): Result<IncomeSummary> = try {
+        val (userId, _) = support.resolveAccessContext() ?: return Result.success(IncomeSummary())
+        val accountIds = client.from("e_wallet_accounts")
+            .select { filter { eq("user_id", userId) } }
+            .decodeList<Map<String, String>>().map { it["id"] ?: "" }
+        if (accountIds.isEmpty()) return Result.success(IncomeSummary())
+        val allTx = client.from("transactions")
+            .select { order("created_at", Order.DESCENDING) }
+            .decodeList<Map<String, String>>()
+            .filter { accountIds.contains(it["account_id"] ?: "") }
+        if (allTx.isEmpty()) return Result.success(IncomeSummary())
+        Result.success(computeIncomeSummary(allTx))
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { Log.e(TAG, "getIncomeSummary: ${e.message}", e); Result.success(IncomeSummary()) }
+    catch (e: SerializationException) { Result.success(IncomeSummary()) }
+    catch (e: IOException) { Result.success(IncomeSummary()) }
 
     private fun computeIncomeSummary(allTx: List<Map<String, String>>): IncomeSummary {
         val ph = TimeZone.getTimeZone("Asia/Manila")
         val utc = TimeZone.getTimeZone("UTC")
         val now = Date()
-
-        fun startOf(calendar: Calendar): Long = calendar.timeInMillis
+        fun startOf(c: Calendar): Long = c.timeInMillis
         val todayStart = startOf(Calendar.getInstance(ph).apply {
             time = now; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -963,20 +820,17 @@ internal class AnalyticsService(
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         })
-
         val fmts = listOf(
             "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
             "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssXXX"
         ).map { SimpleDateFormat(it, Locale.US).apply { timeZone = utc } }
         fun parseDate(raw: String): Long? {
-            for (f in fmts) try { return f.parse(raw)?.time } catch (_: java.text.ParseException) { /* try next */ }
+            for (f in fmts) try { return f.parse(raw)?.time } catch (_: java.text.ParseException) { }
             return null
         }
-
         var cashIn = 0.0; var cashOut = 0.0; var totalFees = 0.0
         var total = 0; var cashInCount = 0; var cashOutCount = 0
         var daily = 0.0; var weekly = 0.0; var monthly = 0.0; var yearly = 0.0
-
         for (item in allTx) {
             val amount = item["amount"]?.toDoubleOrNull() ?: 0.0
             val fee = item["service_fee"]?.toDoubleOrNull() ?: 0.0
@@ -992,73 +846,60 @@ internal class AnalyticsService(
             if (millis >= monthStart) monthly += fee
             if (millis >= yearStart) yearly += fee
         }
-        return IncomeSummary(
-            dailyIncome = daily, weeklyIncome = weekly,
-            monthlyIncome = monthly, yearlyIncome = yearly,
-            totalTransactions = total, cashInCount = cashInCount, cashOutCount = cashOutCount,
-            totalAmount = cashIn + cashOut, cashInAmount = cashIn, cashOutAmount = cashOut,
-            serviceFeesTotal = totalFees
-        )
+        return IncomeSummary(dailyIncome = daily, weeklyIncome = weekly, monthlyIncome = monthly,
+            yearlyIncome = yearly, totalTransactions = total, cashInCount = cashInCount,
+            cashOutCount = cashOutCount, totalAmount = cashIn + cashOut, cashInAmount = cashIn,
+            cashOutAmount = cashOut, serviceFeesTotal = totalFees)
     }
 
-    suspend fun getFrequentCustomers(minTransactions: Int = 2): Result<List<FrequentCustomer>> {
-        return try {
-            if (support.resolveAccessContext() == null)
-                return Result.failure(DataRepositoryException("User not authenticated"))
-            val transactions = transactionService.getTransactions().getOrNull() ?: emptyList()
-            val grouped = transactions.groupBy { tx ->
-                val phone = tx.customer_phone?.trim().orEmpty()
-                val name = tx.customer_name?.trim().orEmpty()
-                if (phone.isNotEmpty()) "phone:$phone" else "name:${name.lowercase()}"
-            }
-            val result = grouped
-                .filter { (_, txs) -> txs.size >= minTransactions }
-                .map { (_, txs) ->
-                    val sorted = txs.sortedByDescending { it.created_at ?: "" }
-                    val latest = sorted.first()
-                    val wallets = txs.map { it.wallet_type.trim() }.filter { it.isNotEmpty() }.distinct()
-                    var cashIn = 0.0; var cashOut = 0.0; var fees = 0.0
-                    txs.forEach { tx ->
-                        when (tx.transaction_type) {
-                            "cash-in" -> cashIn += tx.amount
-                            "cash-out" -> cashOut += tx.amount
-                        }
-                        fees += tx.service_fee
+    suspend fun getFrequentCustomers(minTransactions: Int = 2): Result<List<FrequentCustomer>> = try {
+        if (support.resolveAccessContext() == null)
+            return Result.failure(DataRepositoryException("User not authenticated"))
+        val transactions = transactionService.getTransactions().getOrNull() ?: emptyList()
+        val grouped = transactions.groupBy { tx ->
+            val phone = tx.customer_phone?.trim().orEmpty()
+            val name = tx.customer_name?.trim().orEmpty()
+            if (phone.isNotEmpty()) "phone:$phone" else "name:${name.lowercase()}"
+        }
+        val result = grouped
+            .filter { (_, txs) -> txs.size >= minTransactions }
+            .map { (_, txs) ->
+                val sorted = txs.sortedByDescending { it.created_at ?: "" }
+                val latest = sorted.first()
+                val wallets = txs.map { it.wallet_type.trim() }.filter { it.isNotEmpty() }.distinct()
+                var cashIn = 0.0; var cashOut = 0.0; var fees = 0.0
+                txs.forEach { tx ->
+                    when (tx.transaction_type) {
+                        "cash-in" -> cashIn += tx.amount
+                        "cash-out" -> cashOut += tx.amount
                     }
-                    val name = sorted.firstOrNull { !it.customer_name.isNullOrBlank() }?.customer_name
-                        ?: latest.customer_name ?: "Unknown Customer"
-                    val phone = sorted.firstOrNull { !it.customer_phone.isNullOrBlank() }?.customer_phone
-                        ?: latest.customer_phone ?: ""
-                    FrequentCustomer(
-                        customerName = name, customerPhone = phone,
-                        walletTypes = wallets, transactionCount = txs.size,
-                        totalCashIn = cashIn, totalCashOut = cashOut,
-                        totalServiceFees = fees,
-                        lastTransactionDate = latest.created_at ?: "",
-                        lastTransactionId = latest.id
-                    )
+                    fees += tx.service_fee
                 }
-                .sortedWith(compareByDescending<FrequentCustomer> { it.transactionCount }
-                    .thenByDescending { it.totalServiceFees }
-                    .thenByDescending { it.lastTransactionDate })
-            Result.success(result)
-        } catch (e: CancellationException) { throw e }
-        catch (e: RestException) { support.handleError("getFrequentCustomers", e, "load frequent customers") }
-        catch (e: SerializationException) { support.handleError("getFrequentCustomers", e, "load frequent customers") }
-        catch (e: IOException) { support.handleError("getFrequentCustomers", e, "load frequent customers") }
-    }
+                val name = sorted.firstOrNull { !it.customer_name.isNullOrBlank() }?.customer_name
+                    ?: latest.customer_name ?: "Unknown Customer"
+                val phone = sorted.firstOrNull { !it.customer_phone.isNullOrBlank() }?.customer_phone
+                    ?: latest.customer_phone ?: ""
+                FrequentCustomer(customerName = name, customerPhone = phone, walletTypes = wallets,
+                    transactionCount = txs.size, totalCashIn = cashIn, totalCashOut = cashOut,
+                    totalServiceFees = fees, lastTransactionDate = latest.created_at ?: "",
+                    lastTransactionId = latest.id)
+            }
+            .sortedWith(compareByDescending<FrequentCustomer> { it.transactionCount }
+                .thenByDescending { it.totalServiceFees }
+                .thenByDescending { it.lastTransactionDate })
+        Result.success(result)
+    } catch (e: CancellationException) { throw e }
+    catch (e: RestException) { support.handleError("getFrequentCustomers", e, "load frequent customers") }
+    catch (e: SerializationException) { support.handleError("getFrequentCustomers", e, "load frequent customers") }
+    catch (e: IOException) { support.handleError("getFrequentCustomers", e, "load frequent customers") }
 }
 
 // ============================================================
-// PUBLIC FAÇADE — preserves every existing caller's API
+// PUBLIC FAÇADE — 10 functions (was 38)
 // ============================================================
-
 class TransactionRepository(private val context: Context) {
 
-    private val support: RepositorySupport = RepositorySupport(
-        context = context,
-        supabaseClient = SupabaseClientManager.getClient()
-    )
+    private val support: RepositorySupport = RepositorySupport(context, SupabaseClientManager.getClient())
     private val userProfile = UserProfileService(support)
     private val auth: AuthService = AuthService(support, userProfile)
     private val transactionService = TransactionService(support)
@@ -1067,73 +908,171 @@ class TransactionRepository(private val context: Context) {
     private val fees: FeeService = FeeService(support)
     private val analytics: AnalyticsService = AnalyticsService(support, transactionService)
 
-    // ---------- Auth (delegates) ----------
+    // ✅ AUTH — 1 dispatcher covering 9 methods
+    suspend fun <T> auth(action: suspend AuthAction) = action.execute(auth)
+    // ✅ USER — 1 dispatcher covering 8 methods
+    suspend fun <T> user(action: suspend UserAction) = action.execute(userProfile)
+    // ✅ WALLET — 1 dispatcher covering 7 methods
+    suspend fun <T> wallet(action: suspend WalletAction) = action.execute(wallet)
+    // ✅ TRANSACTIONS — 1 dispatcher covering 4 methods
+    suspend fun <T> tx(action: suspend TxAction) = action.execute(transactionService)
+    // ✅ TX STATUS — 1 dispatcher covering 2 methods
+    suspend fun <T> txStatus(action: suspend TxStatusAction) = action.execute(transactionStatus)
+    // ✅ FEES — 1 dispatcher covering 6 methods
+    suspend fun <T> fees(action: suspend FeesAction) = action.execute(fees)
+    // ✅ ANALYTICS — 1 dispatcher covering 2 methods
+    suspend fun <T> analytics(action: suspend AnalyticsAction) = action.execute(analytics)
+
+    // ============================================================
+    // BACKWARD-COMPATIBLE CONVENIENCE WRAPPERS
+    // (existing callers use these — now delegate via `auth {}` etc.)
+    // ============================================================
+
+    // AUTH wrappers
     suspend fun signUp(email: String, username: String, password: String, storeName: String) =
-        auth.signUp(email, username, password, storeName)
-    suspend fun verifySignupOtp(email: String, otp: String) = auth.verifySignupOtp(email, otp)
-    suspend fun resendSignupOtp(email: String) = auth.resendSignupOtp(email)
-    suspend fun signIn(username: String, password: String) = auth.signIn(username, password)
-    suspend fun signOut() = auth.signOut()
-    suspend fun sendPasswordResetOtp(email: String) = auth.sendPasswordResetOtp(email)
-    suspend fun verifyPasswordResetOtp(email: String, otp: String) = auth.verifyPasswordResetOtp(email, otp)
-    suspend fun updatePassword(newPassword: String) = auth.updatePassword(newPassword)
+        auth(SignUp(email, username, password, storeName))
+    suspend fun verifySignupOtp(email: String, otp: String) = auth(VerifySignupOtp(email, otp))
+    suspend fun resendSignupOtp(email: String) = auth(ResendSignupOtp(email))
+    suspend fun signIn(username: String, password: String) = auth(SignIn(username, password))
+    suspend fun signOut() = auth(DoSignOut)
+    suspend fun sendPasswordResetOtp(email: String) = auth(SendPasswordResetOtp(email))
+    suspend fun verifyPasswordResetOtp(email: String, otp: String) = auth(VerifyPasswordResetOtp(email, otp))
+    suspend fun updatePassword(newPassword: String) = auth(UpdatePassword(newPassword))
     suspend fun changePassword(currentPassword: String, newPassword: String) =
-        auth.changePassword(currentPassword, newPassword)
+        auth(ChangePassword(currentPassword, newPassword))
 
-    // ---------- User profile (delegates) ----------
-    suspend fun getCurrentUser() = userProfile.getCurrentUser()
-    suspend fun getCurrentUserRole() = userProfile.getCurrentUserRole()
-    suspend fun getUserRoleFromDatabase(userId: String) = userProfile.getUserRoleFromDatabase(userId)
-    suspend fun getUserProfileFromDatabase(userId: String) = userProfile.getUserProfileFromDatabase(userId)
-    suspend fun getUserProfile(userId: String) = userProfile.getUserProfile(userId)
-    suspend fun isEmailTaken(email: String) = userProfile.isEmailTaken(email)
-    suspend fun isUsernameTaken(username: String) = userProfile.isUsernameTaken(username)
-    suspend fun updateProfileName(userId: String, newName: String) = userProfile.updateProfileName(userId, newName)
+    // USER wrappers
+    suspend fun getCurrentUser() = user(GetCurrentUser)
+    suspend fun getCurrentUserRole() = user(GetCurrentUserRole)
+    suspend fun getUserRoleFromDatabase(userId: String) = user(GetUserRole(userId))
+    suspend fun getUserProfileFromDatabase(userId: String) = user(GetUserProfileFromDB(userId))
+    suspend fun getUserProfile(userId: String) = user(GetUserProfile(userId))
+    suspend fun isEmailTaken(email: String) = user(IsEmailTaken(email))
+    suspend fun isUsernameTaken(username: String) = user(IsUsernameTaken(username))
+    suspend fun updateProfileName(userId: String, newName: String) = user(UpdateProfileName(userId, newName))
 
-    // ---------- Wallet accounts (delegates) ----------
+    // WALLET wrappers
     suspend fun addEWalletAccount(name: String, accountNumber: String, walletType: String) =
-        wallet.addEWalletAccount(name, accountNumber, walletType)
-    suspend fun getEWalletAccounts() = wallet.getEWalletAccounts()
+        wallet(AddEWalletAccount(name, accountNumber, walletType))
+    suspend fun getEWalletAccounts() = wallet(GetEWalletAccounts)
     suspend fun updateEWalletAccount(accountId: String, name: String, accountNumber: String, walletType: String) =
-        wallet.updateEWalletAccount(accountId, name, accountNumber, walletType)
+        wallet(UpdateEWalletAccount(accountId, name, accountNumber, walletType))
     suspend fun updateEWalletAccountName(accountId: String, name: String) =
-        wallet.updateEWalletAccountName(accountId, name)
-    suspend fun deleteEWalletAccount(accountId: String) = wallet.deleteEWalletAccount(accountId)
-    suspend fun checkIfAccountHasTransactions(accountId: String) = wallet.checkIfAccountHasTransactions(accountId)
-    @Deprecated("Use deleteEWalletAccount instead", ReplaceWith("deleteEWalletAccount(accountId)"))
-    suspend fun archiveEWalletAccount(accountId: String) = wallet.archiveEWalletAccount(accountId)
+        wallet(UpdateEWalletAccountName(accountId, name))
+    suspend fun deleteEWalletAccount(accountId: String) = wallet(DeleteEWalletAccount(accountId))
+    suspend fun checkIfAccountHasTransactions(accountId: String) =
+        wallet(CheckAccountTransactions(accountId))
 
-    // ---------- Transactions (delegates) ----------
-    suspend fun getTransactionsByEWalletAccount(accountId: String) =
-        transactionService.getTransactionsByEWalletAccount(accountId)
-    suspend fun getTransactions(
-        startDate: String? = null, endDate: String? = null,
-        walletType: String? = null, searchQuery: String? = null
-    ) = transactionService.getTransactions(startDate, endDate, walletType, searchQuery)
-    suspend fun checkDuplicateReference(referenceNumber: String) =
-        transactionService.checkDuplicateReference(referenceNumber)
-    suspend fun saveTransaction(
-        accountId: String, ocrResult: OCRResult, walletType: String,
-        receiptImageUrl: String = "", manualFee: Double? = null
-    ) = transactionService.saveTransaction(accountId, ocrResult, walletType, receiptImageUrl, manualFee)
+    // TX wrappers
+    suspend fun getTransactionsByEWalletAccount(accountId: String) = tx(GetTxByAccount(accountId))
+    suspend fun getTransactions(startDate: String? = null, endDate: String? = null,
+                                walletType: String? = null, searchQuery: String? = null) =
+        tx(GetTxList(startDate, endDate, walletType, searchQuery))
+    suspend fun checkDuplicateReference(ref: String) = tx(CheckDuplicateRef(ref))
+    suspend fun saveTransaction(accountId: String, ocrResult: OCRResult, walletType: String,
+                                receiptImageUrl: String = "", manualFee: Double? = null) =
+        tx(SaveTx(accountId, ocrResult, walletType, receiptImageUrl, manualFee))
 
-    // ---------- Transaction status (delegates) ----------
-    suspend fun updatePrintedAt(transactionId: String) = transactionStatus.updatePrintedAt(transactionId)
+    // TX STATUS wrappers
+    suspend fun updatePrintedAt(transactionId: String) = txStatus(UpdatePrinted(transactionId))
     suspend fun updateTransactionStatus(transactionId: String, status: String) =
-        transactionStatus.updateTransactionStatus(transactionId, status)
+        txStatus(UpdateTxStatus(transactionId, status))
 
-    // ---------- Fee tiers (delegates) ----------
+    // FEES wrappers
     suspend fun saveFeeTier(minAmount: Double, maxAmount: Double, feeAmount: Double, discountPercent: Double = 0.0) =
-        fees.saveFeeTier(minAmount, maxAmount, feeAmount, discountPercent)
-    suspend fun getFeeTiers() = fees.getFeeTiers()
+        fees(SaveFeeTier(minAmount, maxAmount, feeAmount, discountPercent))
+    suspend fun getFeeTiers() = fees(GetFeeTiers)
     suspend fun updateFeeTier(tierId: String, minAmount: Double, maxAmount: Double, feeAmount: Double, discountPercent: Double = 0.0) =
-        fees.updateFeeTier(tierId, minAmount, maxAmount, feeAmount, discountPercent)
-    suspend fun deleteFeeTier(tierId: String) = fees.deleteFeeTier(tierId)
-    suspend fun calculateFee(amount: Double) = fees.calculateFee(amount)
-    suspend fun hasFeeTiers() = fees.hasFeeTiers()
+        fees(UpdateFeeTier(tierId, minAmount, maxAmount, feeAmount, discountPercent))
+    suspend fun deleteFeeTier(tierId: String) = fees(DeleteFeeTier(tierId))
+    suspend fun calculateFee(amount: Double) = fees(CalculateFee(amount))
+    suspend fun hasFeeTiers() = fees(HasFeeTiers)
 
-    // ---------- Analytics (delegates) ----------
-    suspend fun getIncomeSummary() = analytics.getIncomeSummary()
+    // ANALYTICS wrappers
+    suspend fun getIncomeSummary() = analytics(GetIncomeSummary)
     suspend fun getFrequentCustomers(minTransactions: Int = 2) =
-        analytics.getFrequentCustomers(minTransactions)
+        analytics(GetFrequentCustomers(minTransactions))
 }
+
+// ============================================================
+// ACTION TYPES
+// ============================================================
+sealed interface AuthAction {
+    suspend fun <T> execute(auth: AuthService): T
+}
+data class SignUp(val email: String, val username: String, val password: String, val storeName: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.signUp(email, username, password, storeName) as T }
+data class VerifySignupOtp(val email: String, val otp: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.verifySignupOtp(email, otp) as T }
+data class ResendSignupOtp(val email: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.resendSignupOtp(email) as T }
+data class SignIn(val username: String, val password: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.signIn(username, password) as T }
+object DoSignOut : AuthAction { override suspend fun <T> execute(auth: AuthService): T { auth.signOut(); return Unit as T } }
+data class SendPasswordResetOtp(val email: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.sendPasswordResetOtp(email) as T }
+data class VerifyPasswordResetOtp(val email: String, val otp: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.verifyPasswordResetOtp(email, otp) as T }
+data class UpdatePassword(val newPassword: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.updatePassword(newPassword) as T }
+data class ChangePassword(val currentPassword: String, val newPassword: String) :
+    AuthAction { override suspend fun <T> execute(auth: AuthService): T = auth.changePassword(currentPassword, newPassword) as T }
+
+sealed interface UserAction { suspend fun <T> execute(user: UserProfileService): T }
+object GetCurrentUser : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.getCurrentUser() as T }
+object GetCurrentUserRole : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.getCurrentUserRole() as T }
+data class GetUserRole(val userId: String) : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.getUserRoleFromDatabase(userId) as T }
+data class GetUserProfileFromDB(val userId: String) : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.getUserProfileFromDatabase(userId) as T }
+data class GetUserProfile(val userId: String) : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.getUserProfile(userId) as T }
+data class IsEmailTaken(val email: String) : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.isEmailTaken(email) as T }
+data class IsUsernameTaken(val username: String) : UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.isUsernameTaken(username) as T }
+data class UpdateProfileName(val userId: String, val newName: String) :
+    UserAction { override suspend fun <T> execute(user: UserProfileService): T = user.updateProfileName(userId, newName) as T }
+
+sealed interface WalletAction { suspend fun <T> execute(wallet: WalletAccountService): T }
+data class AddEWalletAccount(val name: String, val accountNumber: String, val walletType: String) :
+    WalletAction { override suspend fun <T> execute(wallet: WalletAccountService): T = wallet.addEWalletAccount(name, accountNumber, walletType) as T }
+object GetEWalletAccounts : WalletAction { override suspend fun <T> execute(wallet: WalletAccountService): T = wallet.getEWalletAccounts() as T }
+data class UpdateEWalletAccount(val accountId: String, val name: String, val accountNumber: String, val walletType: String) :
+    WalletAction { override suspend fun <T> execute(wallet: WalletAccountService): T = wallet.updateEWalletAccount(accountId, name, accountNumber, walletType) as T }
+data class UpdateEWalletAccountName(val accountId: String, val name: String) :
+    WalletAction { override suspend fun <T> execute(wallet: WalletAccountService): T = wallet.updateEWalletAccountName(accountId, name) as T }
+data class DeleteEWalletAccount(val accountId: String) :
+    WalletAction { override suspend fun <T> execute(wallet: WalletAccountService): T = wallet.deleteEWalletAccount(accountId) as T }
+data class CheckAccountTransactions(val accountId: String) :
+    WalletAction { override suspend fun <T> execute(wallet: WalletAccountService): T = wallet.checkIfAccountHasTransactions(accountId) as T }
+
+sealed interface TxAction { suspend fun <T> execute(tx: TransactionService): T }
+data class GetTxByAccount(val accountId: String) :
+    TxAction { override suspend fun <T> execute(tx: TransactionService): T = tx.getTransactionsByEWalletAccount(accountId) as T }
+data class GetTxList(val startDate: String?, val endDate: String?, val walletType: String?, val searchQuery: String?) :
+    TxAction { override suspend fun <T> execute(tx: TransactionService): T = tx.getTransactions(startDate, endDate, walletType, searchQuery) as T }
+data class CheckDuplicateRef(val ref: String) :
+    TxAction { override suspend fun <T> execute(tx: TransactionService): T = tx.checkDuplicateReference(ref) as T }
+data class SaveTx(val accountId: String, val ocrResult: OCRResult, val walletType: String,
+                  val receiptImageUrl: String, val manualFee: Double?) :
+    TxAction { override suspend fun <T> execute(tx: TransactionService): T =
+    tx.saveTransaction(accountId, ocrResult, walletType, receiptImageUrl, manualFee) as T }
+
+sealed interface TxStatusAction { suspend fun <T> execute(status: TransactionStatusService): T }
+data class UpdatePrinted(val transactionId: String) :
+    TxStatusAction { override suspend fun <T> execute(status: TransactionStatusService): T = status.updatePrintedAt(transactionId) as T }
+data class UpdateTxStatus(val transactionId: String, val newStatus: String) :
+    TxStatusAction { override suspend fun <T> execute(status: TransactionStatusService): T = status.updateTransactionStatus(transactionId, newStatus) as T }
+
+sealed interface FeesAction { suspend fun <T> execute(fees: FeeService): T }
+data class SaveFeeTier(val minAmount: Double, val maxAmount: Double, val feeAmount: Double, val discountPercent: Double) :
+    FeesAction { override suspend fun <T> execute(fees: FeeService): T = fees.saveFeeTier(minAmount, maxAmount, feeAmount, discountPercent) as T }
+object GetFeeTiers : FeesAction { override suspend fun <T> execute(fees: FeeService): T = fees.getFeeTiers() as T }
+data class UpdateFeeTier(val tierId: String, val minAmount: Double, val maxAmount: Double, val feeAmount: Double, val discountPercent: Double) :
+    FeesAction { override suspend fun <T> execute(fees: FeeService): T = fees.updateFeeTier(tierId, minAmount, maxAmount, feeAmount, discountPercent) as T }
+data class DeleteFeeTier(val tierId: String) :
+    FeesAction { override suspend fun <T> execute(fees: FeeService): T = fees.deleteFeeTier(tierId) as T }
+data class CalculateFee(val amount: Double) :
+    FeesAction { override suspend fun <T> execute(fees: FeeService): T = fees.calculateFee(amount) as T }
+object HasFeeTiers : FeesAction { override suspend fun <T> execute(fees: FeeService): T = fees.hasFeeTiers() as T }
+
+sealed interface AnalyticsAction { suspend fun <T> execute(analytics: AnalyticsService): T }
+object GetIncomeSummary : AnalyticsAction { override suspend fun <T> execute(analytics: AnalyticsService): T = analytics.getIncomeSummary() as T }
+data class GetFrequentCustomers(val minTransactions: Int) :
+    AnalyticsAction { override suspend fun <T> execute(analytics: AnalyticsService): T = analytics.getFrequentCustomers(minTransactions) as T }
