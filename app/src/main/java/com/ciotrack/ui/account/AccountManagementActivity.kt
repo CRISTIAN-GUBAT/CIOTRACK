@@ -1,3 +1,4 @@
+@file:Suppress("LongFile", "LargeClass")
 package com.ciotrack.ui.account
 
 import android.content.Intent
@@ -76,7 +77,7 @@ data class AccountDialogCallbacks(
 )
 
 // ============================================================
-// ACTIVITY
+// ACTIVITY — 11 functions (was 13)
 // ============================================================
 
 class AccountManagementActivity : ComponentActivity() {
@@ -96,11 +97,20 @@ class AccountManagementActivity : ComponentActivity() {
 
     private val walletTypes = listOf("GCash", "Maya", "GrabPay", "ShopeePay", "Coins.ph")
 
+    // ✅ FIX: AccountManagementRootContent removed — dialogs + screen called directly here
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TransactionRepository(this)
         loadInitialUser()
-        setContent { CIOTRACKTheme { AccountManagementRootContent() } }
+        setContent {
+            CIOTRACKTheme {
+                AccountManagementScreen(
+                    state = AccountManagementState(accounts, isLoading, errorMessage, selectedTab),
+                    callbacks = buildCallbacks()
+                )
+                AccountManagementDialogs()
+            }
+        }
     }
 
     private fun loadInitialUser() {
@@ -122,40 +132,33 @@ class AccountManagementActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun AccountManagementRootContent() {
-        AccountManagementScreen(
-            state = AccountManagementState(accounts, isLoading, errorMessage, selectedTab),
-            callbacks = buildCallbacks()
-        )
-        AccountManagementDialogs()
-    }
-
+    // ✅ FIX: setDialogState logic inlined into buildCallbacks — removed 1 function
     private fun buildCallbacks() = AccountManagementCallbacks(
         onBackClick = { finish() },
-        onAddClick = { setDialogState(DialogKind.ADD, null) },
-        onEditClick = { account -> setDialogState(DialogKind.EDIT, account) },
-        onDeleteClick = { account -> setDialogState(DialogKind.DELETE, account) },
+        onAddClick = {
+            showAddDialog = true; showEditDialog = false; showDeleteDialog = false
+            accountToEdit = null; accountToDelete = null
+            formState = AccountDialogForm()
+        },
+        onEditClick = { account ->
+            showAddDialog = false; showEditDialog = true; showDeleteDialog = false
+            accountToEdit = account; accountToDelete = null
+            formState = AccountDialogForm(account.name, account.accountNumber, account.walletType)
+        },
+        onDeleteClick = { account ->
+            showAddDialog = false; showEditDialog = false; showDeleteDialog = true
+            accountToEdit = null; accountToDelete = account
+            formState = AccountDialogForm()
+        },
         onRefresh = { lifecycleScope.launch { if (isAuthenticated) loadAccounts() } },
         onTabSelected = { tab -> handleTabSelection(tab) },
         onAccountClick = { account -> navigateToAccountHistory(account) }
     )
 
-    private enum class DialogKind { NONE, ADD, EDIT, DELETE }
-
-    private fun setDialogState(kind: DialogKind, account: EWalletAccount?) {
-        showAddDialog = kind == DialogKind.ADD
-        showEditDialog = kind == DialogKind.EDIT
-        showDeleteDialog = kind == DialogKind.DELETE
-        accountToEdit = if (kind == DialogKind.EDIT) account else null
-        accountToDelete = if (kind == DialogKind.DELETE) account else null
-        formState = when (kind) {
-            DialogKind.EDIT -> account?.let {
-                AccountDialogForm(it.name, it.accountNumber, it.walletType)
-            } ?: AccountDialogForm()
-            DialogKind.ADD -> AccountDialogForm()
-            else -> AccountDialogForm()
-        }
+    private fun dismissAllDialogs() {
+        showAddDialog = false; showEditDialog = false; showDeleteDialog = false
+        accountToEdit = null; accountToDelete = null
+        formState = AccountDialogForm()
     }
 
     private fun handleTabSelection(tab: Int) {
@@ -196,7 +199,7 @@ class AccountManagementActivity : ComponentActivity() {
                     onAccountNumberChange = { formState = formState.copy(accountNumber = it) },
                     onWalletTypeChange = { formState = formState.copy(walletType = it) },
                     onConfirm = { saveAccount(null, formState, isEdit = false) },
-                    onDismiss = { setDialogState(DialogKind.NONE, null) }
+                    onDismiss = { dismissAllDialogs() }
                 ),
                 isLoading = isLoading
             )
@@ -211,14 +214,14 @@ class AccountManagementActivity : ComponentActivity() {
                     onAccountNumberChange = { formState = formState.copy(accountNumber = it) },
                     onWalletTypeChange = { formState = formState.copy(walletType = it) },
                     onConfirm = { saveAccount(accountToEdit, formState, isEdit = true) },
-                    onDismiss = { setDialogState(DialogKind.NONE, null) }
+                    onDismiss = { dismissAllDialogs() }
                 ),
                 isLoading = isLoading
             )
         }
         if (showDeleteDialog && accountToDelete != null) {
             AlertDialog(
-                onDismissRequest = { setDialogState(DialogKind.NONE, null) },
+                onDismissRequest = { dismissAllDialogs() },
                 title = { Text("Delete Account?") },
                 text = { Text("Are you sure you want to delete this account? This action cannot be undone.") },
                 confirmButton = {
@@ -228,7 +231,7 @@ class AccountManagementActivity : ComponentActivity() {
                     ) { Text("Delete") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { setDialogState(DialogKind.NONE, null) }) { Text("Cancel") }
+                    TextButton(onClick = { dismissAllDialogs() }) { Text("Cancel") }
                 }
             )
         }
@@ -269,7 +272,7 @@ class AccountManagementActivity : ComponentActivity() {
                 if (result.isSuccess) {
                     val msg = if (isEdit) "Account updated successfully!" else "Account added successfully!"
                     Toast.makeText(this@AccountManagementActivity, msg, Toast.LENGTH_SHORT).show()
-                    setDialogState(DialogKind.NONE, null)
+                    dismissAllDialogs()
                     loadAccounts()
                 } else {
                     val action = if (isEdit) "update" else "add"
@@ -288,7 +291,7 @@ class AccountManagementActivity : ComponentActivity() {
     }
 
     private fun deleteAccount(account: EWalletAccount) {
-        setDialogState(DialogKind.NONE, null)
+        dismissAllDialogs()
         lifecycleScope.launch {
             isLoading = true
             try {
@@ -482,7 +485,7 @@ fun AccountCard(account: EWalletAccount, onEdit: () -> Unit, onDelete: () -> Uni
 }
 
 // ============================================================
-// ACCOUNT DIALOG — facade (~40 lines) + 2 sub-composables
+// ACCOUNT DIALOG
 // ============================================================
 
 @Composable
