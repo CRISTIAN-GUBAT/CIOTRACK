@@ -43,6 +43,16 @@ class DataRepositoryException(
     cause: Throwable? = null
 ) : Exception(message, cause)
 
+// ✅ FIX: bundled input for buildTransactionJson (6 params → 1)
+private data class TransactionJsonInput(
+    val accountId: String,
+    val ocr: OCRResult,
+    val walletType: String,
+    val receiptImageUrl: String,
+    val fee: Double,
+    val parsedDate: String?
+)
+
 class TransactionRepository(private val context: Context) {
 
     companion object {
@@ -517,7 +527,6 @@ class TransactionRepository(private val context: Context) {
     catch (e: SerializationException) { false }
     catch (e: IOException) { false }
 
-    // ✅ FIX #1, #2: extracted parseOcrDateTimeForSave() — NO more `return@run` labels
     private fun parseOcrDateTimeForSave(rawDateTime: String): String? {
         if (rawDateTime.isEmpty()) return null
         val ph = TimeZone.getTimeZone("Asia/Manila")
@@ -541,7 +550,7 @@ class TransactionRepository(private val context: Context) {
         return null
     }
 
-    // ✅ FIX #3, #4: saveTransaction 79 → ~40 lines (flat, no nested lambdas)
+    // ✅ FIX: saveTransaction — passes TransactionJsonInput (1 arg) instead of 6
     suspend fun saveTransaction(
         accountId: String, ocrResult: OCRResult, walletType: String,
         receiptImageUrl: String = "", manualFee: Double? = null
@@ -556,8 +565,14 @@ class TransactionRepository(private val context: Context) {
 
             val fee = computeFee(ocrResult.amount, manualFee)
             val json = buildTransactionJson(
-                accountId, ocrResult, walletType, receiptImageUrl, fee,
-                parseOcrDateTimeForSave(ocrResult.dateTime)
+                TransactionJsonInput(
+                    accountId = accountId,
+                    ocr = ocrResult,
+                    walletType = walletType,
+                    receiptImageUrl = receiptImageUrl,
+                    fee = fee,
+                    parsedDate = parseOcrDateTimeForSave(ocrResult.dateTime)
+                )
             )
             val insert = postTransaction(token, json)
             val body = insert.bodyAsText()
@@ -586,10 +601,8 @@ class TransactionRepository(private val context: Context) {
         }
     }
 
-    private fun buildTransactionJson(
-        accountId: String, ocr: OCRResult, walletType: String,
-        receiptImageUrl: String, fee: Double, parsedDate: String?
-    ): String {
+    // ✅ FIX: 1 parameter (TransactionJsonInput) instead of 6
+    private fun buildTransactionJson(input: TransactionJsonInput): String {
         val nowUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())
@@ -597,17 +610,18 @@ class TransactionRepository(private val context: Context) {
             .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         return buildString {
             append("{")
-            append("\"account_id\":\"$accountId\",")
-            append("\"reference_number\":\"${esc(ocr.referenceNumber)}\",")
-            append("\"customer_name\":\"${esc(ocr.customerName)}\",")
-            append("\"customer_phone\":\"${esc(ocr.customerPhone)}\",")
-            append("\"amount\":${ocr.amount},")
-            append("\"service_fee\":$fee,")
-            append("\"transaction_type\":\"${esc(ocr.transactionType)}\",")
-            if (parsedDate != null) append("\"date_time\":\"$parsedDate\",") else append("\"date_time\":null,")
+            append("\"account_id\":\"${input.accountId}\",")
+            append("\"reference_number\":\"${esc(input.ocr.referenceNumber)}\",")
+            append("\"customer_name\":\"${esc(input.ocr.customerName)}\",")
+            append("\"customer_phone\":\"${esc(input.ocr.customerPhone)}\",")
+            append("\"amount\":${input.ocr.amount},")
+            append("\"service_fee\":${input.fee},")
+            append("\"transaction_type\":\"${esc(input.ocr.transactionType)}\",")
+            if (input.parsedDate != null) append("\"date_time\":\"${input.parsedDate}\",")
+            else append("\"date_time\":null,")
             append("\"is_delivered\":false,")
-            append("\"wallet_type\":\"$walletType\",")
-            append("\"receipt_image_url\":\"$receiptImageUrl\",")
+            append("\"wallet_type\":\"${input.walletType}\",")
+            append("\"receipt_image_url\":\"${input.receiptImageUrl}\",")
             append("\"status\":\"completed\",")
             append("\"printed_at\":null,")
             append("\"created_at\":\"$nowUtc\"")
@@ -842,7 +856,6 @@ class TransactionRepository(private val context: Context) {
     // INCOME SUMMARY
     // ============================================================
 
-    // ✅ FIX #5: getIncomeSummary 71 → ~40 lines (extracted computeIncomeSummary helper)
     suspend fun getIncomeSummary(): Result<IncomeSummary> {
         return try {
             val (userId, _) = resolveAccessContext()
@@ -865,7 +878,6 @@ class TransactionRepository(private val context: Context) {
         catch (e: IOException) { Result.success(IncomeSummary()) }
     }
 
-    // ✅ Extracted from getIncomeSummary — computes period boundaries + accumulators
     private fun computeIncomeSummary(allTx: List<Map<String, String>>): IncomeSummary {
         val ph = TimeZone.getTimeZone("Asia/Manila")
         val utc = TimeZone.getTimeZone("UTC")

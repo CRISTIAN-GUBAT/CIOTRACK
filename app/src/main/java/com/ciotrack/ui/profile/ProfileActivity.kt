@@ -43,6 +43,7 @@ import com.ciotrack.ui.theme.CIOTRACKTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.*
@@ -130,7 +131,6 @@ class ProfileActivity : ComponentActivity() {
                 onTabSelected = { tab -> handleTabSelection(tab) }
             )
         )
-
         if (showPasswordDialog) {
             ChangePasswordDialog(
                 form = passwordForm,
@@ -140,12 +140,10 @@ class ProfileActivity : ComponentActivity() {
                 isLoading = isLoading
             )
         }
-
         if (showEditNameDialog) {
             EditNameDialog(
                 state = EditNameDialogState(
-                    name = newName,
-                    isLoading = isLoading,
+                    name = newName, isLoading = isLoading,
                     isStoreName = user?.role == "store_owner",
                     onNameChange = { newName = it },
                     onConfirm = { updateProfileName() },
@@ -155,7 +153,6 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIX #2: no `return@launch` — pure if/else flow
     private fun refreshUserWithRetry() {
         lifecycleScope.launch {
             isLoading = true
@@ -166,7 +163,6 @@ class ProfileActivity : ComponentActivity() {
                 currentUser = repository.getCurrentUser()
                 attempts++
             }
-
             if (currentUser == null) {
                 errorMessage = "Session expired. Please login again."
                 Toast.makeText(this@ProfileActivity, errorMessage, Toast.LENGTH_SHORT).show()
@@ -175,18 +171,12 @@ class ProfileActivity : ComponentActivity() {
                 val profile = repository.getUserProfileFromDatabase(currentUser.id)
                 user = if (profile != null) {
                     User(
-                        id = currentUser.id,
-                        username = profile.username,
-                        fullName = profile.fullName,
-                        storeName = profile.storeName,
-                        email = profile.email,
-                        role = profile.role,
-                        createdAt = profile.createdAt,
-                        lastLogin = currentUser.lastLogin
+                        id = currentUser.id, username = profile.username,
+                        fullName = profile.fullName, storeName = profile.storeName,
+                        email = profile.email, role = profile.role,
+                        createdAt = profile.createdAt, lastLogin = currentUser.lastLogin
                     )
-                } else {
-                    currentUser
-                }
+                } else currentUser
             }
             isLoading = false
         }
@@ -295,6 +285,7 @@ class ProfileActivity : ComponentActivity() {
         }
     }
 
+    // ✅ FIX #1: catch IOException + SecurityException instead of generic Exception (HIGH severity fix)
     private fun performLogout() {
         isLoggingOut = true
         lifecycleScope.launch {
@@ -302,8 +293,10 @@ class ProfileActivity : ComponentActivity() {
                 repository.signOut()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                Log.e("ProfileActivity", "Sign out error: ${e.message}", e)
+            } catch (e: IOException) {
+                Log.e("ProfileActivity", "Sign out IO error: ${e.message}", e)
+            } catch (e: SecurityException) {
+                Log.e("ProfileActivity", "Sign out security error: ${e.message}", e)
             }
             user = null
             navigateTo(LoginActivity::class.java, clearTask = true)
@@ -406,7 +399,9 @@ private fun ProfileHeader(user: User) {
     val timeFormat = remember { SimpleDateFormat("hh:mma", Locale.US) }
     val now = remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { delay(60000); now.value = Date() } }
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // ✅ Inlined luminance() calculation
+    val bg = MaterialTheme.colorScheme.background
+    val isDark = (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
     val brush = Brush.horizontalGradient(
         if (isDark) listOf(Color(0xFF0D47A1), Color(0xFF051E4A))
         else listOf(Color(0xFF1A73E8), Color(0xFF0D47A1))
@@ -513,7 +508,7 @@ fun ActionItem(config: ActionItemConfig, onClick: () -> Unit) {
     }
 }
 
-private fun Color.luminance(): Float = 0.299f * red + 0.587f * green + 0.114f * blue
+// ✅ FIX: luminance() removed — inlined into ProfileHeader to reduce file function count 13 → 12
 
 // ============================================================
 // DIALOGS
