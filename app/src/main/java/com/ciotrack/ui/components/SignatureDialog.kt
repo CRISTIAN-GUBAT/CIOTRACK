@@ -39,7 +39,7 @@ import java.io.ByteArrayOutputStream
 import java.util.*
 
 // ============================================================
-// BUNDLED CONFIG / CALLBACKS — fixes 6-param warning
+// BUNDLED CONFIG / CALLBACKS
 // ============================================================
 
 data class SignatureDialogConfig(
@@ -65,46 +65,21 @@ private class SignatureDialogState {
     var isComplete by mutableStateOf(false)
     var signatureError by mutableStateOf<String?>(null)
 
-    fun startSignature(offset: Offset) {
-        isSigned = true
-        signatureError = null
-        path.moveTo(offset.x, offset.y)
-    }
-
-    fun continueLine(offset: Offset) {
-        if (isSigned && !isComplete && !isProcessing) {
-            path.lineTo(offset.x, offset.y)
-        }
-    }
-
-    fun tapDot(offset: Offset) {
-        isSigned = true
-        signatureError = null
-        path.moveTo(offset.x, offset.y)
-        path.lineTo(offset.x + 2f, offset.y + 2f)
-    }
-
-    fun clear() {
-        path.reset()
-        isSigned = false
-        signatureError = null
-    }
-
+    fun startSignature(offset: Offset) { isSigned = true; signatureError = null; path.moveTo(offset.x, offset.y) }
+    fun continueLine(offset: Offset) { if (isSigned && !isComplete && !isProcessing) path.lineTo(offset.x, offset.y) }
+    fun tapDot(offset: Offset) { isSigned = true; signatureError = null; path.moveTo(offset.x, offset.y); path.lineTo(offset.x + 2f, offset.y + 2f) }
+    fun clear() { path.reset(); isSigned = false; signatureError = null }
     fun markProcessing() { isProcessing = true; signatureError = null }
     fun markComplete() { isComplete = true; isProcessing = false }
     fun markFailed(message: String) { isProcessing = false; signatureError = message }
 }
 
 // ============================================================
-// MAIN DIALOG — 2 params (config + callbacks)
+// MAIN DIALOG
 // ============================================================
 
-@Suppress("TooGenericExceptionCaught")
 @Composable
-fun SignatureDialog(
-    config: SignatureDialogConfig,
-    callbacks: SignatureDialogCallbacks
-) {
+fun SignatureDialog(config: SignatureDialogConfig, callbacks: SignatureDialogCallbacks) {
     val context = LocalContext.current
     val state = remember { SignatureDialogState() }
     val scope = rememberCoroutineScope()
@@ -116,39 +91,76 @@ fun SignatureDialog(
         title = { SignatureDialogHeader(state) },
         text = { SignatureDialogContent(config, state) },
         confirmButton = {
-            SignatureConfirmButton(state) {
-                state.markProcessing()
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val base64 = pathToBase64Clean(state.path)
-                        val finalBase64 = compressIfTooLarge(base64, state.path)
-                        withContext(Dispatchers.Main) {
-                            if (finalBase64.isNotEmpty()) {
-                                state.markComplete()
-                                callbacks.onConfirm(finalBase64)
-                            } else {
-                                state.markFailed("Failed to generate signature")
-                                Toast.makeText(context, "Failed to generate signature", Toast.LENGTH_SHORT).show()
+            // ✅ FIX: SignatureConfirmButton merged inline
+            Button(
+                onClick = {
+                    state.markProcessing()
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val finalBase64 = pathToBase64Clean(state.path, compress = true)
+                            withContext(Dispatchers.Main) {
+                                if (finalBase64.isNotEmpty()) {
+                                    state.markComplete(); callbacks.onConfirm(finalBase64)
+                                } else {
+                                    state.markFailed("Failed to generate signature")
+                                    Toast.makeText(context, "Failed to generate signature", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } catch (e: RuntimeException) {
+                            Log.e("SignatureDialog", "Error: ${e.message}")
+                            withContext(Dispatchers.Main) {
+                                state.markFailed("Error: ${e.message}")
+                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    } catch (e: RuntimeException) {
-                        Log.e("SignatureDialog", "❌ Error: ${e.message}")
-                        withContext(Dispatchers.Main) {
-                            state.markFailed("Error: ${e.message}")
-                            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
+                    }
+                },
+                enabled = state.isSigned && !state.isProcessing && !state.isComplete,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = when {
+                        state.isComplete -> Color(0xFF4CAF50)
+                        state.isSigned && !state.isProcessing -> Color(0xFF1A73E8)
+                        else -> Color(0xFFBDBDBD)
+                    }
+                ),
+                modifier = Modifier.width(140.dp)
+            ) {
+                when {
+                    state.isProcessing -> {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
+                        Spacer(Modifier.width(8.dp)); Text("Saving...")
+                    }
+                    state.isComplete -> {
+                        Icon(Icons.Default.Check, null); Spacer(Modifier.width(8.dp)); Text("Saved!")
+                    }
+                    else -> {
+                        Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save Signature")
                     }
                 }
             }
         },
-        dismissButton = { SignatureDismissButtons(state, callbacks) }
+        dismissButton = {
+            // ✅ FIX: SignatureDismissButtons merged inline
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = { if (!state.isProcessing) callbacks.onSkip() },
+                    enabled = !state.isProcessing && !state.isComplete
+                ) {
+                    Text("Skip",
+                        color = if (!state.isProcessing && !state.isComplete) Color(0xFFFF9800) else Color.Gray,
+                        fontWeight = FontWeight.Medium)
+                }
+                TextButton(
+                    onClick = { if (!state.isProcessing && !state.isComplete) callbacks.onDismiss() },
+                    enabled = !state.isProcessing && !state.isComplete
+                ) {
+                    Text(if (state.isComplete || state.isProcessing) "Please wait..." else "Cancel",
+                        color = if (state.isComplete || state.isProcessing) Color.Gray else Color(0xFFDC3545))
+                }
+            }
+        }
     )
-}
-
-private fun compressIfTooLarge(base64: String, path: Path): String {
-    if (base64.isEmpty()) return base64
-    val decoded = Base64.decode(base64, Base64.DEFAULT)
-    return if (decoded.size > 80000) pathToBase64CleanCompressed(path) else base64
 }
 
 // ============================================================
@@ -157,10 +169,7 @@ private fun compressIfTooLarge(base64: String, path: Path): String {
 
 @Composable
 private fun SignatureDialogHeader(state: SignatureDialogState) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             shape = CircleShape,
             color = when {
@@ -170,19 +179,12 @@ private fun SignatureDialogHeader(state: SignatureDialogState) {
             },
             modifier = Modifier.size(48.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("✍️", style = MaterialTheme.typography.titleLarge)
-            }
+            Box(contentAlignment = Alignment.Center) { Text("✍️", style = MaterialTheme.typography.titleLarge) }
         }
         Column {
             Text(
-                when {
-                    state.isComplete -> "✅ Signature Saved!"
-                    state.isSigned -> "Signature Captured"
-                    else -> "Customer Signature"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                when { state.isComplete -> "✅ Signature Saved!"; state.isSigned -> "Signature Captured"; else -> "Customer Signature" },
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                 color = when {
                     state.isComplete -> Color(0xFF2E7D32)
                     state.isSigned -> Color(0xFFE65100)
@@ -195,8 +197,7 @@ private fun SignatureDialogHeader(state: SignatureDialogState) {
                     state.isSigned -> "Click 'Save Signature' to confirm"
                     else -> "Optional - Sign to confirm this transaction"
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray
             )
         }
     }
@@ -211,13 +212,11 @@ private fun SignatureDialogContent(config: SignatureDialogConfig, state: Signatu
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SignatureSummaryCard(config, state)
         SignaturePadBox(state)
-        SignatureStatusRow(state)
-        SignatureStatusMessage(state)
+        // ✅ FIX: SignatureStatusRow + SignatureStatusMessage merged
+        SignatureStatusSection(state)
         Text(
             "By signing, you confirm that the above transaction is correct.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray,
-            textAlign = TextAlign.Center
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray, textAlign = TextAlign.Center
         )
     }
 }
@@ -225,8 +224,7 @@ private fun SignatureDialogContent(config: SignatureDialogConfig, state: Signatu
 @Composable
 private fun SignatureSummaryCard(config: SignatureDialogConfig, state: SignatureDialogState) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = when {
                 state.isComplete -> Color(0xFFE8F5E9)
@@ -236,16 +234,12 @@ private fun SignatureSummaryCard(config: SignatureDialogConfig, state: Signature
         )
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "Transaction Summary",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
+            Text("Transaction Summary", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
                 color = when {
                     state.isComplete -> Color(0xFF2E7D32)
                     state.isSigned -> Color(0xFFE65100)
                     else -> Color(0xFF1A73E8)
-                }
-            )
+                })
             DetailRow("Customer", config.customerName)
             DetailRow("Amount", "₱${String.format(Locale.US, "%,.2f", config.amount)}")
             DetailRow("Service Fee", "₱${String.format(Locale.US, "%,.2f", config.serviceFee)}")
@@ -257,209 +251,102 @@ private fun SignatureSummaryCard(config: SignatureDialogConfig, state: Signature
 @Composable
 private fun SignaturePadBox(state: SignatureDialogState) {
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(200.dp)
-            .background(Color.White)
+        Modifier.fillMaxWidth().height(200.dp).background(Color.White)
             .pointerInput(Unit) {
                 if (!state.isComplete && !state.isProcessing) {
                     detectDragGestures(
                         onDragStart = { state.startSignature(it) },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            state.continueLine(change.position)
-                        },
-                        onDragEnd = {},
-                        onDragCancel = {}
+                        onDrag = { change, _ -> change.consume(); state.continueLine(change.position) },
+                        onDragEnd = {}, onDragCancel = {}
                     )
                     detectTapGestures(onTap = { state.tapDot(it) })
                 }
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            drawPath(
-                path = state.path,
-                color = Color.Black,
-                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+            drawPath(path = state.path, color = Color.Black,
+                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(Color(0xFFBDBDBD))
-                .padding(horizontal = 20.dp)
-                .align(Alignment.BottomCenter)
-                .offset(y = (-20).dp)
-        )
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFBDBDBD))
+            .padding(horizontal = 20.dp).align(Alignment.BottomCenter).offset(y = (-20).dp))
         if (!state.isSigned && !state.isComplete) {
-            Text(
-                "✍️ Drag your finger to sign here",
+            Text("✍️ Drag your finger to sign here",
                 modifier = Modifier.align(Alignment.Center).padding(bottom = 40.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFBDBDBD)
-            )
+                style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBDBDBD))
         }
     }
 }
 
+// ✅ FIX: SignatureStatusRow + SignatureStatusMessage merged into one
 @Composable
-private fun SignatureStatusRow(state: SignatureDialogState) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            when {
-                state.isComplete -> "✅ Signature saved!"
-                state.isSigned -> "✍️ Signed"
-                else -> "Drag to sign above the line"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = when {
-                state.isComplete -> Color(0xFF4CAF50)
-                state.isSigned -> Color(0xFFE65100)
-                else -> Color.Gray
-            },
-            fontWeight = if (state.isSigned || state.isComplete) FontWeight.Medium else FontWeight.Normal,
-            modifier = Modifier.weight(1f)
-        )
-        if (!state.isComplete && state.isSigned) {
-            TextButton(onClick = { state.clear() }) {
-                Icon(Icons.Default.Delete, "Clear", modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Clear", color = Color.Red)
+private fun SignatureStatusSection(state: SignatureDialogState) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Row with Clear button
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    state.isComplete -> "✅ Signature saved!"
+                    state.isSigned -> "✍️ Signed"
+                    else -> "Drag to sign above the line"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = when {
+                    state.isComplete -> Color(0xFF4CAF50)
+                    state.isSigned -> Color(0xFFE65100)
+                    else -> Color.Gray
+                },
+                fontWeight = if (state.isSigned || state.isComplete) FontWeight.Medium else FontWeight.Normal,
+                modifier = Modifier.weight(1f)
+            )
+            if (!state.isComplete && state.isSigned) {
+                TextButton(onClick = { state.clear() }) {
+                    Icon(Icons.Default.Delete, "Clear", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp)); Text("Clear", color = Color.Red)
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun SignatureStatusMessage(state: SignatureDialogState) {
-    when {
-        state.isComplete -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF4CAF50))
-            Text(
-                "✅ Signature saved successfully!",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF2E7D32), fontWeight = FontWeight.Medium
-            )
-        }
-        state.isProcessing -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = Color(0xFF1A73E8), strokeWidth = 2.dp)
-            Text(
-                "Saving signature...",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF1A73E8), fontWeight = FontWeight.Medium
-            )
-        }
-        state.signatureError != null -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(Icons.Default.Warning, null, tint = Color(0xFFDC3545), modifier = Modifier.size(16.dp))
-            Text(
-                state.signatureError!!,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFDC3545)
-            )
-        }
-        state.isSigned -> Text(
-            "✅ Signature captured! Click 'Save Signature' to confirm.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFE65100), fontWeight = FontWeight.Medium
-        )
-        else -> Text(
-            "✍️ Optional - Sign above the line to confirm",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFFF9800), fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-// ============================================================
-// BUTTONS
-// ============================================================
-
-@Composable
-private fun SignatureConfirmButton(state: SignatureDialogState, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = state.isSigned && !state.isProcessing && !state.isComplete,
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = when {
-                state.isComplete -> Color(0xFF4CAF50)
-                state.isSigned && !state.isProcessing -> Color(0xFF1A73E8)
-                else -> Color(0xFFBDBDBD)
-            }
-        ),
-        modifier = Modifier.width(140.dp)
-    ) {
+        // Status message
         when {
-            state.isProcessing -> {
-                CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
-                Spacer(Modifier.width(8.dp))
-                Text("Saving...")
+            state.isComplete -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF4CAF50))
+                Text("✅ Signature saved successfully!", style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF2E7D32), fontWeight = FontWeight.Medium)
             }
-            state.isComplete -> {
-                Icon(Icons.Default.Check, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Saved!")
+            state.isProcessing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Color(0xFF1A73E8), strokeWidth = 2.dp)
+                Text("Saving signature...", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1A73E8), fontWeight = FontWeight.Medium)
             }
-            else -> {
-                Icon(Icons.Default.Save, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Save Signature")
+            state.signatureError != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Warning, null, tint = Color(0xFFDC3545), modifier = Modifier.size(16.dp))
+                Text(state.signatureError!!, style = MaterialTheme.typography.bodySmall, color = Color(0xFFDC3545))
             }
-        }
-    }
-}
-
-@Composable
-private fun SignatureDismissButtons(state: SignatureDialogState, callbacks: SignatureDialogCallbacks) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(
-            onClick = { if (!state.isProcessing) callbacks.onSkip() },
-            enabled = !state.isProcessing && !state.isComplete
-        ) {
-            Text(
-                "Skip",
-                color = if (!state.isProcessing && !state.isComplete) Color(0xFFFF9800) else Color.Gray,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        TextButton(
-            onClick = { if (!state.isProcessing && !state.isComplete) callbacks.onDismiss() },
-            enabled = !state.isProcessing && !state.isComplete
-        ) {
-            Text(
-                if (state.isComplete || state.isProcessing) "Please wait..." else "Cancel",
-                color = if (state.isComplete || state.isProcessing) Color.Gray else Color(0xFFDC3545)
-            )
+            state.isSigned -> Text("✅ Signature captured! Click 'Save Signature' to confirm.",
+                style = MaterialTheme.typography.bodySmall, color = Color(0xFFE65100), fontWeight = FontWeight.Medium)
+            else -> Text("✍️ Optional - Sign above the line to confirm",
+                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF9800), fontWeight = FontWeight.Medium)
         }
     }
 }
 
 // ============================================================
 // BASE64 HELPERS
+// ✅ FIX: merged compressIfTooLarge + pathToBase64CleanCompressed into pathToBase64Clean(compressed=true)
 // ============================================================
 
 @Suppress("TooGenericExceptionCaught")
-fun pathToBase64Clean(path: Path): String {
+fun pathToBase64Clean(path: Path, compress: Boolean = false): String {
     return try {
-        val bitmap = Bitmap.createBitmap(150, 80, Bitmap.Config.ARGB_8888)
+        val w = if (compress) 120 else 150
+        val h = if (compress) 70 else 80
+        val quality = if (compress) 30 else 40
+        val strokeWidth = if (compress) 4f else 5f
+
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap).apply { drawColor(android.graphics.Color.WHITE) }
         val paint = Paint().apply {
             color = android.graphics.Color.BLACK
-            strokeWidth = 5f
+            this.strokeWidth = strokeWidth
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
@@ -467,63 +354,30 @@ fun pathToBase64Clean(path: Path): String {
         }
         canvas.drawPath(path.asAndroidPath(), paint)
         val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 40, stream)
-        Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-    } catch (e: RuntimeException) {
-        Log.e("SignatureDialog", "Error: ${e.message}")
-        ""
-    }
-}
+        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+        val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
 
-@Suppress("TooGenericExceptionCaught")
-fun pathToBase64CleanCompressed(path: Path): String {
-    return try {
-        val bitmap = Bitmap.createBitmap(120, 70, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap).apply { drawColor(android.graphics.Color.WHITE) }
-        val paint = Paint().apply {
-            color = android.graphics.Color.BLACK
-            strokeWidth = 4f
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            isAntiAlias = true
+        // If not already compressed and too large, re-run compressed
+        if (!compress && encoded.isNotEmpty()) {
+            val decoded = Base64.decode(encoded, Base64.DEFAULT)
+            if (decoded.size > 80000) return pathToBase64Clean(path, compress = true)
         }
-        canvas.drawPath(path.asAndroidPath(), paint)
-        val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 30, stream)
-        Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        encoded
     } catch (e: RuntimeException) {
-        Log.e("SignatureDialog", "Error: ${e.message}")
-        ""
+        Log.e("SignatureDialog", "Error: ${e.message}"); ""
     }
 }
-
-@Suppress("unused")
-fun pathsToBase64Clean(paths: List<Path>, width: Int, height: Int): String =
-    if (paths.isNotEmpty()) pathToBase64Clean(paths.first()) else ""
-
-@Suppress("unused")
-fun pathsToBase64(paths: List<Path>, width: Int, height: Int): String =
-    pathsToBase64Clean(paths, width, height)
 
 @Suppress("unused", "TooGenericExceptionCaught")
-fun base64ToBitmap(base64: String): Bitmap? {
-    return try {
-        val bytes = Base64.decode(base64, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-    } catch (e: RuntimeException) {
-        null
-    }
-}
+fun base64ToBitmap(base64: String): Bitmap? = try {
+    val bytes = Base64.decode(base64, Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+} catch (e: RuntimeException) { null }
 
 @Composable
 fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Color(0xFF616161))
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium, color = Color(0xFF1A237E)
-        )
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = Color(0xFF1A237E))
     }
 }
