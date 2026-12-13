@@ -62,9 +62,6 @@ data class DashboardCallbacks(
 
 data class DashboardLoadResult(val summary: IncomeSummary, val hasAccounts: Boolean, val error: String?)
 
-// ============================================================
-// MERGED CALCULATOR
-// ============================================================
 private fun calculateIncomeSummary(transactions: List<TransactionResponse>): IncomeSummary {
     if (transactions.isEmpty()) return IncomeSummary()
     val ph = TimeZone.getTimeZone("Asia/Manila")
@@ -136,9 +133,6 @@ private fun nowDateTime(): Pair<String, String> {
     return df.format(n) to tf.format(n)
 }
 
-// ============================================================
-// ACTIVITY
-// ============================================================
 class DashboardActivity : ComponentActivity() {
     private lateinit var repository: TransactionRepository
     private var summary by mutableStateOf(IncomeSummary())
@@ -215,15 +209,12 @@ class DashboardActivity : ComponentActivity() {
         val (d, t) = nowDateTime(); currentDate = d; currentTime = t
     }
 
-    // ✅ FIX: removed `return@launch` — restructured to if/else so no labels needed
     override fun onResume() {
         super.onResume()
         selectedTab = 0
         lifecycleScope.launch {
             val u = repository.getCurrentUser()
-            if (u == null) {
-                // nothing to do
-            } else {
+            if (u != null) {
                 val role = repository.getUserRoleFromDatabase(u.id)
                 if (role == "admin") {
                     startActivity(Intent(this@DashboardActivity, AdminDashboardActivity::class.java))
@@ -254,9 +245,6 @@ class DashboardActivity : ComponentActivity() {
     override fun finish() { super.finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
 }
 
-// ============================================================
-// COMPOSABLES
-// ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(state: DashboardState, callbacks: DashboardCallbacks) {
@@ -339,108 +327,126 @@ private fun DashboardTopBar(storeName: String, currentTime: String) {
     )
 }
 
+// ✅ FIX: DashboardContent 103 → ~15 lines by extracting 4 sub-composables
 @Composable
 private fun DashboardContent(state: DashboardState, callbacks: DashboardCallbacks) {
     val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Column {
-                Text(if (state.isNewUser) "Welcome, ${state.userName}!" else "Welcome back, ${state.userName}!",
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(state.currentDate, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!state.hasAccounts) {
-                    Spacer(Modifier.height(16.dp))
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Surface(shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(48.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text("💳", style = MaterialTheme.typography.titleLarge)
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text("No E-Wallet Accounts", style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                                Text("Add an account to start tracking transactions",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer)
-                            }
-                            Button(onClick = callbacks.onAccountsClick, shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.height(40.dp).width(120.dp)) {
-                                Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp)); Text("Add Account", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StatCard("Today", cf.format(state.incomeSummary.dailyIncome), Color(0xFF42A5F5), Modifier.weight(1f))
-                StatCard("This Week", cf.format(state.incomeSummary.weeklyIncome), Color(0xFF1E88E5), Modifier.weight(1f))
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StatCard("This Month", cf.format(state.incomeSummary.monthlyIncome), Color(0xFF1976D2), Modifier.weight(1f))
-                StatCard("This Year", cf.format(state.incomeSummary.yearlyIncome), Color(0xFF0D47A1), Modifier.weight(1f))
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("TRANSACTION SUMMARY", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(cf.format(state.incomeSummary.totalAmount), fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text("Total Amount", fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SumTile(cf.format(state.incomeSummary.cashInAmount), "Cash In",
-                            Color(0xFF28A745).copy(alpha = 0.15f), Color(0xFF28A745), Modifier.weight(1f))
-                        SumTile(cf.format(state.incomeSummary.cashOutAmount), "Cash Out",
-                            Color(0xFFDC3545).copy(alpha = 0.15f), Color(0xFFDC3545), Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SumTile(cf.format(state.incomeSummary.serviceFeesTotal), "Service Fees",
-                            Color(0xFFFFC107).copy(alpha = 0.15f), Color(0xFFFF8F00), Modifier.weight(1f))
-                        SumTile(state.incomeSummary.totalTransactions.toString(), "Transactions",
-                            MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Quick Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        QuickActionButton("Reports", callbacks.onReportsClick, Modifier.weight(1f))
-                        QuickActionButton("Fees", callbacks.onFeeSetupClick, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
+        item { DashboardWelcomeHeader(state, callbacks.onAccountsClick) }
+        item { DashboardWeeklyCards(state.incomeSummary, cf) }
+        item { DashboardTransactionSummary(state.incomeSummary, cf) }
+        item { DashboardQuickActionsCard(callbacks.onReportsClick, callbacks.onFeeSetupClick) }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun DashboardWelcomeHeader(state: DashboardState, onAccountsClick: () -> Unit) {
+    Column {
+        Text(if (state.isNewUser) "Welcome, ${state.userName}!" else "Welcome back, ${state.userName}!",
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(state.currentDate, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!state.hasAccounts) {
+            Spacer(Modifier.height(16.dp))
+            NoAccountsCard(onAccountsClick)
+        }
+    }
+}
+
+@Composable
+private fun NoAccountsCard(onAccountsClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(48.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("💳", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text("No E-Wallet Accounts", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text("Add an account to start tracking transactions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+            Button(onClick = onAccountsClick, shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.height(40.dp).width(120.dp)) {
+                Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp)); Text("Add Account", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardWeeklyCards(summary: IncomeSummary, cf: NumberFormat) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatCard("Today", cf.format(summary.dailyIncome), Color(0xFF42A5F5), Modifier.weight(1f))
+            StatCard("This Week", cf.format(summary.weeklyIncome), Color(0xFF1E88E5), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatCard("This Month", cf.format(summary.monthlyIncome), Color(0xFF1976D2), Modifier.weight(1f))
+            StatCard("This Year", cf.format(summary.yearlyIncome), Color(0xFF0D47A1), Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun DashboardTransactionSummary(summary: IncomeSummary, cf: NumberFormat) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("TRANSACTION SUMMARY", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(cf.format(summary.totalAmount), fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Total Amount", fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SumTile(cf.format(summary.cashInAmount), "Cash In",
+                    Color(0xFF28A745).copy(alpha = 0.15f), Color(0xFF28A745), Modifier.weight(1f))
+                SumTile(cf.format(summary.cashOutAmount), "Cash Out",
+                    Color(0xFFDC3545).copy(alpha = 0.15f), Color(0xFFDC3545), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SumTile(cf.format(summary.serviceFeesTotal), "Service Fees",
+                    Color(0xFFFFC107).copy(alpha = 0.15f), Color(0xFFFF8F00), Modifier.weight(1f))
+                SumTile(summary.totalTransactions.toString(), "Transactions",
+                    MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardQuickActionsCard(onReportsClick: () -> Unit, onFeeSetupClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Quick Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                QuickActionButton("Reports", onReportsClick, Modifier.weight(1f))
+                QuickActionButton("Fees", onFeeSetupClick, Modifier.weight(1f))
+            }
+        }
     }
 }
 

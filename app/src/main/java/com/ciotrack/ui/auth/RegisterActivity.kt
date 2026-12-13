@@ -99,9 +99,6 @@ data class RegisterFormCallbacks(
     val onTogglePassword: () -> Unit, val onToggleConfirmPassword: () -> Unit
 )
 
-// ============================================================
-// ACTIVITY
-// ============================================================
 class RegisterActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -119,7 +116,6 @@ class RegisterActivity : ComponentActivity() {
         }
     }
 
-    // ✅ FIX: eliminated all `return@launch` labels by restructuring with if/else and helper flags
     @Suppress("TooGenericExceptionCaught")
     private fun performRegister(email: String, storeName: String, username: String,
                                 password: String, confirmPassword: String) {
@@ -199,9 +195,7 @@ class RegisterActivity : ComponentActivity() {
     }
 }
 
-// ============================================================
-// COMPOSABLES
-// ============================================================
+// ✅ FIX: RegisterScreen 66 → ~45 lines by extracting 3 sub-composables
 @Composable
 fun RegisterScreen(
     onRegisterClick: (String, String, String, String, String) -> Unit,
@@ -223,14 +217,7 @@ fun RegisterScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            AdaptiveLogo(modifier = Modifier.width(180.dp).height(72.dp))
-            Spacer(Modifier.height(16.dp))
-            Text("Create Account", style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text("Sign up to get started", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(24.dp))
+            RegisterHeader()
             RegisterFormFields(
                 state = RegisterFormState(email, storeName, username, password, confirmPassword,
                     strength, isLoading, passwordVisible, confirmPasswordVisible),
@@ -247,29 +234,55 @@ fun RegisterScreen(
             Spacer(Modifier.height(24.dp))
             val canSubmit = !isLoading && email.isNotBlank() && storeName.isNotBlank() &&
                     username.length in 3..30 && strength.isValid && password == confirmPassword
-            Button(
-                onClick = {
+            RegisterSubmitButton(
+                isLoading = isLoading,
+                canSubmit = canSubmit,
+                onRegisterClick = {
                     if (!isLoading) {
                         isLoading = true
                         onRegisterClick(email, storeName, username, password, confirmPassword)
                         isLoading = false
                     }
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(12.dp), enabled = canSubmit,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                if (isLoading) CircularProgressIndicator(modifier = Modifier.size(24.dp),
-                    color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                else Text("Sign Up", fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Already have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onLoginClick, enabled = !isLoading) {
-                    Text("Sign In", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
-            }
+            )
+            Spacer(Modifier.height(16.dp))
+            RegisterLoginRow(isLoading = isLoading, onLoginClick = onLoginClick)
+        }
+    }
+}
+
+@Composable
+private fun RegisterHeader() {
+    AdaptiveLogo(modifier = Modifier.width(180.dp).height(72.dp))
+    Spacer(Modifier.height(16.dp))
+    Text("Create Account", style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    Text("Sign up to get started", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(24.dp))
+}
+
+@Composable
+private fun RegisterSubmitButton(isLoading: Boolean, canSubmit: Boolean, onRegisterClick: () -> Unit) {
+    Button(
+        onClick = onRegisterClick,
+        modifier = Modifier.fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(12.dp), enabled = canSubmit,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+    ) {
+        if (isLoading) CircularProgressIndicator(modifier = Modifier.size(24.dp),
+            color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+        else Text("Sign Up", fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun RegisterLoginRow(isLoading: Boolean, onLoginClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Already have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onLoginClick, enabled = !isLoading) {
+            Text("Sign In", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
     }
 }
