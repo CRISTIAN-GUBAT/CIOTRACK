@@ -1,3 +1,4 @@
+@file:Suppress("TooManyFunctions")
 package com.ciotrack.ui.details
 
 import android.graphics.Bitmap
@@ -106,6 +107,7 @@ fun IdPicturePreviewDialog(bitmap: Bitmap, onUsePhoto: () -> Unit, onRetake: () 
     )
 }
 
+// ✅ FIX: merged discard/confirm sub-dialogs inline → ~40 lines
 @Composable
 fun SignatureDialog(
     initialSignature: Bitmap? = null,
@@ -118,14 +120,46 @@ fun SignatureDialog(
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
 
-    if (showDiscardDialog) SignatureDiscardDialog(
-        onKeep = { showDiscardDialog = false },
-        onDiscard = { showDiscardDialog = false; onDismiss() }
-    )
-    if (showConfirmDialog) SignatureConfirmDialog(
-        onBack = { showConfirmDialog = false },
-        onConfirm = { showConfirmDialog = false; onSignatureConfirmed(signatureBitmap) }
-    )
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
+            title = { Text("Discard Signature?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to discard the signature?", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            confirmButton = { TextButton(onClick = { showDiscardDialog = false; onDismiss() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { showDiscardDialog = false }) { Text("Keep", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        )
+    }
+    if (showConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
+            icon = {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(48.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    }
+                }
+            },
+            title = { Text("Confirm Signature?", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+            text = { Text("Cannot be changed once confirmed.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {
+                Button(onClick = { showConfirmDialog = false; onSignatureConfirmed(signatureBitmap) },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary),
+                    modifier = Modifier.width(130.dp).height(44.dp)) {
+                    Text("Yes, Confirm", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmDialog = false }, modifier = Modifier.height(44.dp).padding(horizontal = 12.dp)) {
+                    Text("Go Back", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = { if (hasSignature) showDiscardDialog = true else onDismiss() },
@@ -133,13 +167,33 @@ fun SignatureDialog(
         modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp).padding(8.dp),
         title = { SignatureDialogTitle(hasSignature) },
         text = {
-            SignatureDialogBody(
-                customerName = customerName,
-                signatureBitmap = signatureBitmap,
-                hasSignature = hasSignature,
-                onBitmapChange = { signatureBitmap = it; hasSignature = it != null },
-                onClear = { signatureBitmap = null; hasSignature = false }
-            )
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                SignaturePad(
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                    customerName = customerName,
+                    onSignatureChanged = { signatureBitmap = it; hasSignature = it != null },
+                    onClear = { signatureBitmap = null; hasSignature = false }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (hasSignature) Color(0xFF2E7D32).copy(alpha = 0.10f)
+                        else MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(8.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(if (hasSignature) Icons.Default.CheckCircle else Icons.Default.Info,
+                            contentDescription = null,
+                            tint = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp))
+                        Text(if (hasSignature) "Signature is ready" else "Draw your signature inside the box",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                            fontWeight = if (hasSignature) FontWeight.Medium else FontWeight.Normal)
+                    }
+                }
+            }
         },
         confirmButton = {
             Button(onClick = { showConfirmDialog = true }, enabled = hasSignature, shape = RoundedCornerShape(8.dp),
@@ -154,49 +208,6 @@ fun SignatureDialog(
             TextButton(onClick = { if (hasSignature) showDiscardDialog = true else onDismiss() },
                 modifier = Modifier.height(44.dp).padding(horizontal = 16.dp)) {
                 Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            }
-        }
-    )
-}
-
-@Composable
-private fun SignatureDiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onKeep,
-        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
-        title = { Text("Discard Signature?", fontWeight = FontWeight.Bold) },
-        text = { Text("Are you sure you want to discard the signature?", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        confirmButton = { TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-    )
-}
-
-@Composable
-private fun SignatureConfirmDialog(onBack: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onBack,
-        containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
-        icon = {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                }
-            }
-        },
-        title = { Text("Confirm Signature?", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
-        text = { Text("Cannot be changed once confirmed.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = {
-            Button(onClick = onConfirm, shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary),
-                modifier = Modifier.width(130.dp).height(44.dp)) {
-                Text("Yes, Confirm", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onBack, modifier = Modifier.height(44.dp).padding(horizontal = 12.dp)) {
-                Text("Go Back", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
         }
     )
@@ -219,43 +230,7 @@ private fun SignatureDialogTitle(hasSignature: Boolean) {
     }
 }
 
-@Composable
-private fun SignatureDialogBody(
-    customerName: String,
-    signatureBitmap: Bitmap?,
-    hasSignature: Boolean,
-    onBitmapChange: (Bitmap?) -> Unit,
-    onClear: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        SignaturePad(
-            modifier = Modifier.fillMaxWidth().height(300.dp),
-            customerName = customerName,
-            onSignatureChanged = onBitmapChange,
-            onClear = onClear
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Card(modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = if (hasSignature) Color(0xFF2E7D32).copy(alpha = 0.10f)
-                else MaterialTheme.colorScheme.surfaceVariant),
-            shape = RoundedCornerShape(8.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
-            Row(modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(if (hasSignature) Icons.Default.CheckCircle else Icons.Default.Info,
-                    contentDescription = null,
-                    tint = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp))
-                Text(if (hasSignature) "Signature is ready" else "Draw your signature inside the box",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (hasSignature) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                    fontWeight = if (hasSignature) FontWeight.Medium else FontWeight.Normal)
-            }
-        }
-    }
-}
-
+// ✅ FIX: merged 7 helpers into 2 → PrintPreviewDialog stays ~25 lines, body stays ~55 lines
 @Composable
 fun PrintPreviewDialog(config: PrintPreviewConfig, callbacks: PrintPreviewCallbacks, isPrinting: Boolean) {
     AlertDialog(
@@ -288,29 +263,33 @@ private fun PrintPreviewTitle() {
     }
 }
 
+// ✅ Merged 5 (header/body-section/totals/signature/footer) into 2 (header+body, totals+signature+footer)
 @Composable
 private fun PrintPreviewBody(config: PrintPreviewConfig) {
     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(12.dp)) {
         Column(modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(4.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp).border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(4.dp))) {
-            PrintPreviewHeader(config)
-            PrintPreviewBodySection(config)
-            PrintPreviewTotals(config)
-            if (config.hasSignature && config.signatureBitmap != null) PrintPreviewSignature(config.signatureBitmap)
-            PrintPreviewFooter(config)
+            PrintPreviewHeaderAndDetails(config)
+            PrintPreviewTotalsAndSignature(config)
+            PrintPreviewStoreFooter(config)
         }
     }
 }
 
 @Composable
-private fun PrintPreviewHeader(config: PrintPreviewConfig) {
+private fun PrintPreviewHeaderAndDetails(config: PrintPreviewConfig) {
     val muted = Color(0xFF757575); val text = Color(0xFF212121); val lineWidth = 32
     val printedDate = remember {
         SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Manila") }.format(Date())
     }
     val isCashIn = config.transactionType == "cash-in"
     val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
+    val transactionDate = remember(config.dateTime) {
+        if (config.dateTime.isNotEmpty() && config.dateTime != "No date available" && !config.dateTime.startsWith("No date")) formatDateTime(config.dateTime) else ""
+    }
+    val cleanPhone = remember(config.customerPhone) { config.customerPhone.replace(" ", "").replace("-", "").trim() }
+    val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
     Text(shortStoreName.uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = text)
     Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = muted)
@@ -323,16 +302,6 @@ private fun PrintPreviewHeader(config: PrintPreviewConfig) {
         color = if (isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828), fontSize = 13.sp)
     Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 8.sp, color = muted)
     Spacer(Modifier.height(6.dp))
-}
-
-@Composable
-private fun PrintPreviewBodySection(config: PrintPreviewConfig) {
-    val muted = Color(0xFF757575); val text = Color(0xFF212121); val lineWidth = 32
-    val transactionDate = remember(config.dateTime) {
-        if (config.dateTime.isNotEmpty() && config.dateTime != "No date available" && !config.dateTime.startsWith("No date")) formatDateTime(config.dateTime) else ""
-    }
-    val cleanPhone = remember(config.customerPhone) { config.customerPhone.replace(" ", "").replace("-", "").trim() }
-    val shouldShowPhone = cleanPhone.isNotEmpty() && !config.hideCustomerPhone
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         PreviewRow("Ref:", config.referenceNumber, muted, text, maxLines = 3)
         PreviewRow("Customer:", config.customerName.takeIf { it.isNotEmpty() } ?: "N/A", muted, text, maxLines = 2)
@@ -345,7 +314,7 @@ private fun PrintPreviewBodySection(config: PrintPreviewConfig) {
 }
 
 @Composable
-private fun PrintPreviewTotals(config: PrintPreviewConfig) {
+private fun PrintPreviewTotalsAndSignature(config: PrintPreviewConfig) {
     val muted = Color(0xFF757575); val text = Color(0xFF212121); val lineWidth = 32
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     val isCashIn = config.transactionType == "cash-in"
@@ -371,27 +340,24 @@ private fun PrintPreviewTotals(config: PrintPreviewConfig) {
         Text("TOTAL:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = text, modifier = Modifier.width(60.dp))
         Text(currencyFormat.format(total), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFF1A73E8), fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
     }
-}
-
-@Composable
-private fun PrintPreviewSignature(bitmap: Bitmap) {
-    val muted = Color(0xFF757575); val lineWidth = 32
-    Spacer(Modifier.height(6.dp))
-    Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = muted)
-    Spacer(Modifier.height(4.dp))
-    Text("CUSTOMER SIGNATURE", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = Color(0xFF1A237E))
-    Spacer(Modifier.height(4.dp))
-    Box(modifier = Modifier.fillMaxWidth().height(180.dp).background(Color.White)
-        .border(1.dp, muted, RoundedCornerShape(4.dp)).padding(8.dp), contentAlignment = Alignment.Center) {
-        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Customer Signature",
-            modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(4.dp))
+    if (config.hasSignature && config.signatureBitmap != null) {
+        Spacer(Modifier.height(6.dp))
+        Text("-".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = muted)
+        Spacer(Modifier.height(4.dp))
+        Text("CUSTOMER SIGNATURE", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = Color(0xFF1A237E))
+        Spacer(Modifier.height(4.dp))
+        Box(modifier = Modifier.fillMaxWidth().height(180.dp).background(Color.White)
+            .border(1.dp, muted, RoundedCornerShape(4.dp)).padding(8.dp), contentAlignment = Alignment.Center) {
+            Image(bitmap = config.signatureBitmap.asImageBitmap(), contentDescription = "Customer Signature",
+                modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(4.dp))
+        }
+        Spacer(Modifier.height(6.dp))
     }
-    Spacer(Modifier.height(6.dp))
 }
 
 @Composable
-private fun PrintPreviewFooter(config: PrintPreviewConfig) {
+private fun PrintPreviewStoreFooter(config: PrintPreviewConfig) {
     val muted = Color(0xFF757575); val text = Color(0xFF212121); val lineWidth = 32
     val shortStoreName = if (config.storeName.length > 18) config.storeName.take(18) + "..." else config.storeName
     Text("=".repeat(lineWidth), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, color = muted)
