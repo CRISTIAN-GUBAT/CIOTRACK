@@ -6,9 +6,24 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.ciotrack.data.models.User
 import com.ciotrack.data.models.UserProfile
@@ -222,4 +237,149 @@ class AdminDashboardActivity : ComponentActivity() {
             }
         }
     }
+}
+
+// ============================================================
+// COMPOSABLES (moved here to keep AdminDashboardScreen.kt small)
+// ============================================================
+
+@Composable
+internal fun AdminStatCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = color),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text(value, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+internal fun UserDetailDialog(user: UserProfile, actions: AdminDashboardActions) {
+    AlertDialog(
+        onDismissRequest = actions.dialogs.onDismissUserDetail,
+        shape = RoundedCornerShape(20.dp),
+        title = { UserDetailHeader(user) },
+        text = { UserDetailContent(user, actions) },
+        confirmButton = {
+            TextButton(onClick = actions.dialogs.onDismissUserDetail) {
+                Text("Close", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun UserDetailHeader(user: UserProfile) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(44.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(user.fullName.take(2).uppercase(), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Column {
+            Text(user.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(user.role.replace("_", " ").uppercase(), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun UserDetailContent(user: UserProfile, actions: AdminDashboardActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val details = buildList {
+            add("Username" to user.username)
+            if (user.role != "admin") add("Store" to user.storeName)
+            add("Role" to user.role.replace("_", " ").uppercase())
+            add("Joined" to formatToPHDate(user.createdAt))
+        }
+        details.forEach { (label, value) ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.4f))
+                Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.6f))
+            }
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+        UserDetailActionButton(user, actions)
+    }
+}
+
+@Composable
+private fun UserDetailActionButton(user: UserProfile, actions: AdminDashboardActions) {
+    when (user.role) {
+        "admin" -> Card(Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            shape = RoundedCornerShape(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                Text("Admin accounts cannot be archived.", color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+        "archived" -> Button(
+            onClick = { actions.dialogs.onDismissUserDetail(); actions.items.onUnarchiveUser(user) },
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28A745)),
+            modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Restore, null, tint = Color.White)
+            Spacer(Modifier.width(8.dp)); Text("Unarchive User", color = Color.White)
+        }
+        else -> Button(
+            onClick = { actions.dialogs.onDismissUserDetail(); actions.items.onArchiveUser(user) },
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Archive, null, tint = Color.White)
+            Spacer(Modifier.width(8.dp)); Text("Archive User", color = Color.White)
+        }
+    }
+}
+
+@Composable
+internal fun UserStatusConfirmDialog(user: UserProfile?, archive: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val accent = if (archive) MaterialTheme.colorScheme.error else Color(0xFF28A745)
+    AlertDialog(
+        onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = RoundedCornerShape(8.dp), color = accent.copy(alpha = 0.15f), modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(if (archive) Icons.Default.Warning else Icons.Default.Restore, null,
+                            tint = accent, modifier = Modifier.size(28.dp))
+                    }
+                }
+                Text(if (archive) "Archive User" else "Unarchive User",
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = accent)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (archive) "Are you sure you want to archive this user?" else "Are you sure you want to unarchive this user?")
+                user?.let {
+                    Text("User: ${it.fullName}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("Username: ${it.username}", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(if (archive) "Archived users will not be able to access the app." else "Unarchived users will be able to access the app again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accent), modifier = Modifier.width(110.dp)) {
+                Text(if (archive) "Archive" else "Unarchive", color = Color.White)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
