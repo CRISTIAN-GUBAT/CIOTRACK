@@ -40,7 +40,6 @@ import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.*
 
-// ✅ Compacted data classes (saves ~30 lines vs 5 separate blocks)
 data class AdminDashboardState(
     val adminName: String, val storeName: String, val currentDate: String, val currentTime: String,
     val users: List<UserProfile>, val isLoading: Boolean, val errorMessage: String?,
@@ -66,7 +65,6 @@ data class UserFilterState(
     val onShowArchivedChange: (Boolean) -> Unit, val onSearchQueryChange: (String) -> Unit
 )
 
-// ✅ formatToPHDate (25 lines → 18 lines compacted)
 private fun formatToPHDate(isoDate: String): String {
     if (isoDate.isBlank()) return "—"
     val out = SimpleDateFormat("MMMM dd, yyyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Manila") }
@@ -81,7 +79,6 @@ private fun formatToPHDate(isoDate: String): String {
     return isoDate.take(10)
 }
 
-// ✅ adminNowDateTime (5 lines compacted to 4)
 private fun adminNowDateTime(): Pair<String, String> {
     val df = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
     val tf = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).apply { timeZone = TimeZone.getTimeZone("Asia/Manila") }
@@ -253,7 +250,6 @@ class AdminDashboardActivity : ComponentActivity() {
     }
 }
 
-// ✅ Merged AdminLoadingState + AdminErrorState into screen (saves ~15 lines)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActions) {
@@ -267,8 +263,7 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
                 .apply { timeZone = TimeZone.getTimeZone("Asia/Manila") }.format(Date())
         }
     }
-    val filtered = if (showArchived) state.users.filter { it.role == "archived" }
-    else state.users.filter { it.role != "archived" }
+    val filtered = if (showArchived) state.users.filter { it.role == "archived" } else state.users.filter { it.role != "archived" }
     val displayUsers = if (searchQuery.isEmpty()) filtered else filtered.filter {
         it.fullName.contains(searchQuery, ignoreCase = true) || it.username.contains(searchQuery, ignoreCase = true)
     }
@@ -291,7 +286,6 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
     AdminDialogs(state, actions)
 }
 
-// ✅ Single reusable center-message composable (replaces AdminLoadingState + AdminErrorState)
 @Composable
 private fun AdminCenterMessage(title: String, errorMessage: String?, onRetry: (() -> Unit)?) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -376,7 +370,6 @@ private fun AdminStatsSection(state: AdminDashboardState) {
     }
 }
 
-// ✅ Merged AdminUserManagementHeader + AdminUserSearchField into this function (was 3 functions)
 @Composable
 private fun AdminUserManagementCard(actions: AdminDashboardActions, userFilter: UserFilterState) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
@@ -431,7 +424,6 @@ private fun AdminDialogs(state: AdminDashboardState, actions: AdminDashboardActi
     if (state.showUserDetailDialog && state.selectedUser != null) UserDetailDialog(state.selectedUser, actions)
 }
 
-// ✅ UserDetailActions merged into UserDetailDialog (saves ~25 lines)
 @Composable
 private fun UserDetailDialog(user: UserProfile, actions: AdminDashboardActions) {
     AlertDialog(
@@ -459,7 +451,6 @@ private fun UserDetailDialog(user: UserProfile, actions: AdminDashboardActions) 
                 UserDetailRow("Role", user.role.replace("_", " ").uppercase())
                 UserDetailRow("Joined", formatToPHDate(user.createdAt))
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                // Actions merged here
                 when (user.role) {
                     "admin" -> Card(Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -560,7 +551,6 @@ fun UserDetailRow(label: String, value: String) {
     }
 }
 
-// ✅ UserManagementItem + UserItemAvatar + UserItemInfo + UserItemAction merged into 2 functions
 @Composable
 fun UserManagementItem(user: UserProfile, onArchive: () -> Unit, onUnarchive: () -> Unit, onUserClick: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().clickable { onUserClick() }, shape = RoundedCornerShape(8.dp),
