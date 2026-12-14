@@ -250,9 +250,6 @@ class AdminDashboardActivity : ComponentActivity() {
     }
 }
 
-// ============================================================
-// SCREEN — TopBar + BottomBar inlined, saves ~35 lines
-// ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActions) {
@@ -276,7 +273,6 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            // TopBar inlined
             TopAppBar(
                 title = {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
@@ -296,7 +292,6 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
             )
         },
         bottomBar = {
-            // BottomBar inlined
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") }, label = { Text("Dashboard") },
                     selected = state.selectedTab == 0,
@@ -350,7 +345,6 @@ private fun AdminMainContent(state: AdminDashboardState, actions: AdminDashboard
     }
 }
 
-// ✅ AdminStatCard inlined into AdminStatsSection (saves ~15 lines)
 @Composable
 private fun AdminStatsSection(state: AdminDashboardState) {
     Column {
@@ -458,13 +452,14 @@ private fun UserDetailDialog(user: UserProfile, actions: AdminDashboardActions) 
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // UserDetailRow inlined (saves ~10 lines)
-                listOf(
-                    "Username" to user.username,
-                    *if (user.role != "admin") arrayOf("Store" to user.storeName) else emptyArray(),
-                    "Role" to user.role.replace("_", " ").uppercase(),
-                    "Joined" to formatToPHDate(user.createdAt)
-                ).forEach { (label, value) ->
+                // ✅ FIX: replaced spread operator `*` with buildList — no array copy
+                val details = buildList {
+                    add("Username" to user.username)
+                    if (user.role != "admin") add("Store" to user.storeName)
+                    add("Role" to user.role.replace("_", " ").uppercase())
+                    add("Joined" to formatToPHDate(user.createdAt))
+                }
+                details.forEach { (label, value) ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

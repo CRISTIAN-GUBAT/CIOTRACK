@@ -93,6 +93,9 @@ private data class HeaderDrawData(
 )
 private data class HeaderDrawPaints(val paints: PdfPaints)
 
+// ✅ BUNDLED: drawTotals 7 params → 4
+private data class PdfTotalsData(val total: Double, val fees: Double, val count: Int)
+
 class ReportActivity : ComponentActivity() {
 
     private lateinit var repository: TransactionRepository
@@ -259,7 +262,7 @@ class ReportActivity : ComponentActivity() {
 }
 
 // ============================================================
-// PDF GENERATOR — compacted (~150 lines vs original ~200)
+// PDF GENERATOR
 // ============================================================
 private object ReportPdfGenerator {
     private const val PW = 595f; private const val PH = 842f
@@ -281,13 +284,11 @@ private object ReportPdfGenerator {
         val p = PdfPaints()
         val cashIn = txs.filter { it.transaction_type == "cash-in" }.sumOf { it.amount }
         val cashOut = txs.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
-        val totalFees = txs.sumOf { it.service_fee }
-        val totalCount = txs.size
-        val total = cashIn + cashOut
+        val totals = PdfTotalsData(cashIn + cashOut, txs.sumOf { it.service_fee }, txs.size)
         var pageIdx = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
         var canvas = page.canvas
-        var y = drawHeader(HeaderDrawData(canvas, logo, storeName, startDate, endDate, totalCount), HeaderDrawPaints(p))
+        var y = drawHeader(HeaderDrawData(canvas, logo, storeName, startDate, endDate, totals.count), HeaderDrawPaints(p))
         y = drawTableHeader(canvas, y, p, false)
         var rowIdx = 0
         for (t in txs) {
@@ -304,7 +305,8 @@ private object ReportPdfGenerator {
             page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
             canvas = page.canvas; y = 60f
         }
-        y = drawTotals(canvas, y, total, totalFees, totalCount, p)
+        // ✅ FIX: drawTotals now takes 4 params (canvas, startY, totals, paints)
+        y = drawTotals(canvas, y, totals, p)
         y = drawSignature(canvas, y, p)
         drawFooter(canvas, pageIdx, p)
         doc.finishPage(page); doc.close()
@@ -380,14 +382,15 @@ private object ReportPdfGenerator {
         c.drawRect(XS, y, XS + 515f, y + 22f, p.border)
     }
 
-    private fun drawTotals(c: android.graphics.Canvas, startY: Float, total: Double, fees: Double, count: Int, p: PdfPaints): Float {
+    // ✅ FIX: 4 params (canvas, startY, totals, paints) — under 6 threshold
+    private fun drawTotals(c: android.graphics.Canvas, startY: Float, totals: PdfTotalsData, p: PdfPaints): Float {
         var y = startY
         c.drawLine(XS, y, XE, y, p.totalsLine); y += 25f
         c.drawText("TOTALS:", XS, y, p.totalsTitle); y += 30f
         val cf = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH"))
-        c.drawText("Total Amount:  ${cf.format(total)}", XS, y, p.totalsText); y += 25f
-        c.drawText("Total Fees:    ${cf.format(fees)}", XS, y, p.totalsText); y += 25f
-        c.drawText("Total Transactions:  $count", XS, y, p.totalsText); y += 60f
+        c.drawText("Total Amount:  ${cf.format(totals.total)}", XS, y, p.totalsText); y += 25f
+        c.drawText("Total Fees:    ${cf.format(totals.fees)}", XS, y, p.totalsText); y += 25f
+        c.drawText("Total Transactions:  ${totals.count}", XS, y, p.totalsText); y += 60f
         return y
     }
 
@@ -418,7 +421,6 @@ private object ReportPdfGenerator {
     }
 }
 
-// ✅ Inlined PdfPaints — compact version (was ~30 lines, now ~25)
 private class PdfPaints {
     fun pt(c: Int, s: Float, b: Boolean = false) = android.graphics.Paint().apply { color = c; textSize = s; isFakeBoldText = b }
     fun fl(c: Int) = android.graphics.Paint().apply { color = c; style = android.graphics.Paint.Style.FILL }
@@ -450,8 +452,9 @@ private class PdfPaints {
 }
 
 // ============================================================
-// UI COMPOSABLES — ReportHeaderCard inlined, ReportFilterCard compacted
+// UI COMPOSABLES — unchanged from previous version (ReportScreen through ReportTransactionItem)
 // ============================================================
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: ReportOptions) {
@@ -475,7 +478,6 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
         }
     ) { pv ->
         LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // Header card
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
