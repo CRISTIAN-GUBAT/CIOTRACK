@@ -66,7 +66,27 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
         }
     ) { pv ->
         LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { ReportHeaderCard(state) }
+            // Inlined ReportHeaderCard
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().height(6.dp)
+                            .background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
+                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
+                            Spacer(Modifier.height(10.dp))
+                            Text(state.storeName, style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            Text(state.currentDate, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Transaction Report", style = MaterialTheme.typography.bodySmall,
+                                color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
             item { ReportFilterCard(state, options, callbacks) }
             item { Text("Summary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             item { ReportSummarySection(state.transactions) }
@@ -84,28 +104,6 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
                 getDeviceAddress = callbacks.getDeviceAddress
             )
         )
-    }
-}
-
-@Composable
-private fun ReportHeaderCard(state: ReportState) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(6.dp)
-                .background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
-            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
-                Spacer(Modifier.height(10.dp))
-                Text(state.storeName, style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(state.currentDate, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Transaction Report", style = MaterialTheme.typography.bodySmall,
-                    color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
-            }
-        }
     }
 }
 
@@ -170,7 +168,6 @@ private fun LazyListScope.ReportTransactionList(state: ReportState) {
 private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbacks: ReportCallbacks) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
         Column(Modifier.padding(16.dp)) {
-            // Filter by Wallet — inlined
             Text("Filter by Wallet", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
             Spacer(Modifier.height(8.dp))
             LazyRow(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -180,7 +177,6 @@ private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbac
                 }
             }
             Spacer(Modifier.height(12.dp))
-            // Filter by Type — inlined
             Text("Filter by Type", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
             Spacer(Modifier.height(8.dp))
             LazyRow(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
