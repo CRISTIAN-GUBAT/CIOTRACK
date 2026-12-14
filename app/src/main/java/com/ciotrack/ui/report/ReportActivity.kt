@@ -66,26 +66,7 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
         }
     ) { pv ->
         LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(6.dp)
-                            .background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
-                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
-                            Spacer(Modifier.height(10.dp))
-                            Text(state.storeName, style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                            Text(state.currentDate, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Transaction Report", style = MaterialTheme.typography.bodySmall,
-                                color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
+            item { ReportHeaderCard(state) }
             item { ReportFilterCard(state, options, callbacks) }
             item { Text("Summary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             item { ReportSummarySection(state.transactions) }
@@ -103,6 +84,28 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
                 getDeviceAddress = callbacks.getDeviceAddress
             )
         )
+    }
+}
+
+@Composable
+private fun ReportHeaderCard(state: ReportState) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(6.dp)
+                .background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
+            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
+                Spacer(Modifier.height(10.dp))
+                Text(state.storeName, style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(state.currentDate, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Transaction Report", style = MaterialTheme.typography.bodySmall,
+                    color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 
@@ -167,9 +170,25 @@ private fun LazyListScope.ReportTransactionList(state: ReportState) {
 private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbacks: ReportCallbacks) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
         Column(Modifier.padding(16.dp)) {
-            FilterChipRow("Filter by Wallet", options.walletTypes, state.selectedWallet, callbacks.onWalletSelected)
+            // Filter by Wallet — inlined
+            Text("Filter by Wallet", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(options.walletTypes) { o ->
+                    val isSel = state.selectedWallet?.let { it == o } ?: (o == "All")
+                    FilterChip(selected = isSel, onClick = { callbacks.onWalletSelected(o) }, label = { Text(o) })
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            FilterChipRow("Filter by Type", options.transactionTypes, state.selectedType, callbacks.onTypeSelected)
+            // Filter by Type — inlined
+            Text("Filter by Type", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(options.transactionTypes) { o ->
+                    val isSel = state.selectedType?.let { it == o } ?: (o == "All")
+                    FilterChip(selected = isSel, onClick = { callbacks.onTypeSelected(o) }, label = { Text(o) })
+                }
+            }
             Spacer(Modifier.height(12.dp))
             DateRangeSection(state, callbacks)
             Spacer(Modifier.height(8.dp))
@@ -213,18 +232,6 @@ private fun DateRangeSection(state: ReportState, callbacks: ReportCallbacks) {
 }
 
 @Composable
-private fun FilterChipRow(label: String, options: List<String>, sel: String?, onSel: (String) -> Unit) {
-    Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ComposeColor.Gray)
-    Spacer(Modifier.height(8.dp))
-    LazyRow(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(options) { o ->
-            val isSel = if (sel == null) o == "All" else sel == o
-            FilterChip(selected = isSel, onClick = { onSel(o) }, label = { Text(o) })
-        }
-    }
-}
-
-@Composable
 private fun RowScope.DateButton(label: String, date: Date?, df: SimpleDateFormat, onClick: () -> Unit, onClear: () -> Unit) {
     OutlinedCard(Modifier.weight(1f).clickable { onClick() }, shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = if (date != null) ComposeColor(0xFFE3F2FD) else ComposeColor.White)) {
@@ -248,40 +255,37 @@ private fun RowScope.DateButton(label: String, date: Date?, df: SimpleDateFormat
 private fun QuickDateRangeButtons(onStart: (Date?) -> Unit, onEnd: (Date?) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Today", "This Week", "This Month").forEach { label ->
-            OutlinedButton(onClick = { applyQuickRange(label, onStart, onEnd) },
-                modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp),
+            OutlinedButton(onClick = {
+                val cal = Calendar.getInstance()
+                when (label) {
+                    "Today" -> {
+                        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                        onStart(cal.time)
+                        cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
+                        onEnd(cal.time)
+                    }
+                    "This Week" -> {
+                        val e = (Calendar.getInstance().clone() as Calendar).apply {
+                            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
+                        }
+                        cal.firstDayOfWeek = Calendar.MONDAY; cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                        if (cal.after(e)) cal.add(Calendar.DAY_OF_MONTH, -7)
+                        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                        onStart(cal.time); onEnd(e.time)
+                    }
+                    "This Month" -> {
+                        cal.set(Calendar.DAY_OF_MONTH, 1)
+                        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                        onStart(cal.time)
+                        cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                        cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
+                        onEnd(cal.time)
+                    }
+                }
+            }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                 Text(label, style = MaterialTheme.typography.labelSmall)
             }
-        }
-    }
-}
-
-private fun applyQuickRange(label: String, onStart: (Date?) -> Unit, onEnd: (Date?) -> Unit) {
-    val cal = Calendar.getInstance()
-    when (label) {
-        "Today" -> {
-            cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            onStart(cal.time)
-            cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
-            onEnd(cal.time)
-        }
-        "This Week" -> {
-            val e = (Calendar.getInstance().clone() as Calendar).apply {
-                set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-            }
-            cal.firstDayOfWeek = Calendar.MONDAY; cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-            if (cal.after(e)) cal.add(Calendar.DAY_OF_MONTH, -7)
-            cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            onStart(cal.time); onEnd(e.time)
-        }
-        "This Month" -> {
-            cal.set(Calendar.DAY_OF_MONTH, 1)
-            cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-            onStart(cal.time)
-            cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
-            cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
-            onEnd(cal.time)
         }
     }
 }
