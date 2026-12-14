@@ -140,11 +140,11 @@ class AdminRepository(private val context: Context) {
         Log.e(TAG, "Unarchive user error: ${e.message}", e); Result.failure(e)
     }
 
-    // ✅ MERGED: getRegisteredUsersCount + getActiveUsersCount → getUserCount(excludeArchived)
+    // ✅ FIX: explicit return type `Result<Int>` on getUserCount — resolves "Cannot infer type T"
     @Suppress("TooGenericExceptionCaught")
     suspend fun getUserCount(excludeArchived: Boolean = false): Result<Int> = try {
         val query = supabaseClient.from("profiles")
-        val response = (if (excludeArchived)
+        val response: List<Map<String, String>> = (if (excludeArchived)
             query.select { filter { neq("role", "archived") } }
         else query.select()).decodeList<Map<String, String>>()
         Result.success(response.size)
@@ -153,6 +153,12 @@ class AdminRepository(private val context: Context) {
     } catch (e: Exception) {
         Log.e(TAG, "Get user count error: ${e.message}", e); Result.failure(e)
     }
+
+    // ✅ FIX: re-added getRegisteredUsersCount as one-line wrapper — callers unchanged
+    suspend fun getRegisteredUsersCount(): Result<Int> = getUserCount(excludeArchived = false)
+
+    // ✅ FIX: re-added getActiveUsersCount as one-line wrapper — callers unchanged
+    suspend fun getActiveUsersCount(): Result<Int> = getUserCount(excludeArchived = true)
 
     // ✅ MERGED: isUserArchived + isUserAdmin → hasRole(userId, role)
     @Suppress("TooGenericExceptionCaught")

@@ -243,7 +243,6 @@ class FeeSetupActivity : ComponentActivity() {
 @Composable
 fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
     val pc = MaterialTheme.colorScheme.primary
-    val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -263,41 +262,57 @@ fun FeeSetupScreen(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
     ) { pv ->
         Box(Modifier.fillMaxSize().padding(pv).background(MaterialTheme.colorScheme.background)) {
             when {
-                state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = pc); Spacer(Modifier.height(16.dp))
-                        Text("Loading fee tiers...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                state.feeTiers.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-                        Text("No Fee Tiers Set", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Add fee tiers to automatically calculate\nservice fees for transactions", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                        Button(onClick = callbacks.onAddClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Your First Fee Tier")
-                        }
-                    }
-                }
-                else -> Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Text("Your Fee Tiers", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("${state.feeTiers.size} tier${if (state.feeTiers.size > 1) "s" else ""} configured",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
-                    if (state.errorMessage != null) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
-                                Text(state.errorMessage, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-                        items(state.feeTiers) { tier -> FeeTierCard(tier, cf, onEdit = { callbacks.onEditClick(tier) }, onDelete = { callbacks.onDeleteClick(tier) }) }
-                        item { Spacer(Modifier.height(80.dp)) }
-                    }
+                state.isLoading -> FeeSetupLoadingState(pc)
+                state.feeTiers.isEmpty() -> FeeSetupEmptyState(callbacks.onAddClick)
+                else -> FeeSetupContent(state, callbacks)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeeSetupLoadingState(pc: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = pc); Spacer(Modifier.height(16.dp))
+            Text("Loading fee tiers...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun FeeSetupEmptyState(onAddClick: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
+            Text("No Fee Tiers Set", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Add fee tiers to automatically calculate\nservice fees for transactions", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Button(onClick = onAddClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Your First Fee Tier")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeeSetupContent(state: FeeSetupState, callbacks: FeeSetupCallbacks) {
+    val cf = remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Your Fee Tiers", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("${state.feeTiers.size} tier${if (state.feeTiers.size > 1) "s" else ""} configured",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
+        if (state.errorMessage != null) {
+            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                    Text(state.errorMessage, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            Spacer(Modifier.height(8.dp))
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+            items(state.feeTiers) { tier -> FeeTierCard(tier, cf, onEdit = { callbacks.onEditClick(tier) }, onDelete = { callbacks.onDeleteClick(tier) }) }
+            item { Spacer(Modifier.height(80.dp)) }
         }
     }
 }
