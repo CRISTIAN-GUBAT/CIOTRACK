@@ -81,10 +81,8 @@ fun TransactionDetailScreen(state: TransactionDetailState, callbacks: Transactio
             )
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
-                .verticalScroll(rememberScrollState())
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())) {
             StoreNameCard(state.storeName)
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 TransactionSummaryCard(SummaryCardContext(state, currencyFormat, isCashIn, statusColor, hasValidDate, formattedDate))
@@ -117,8 +115,7 @@ private fun StoreNameCard(storeName: String) {
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Store", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
             Text(storeName.takeIf { it.isNotEmpty() } ?: "MyStore",
@@ -130,86 +127,104 @@ private fun StoreNameCard(storeName: String) {
 
 @Composable
 private fun TransactionSummaryCard(ctx: SummaryCardContext) {
-    val totalAmount = ctx.state.amount + ctx.state.serviceFee
-    val hasDiscount = ctx.state.discountPercent > 0 && ctx.state.originalFee > 0
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (ctx.isCashIn) "Cash In" else "Cash Out", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
-                Surface(shape = RoundedCornerShape(12.dp), color = ctx.statusColor.copy(alpha = 0.15f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(ctx.statusColor))
-                        Text(ctx.state.status.replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() },
-                            style = MaterialTheme.typography.bodySmall, color = ctx.statusColor, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Text("REF:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
-                Text(ctx.state.referenceNumber, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            if (ctx.hasValidDate && ctx.formattedDate.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Receipt Date: ${ctx.formattedDate}", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Amount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(ctx.currencyFormat.format(ctx.state.amount), style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            }
-            if (ctx.state.serviceFee > 0 || hasDiscount) {
-                Spacer(Modifier.height(4.dp))
-                if (hasDiscount) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Original Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(ctx.currencyFormat.format(ctx.state.originalFee), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFC62828))
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Discount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${String.format(Locale.US, "%.0f", ctx.state.discountPercent)}% (-${ctx.currencyFormat.format(ctx.state.originalFee - ctx.state.serviceFee)})",
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF2E7D32))
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (ctx.state.discountPercent >= 100) "Service Fee (100% off)" else "Service Fee (After Discount)",
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(ctx.currencyFormat.format(ctx.state.serviceFee), style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Service Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(ctx.currencyFormat.format(ctx.state.serviceFee), style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Total Amount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(ctx.currencyFormat.format(totalAmount), style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            SummaryCardHeader(ctx)
+            SummaryCardReference(ctx)
+            if (ctx.hasValidDate && ctx.formattedDate.isNotEmpty()) SummaryCardDate(ctx)
+            SummaryCardAmounts(ctx)
+        }
+    }
+}
+
+@Composable
+private fun SummaryCardHeader(ctx: SummaryCardContext) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(if (ctx.isCashIn) "Cash In" else "Cash Out", style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold, color = if (ctx.isCashIn) Color(0xFF2E7D32) else Color(0xFFC62828))
+        Surface(shape = RoundedCornerShape(12.dp), color = ctx.statusColor.copy(alpha = 0.15f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(ctx.statusColor))
+                Text(ctx.state.status.replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() },
+                    style = MaterialTheme.typography.bodySmall, color = ctx.statusColor, fontWeight = FontWeight.Medium)
             }
         }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun SummaryCardReference(ctx: SummaryCardContext) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text("REF:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+        Text(ctx.state.referenceNumber, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun SummaryCardDate(ctx: SummaryCardContext) {
+    Row(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Receipt Date: ${ctx.formattedDate}", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun SummaryCardAmounts(ctx: SummaryCardContext) {
+    val totalAmount = ctx.state.amount + ctx.state.serviceFee
+    val hasDiscount = ctx.state.discountPercent > 0 && ctx.state.originalFee > 0
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Amount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(ctx.currencyFormat.format(ctx.state.amount), style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+    }
+    if (ctx.state.serviceFee > 0 || hasDiscount) {
+        Spacer(Modifier.height(4.dp))
+        if (hasDiscount) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Original Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(ctx.currencyFormat.format(ctx.state.originalFee), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFC62828))
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Discount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${String.format(Locale.US, "%.0f", ctx.state.discountPercent)}% (-${ctx.currencyFormat.format(ctx.state.originalFee - ctx.state.serviceFee)})",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF2E7D32))
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (ctx.state.discountPercent >= 100) "Service Fee (100% off)" else "Service Fee (After Discount)",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(ctx.currencyFormat.format(ctx.state.serviceFee), style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Service Fee", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(ctx.currencyFormat.format(ctx.state.serviceFee), style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Total Amount", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(ctx.currencyFormat.format(totalAmount), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
     }
 }
 
@@ -301,7 +316,7 @@ private fun SignatureCard(state: TransactionDetailState, callbacks: TransactionD
                     TextButton(onClick = callbacks.onSignatureClick,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text("Add Signature", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
@@ -374,9 +389,9 @@ private fun PrintButton(state: TransactionDetailState, callbacks: TransactionDet
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
         if (state.isPrinting) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(8.dp)); Text("Printing...")
+            Spacer(modifier = Modifier.width(8.dp)); Text("Printing...")
         } else {
-            Icon(Icons.Default.Print, null); Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.Print, null); Spacer(modifier = Modifier.width(8.dp))
             Text(if (state.hasSignature) "Print Receipt" else "Signature Required to Print")
         }
     }
@@ -388,7 +403,7 @@ private fun BackButton(onBackClick: () -> Unit) {
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Spacer(Modifier.width(8.dp)); Text("Back")
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Spacer(modifier = Modifier.width(8.dp)); Text("Back")
     }
 }
 

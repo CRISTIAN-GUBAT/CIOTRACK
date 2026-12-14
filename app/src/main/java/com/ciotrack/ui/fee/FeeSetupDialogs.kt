@@ -144,10 +144,7 @@ fun FeeTierCard(tier: FeeSetup, currencyFormat: NumberFormat, onEdit: () -> Unit
 @Composable
 fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val pc = MaterialTheme.colorScheme.primary
-    val oc = MaterialTheme.colorScheme.outline
     val onSV = MaterialTheme.colorScheme.onSurfaceVariant
-    val orange = Color(0xFFFF6F00)
-    val green = Color(0xFF2E7D32)
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth().heightIn(max = 650.dp),
@@ -162,83 +159,7 @@ fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Un
                 }
             }
         },
-        text = {
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                OutlinedTextField(value = config.form.minAmount,
-                    onValueChange = { onFormChange(config.form.copy(minAmount = filterNonZeroPositiveAmount(it))) },
-                    label = { Text("Minimum Amount (₱)") }, placeholder = { Text("e.g., 1.00") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = pc, modifier = Modifier.size(20.dp)) })
-                OutlinedTextField(value = config.form.maxAmount,
-                    onValueChange = { onFormChange(config.form.copy(maxAmount = filterNonZeroPositiveAmount(it))) },
-                    label = { Text("Maximum Amount (₱)") }, placeholder = { Text("e.g., 100.00") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingDown, null, tint = pc, modifier = Modifier.size(20.dp)) })
-                OutlinedTextField(value = config.form.feeAmount,
-                    onValueChange = { onFormChange(config.form.copy(feeAmount = filterDecimalNumbers(it))) },
-                    label = { Text("Fee Amount (₱)") }, placeholder = { Text("e.g., 5.00") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
-                    leadingIcon = { Icon(Icons.Default.AttachMoney, null, tint = pc, modifier = Modifier.size(20.dp)) })
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    border = if (config.form.discountEnabled) BorderStroke(2.dp, orange) else null,
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Enable Discount", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                                color = if (config.form.discountEnabled) orange else onSV)
-                            Text(if (config.form.discountEnabled) "Discount will be applied" else "No discount applied", style = MaterialTheme.typography.bodySmall, color = onSV)
-                        }
-                        Switch(checked = config.form.discountEnabled, onCheckedChange = { onFormChange(config.form.copy(discountEnabled = it)) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = orange, checkedTrackColor = orange.copy(alpha = 0.5f)),
-                            modifier = Modifier.size(48.dp))
-                    }
-                }
-                if (config.form.discountEnabled) {
-                    OutlinedTextField(value = config.form.discountPercent,
-                        onValueChange = { onFormChange(config.form.copy(discountPercent = filterPercentageUpTo100(it))) },
-                        label = { Text("Discount (%)") }, placeholder = { Text("e.g., 10 (0% to 100%)") },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = orange, unfocusedBorderColor = oc, focusedLabelColor = orange),
-                        leadingIcon = { Icon(Icons.Default.Percent, null, tint = orange, modifier = Modifier.size(20.dp)) })
-                    val cur = config.form.feeAmount.toDoubleOrNull() ?: 0.0
-                    val disc = config.form.discountPercent.toDoubleOrNull() ?: 0.0
-                    if (disc > 0 && disc <= 100 && config.form.feeAmount.isNotEmpty()) {
-                        val finalFee = cur - (cur * disc / 100.0)
-                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = green.copy(alpha = 0.15f))) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Discount Calculation Preview", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = green)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column { Text("Original", style = MaterialTheme.typography.bodySmall, color = onSV)
-                                        Text("₱${String.format(Locale.US, "%,.2f", cur)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFFC62828)) }
-                                    Column { Text("Discount", style = MaterialTheme.typography.bodySmall, color = onSV)
-                                        Text("${String.format(Locale.US, "%.0f", disc)}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = orange) }
-                                    Column { Text("Final", style = MaterialTheme.typography.bodySmall, color = onSV)
-                                        Text("₱${String.format(Locale.US, "%,.2f", finalFee)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = green) }
-                                }
-                                Text("You save: ₱${String.format(Locale.US, "%,.2f", cur - finalFee)}", style = MaterialTheme.typography.bodySmall, color = green, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                }
-                if (config.errorMessage != null) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
-                            Text(config.errorMessage, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        },
+        text = { FeeTierFormFields(config, onFormChange) },
         confirmButton = {
             Button(onClick = onConfirm,
                 enabled = !config.isLoading && config.form.minAmount.isNotEmpty() && config.form.maxAmount.isNotEmpty() && config.form.feeAmount.isNotEmpty(),
@@ -250,4 +171,99 @@ fun FeeTierDialog(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Un
         },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) { Text("Cancel", color = onSV, fontWeight = FontWeight.Medium) } }
     )
+}
+
+@Composable
+private fun FeeTierFormFields(config: FeeTierDialogConfig, onFormChange: (FeeTierForm) -> Unit) {
+    val pc = MaterialTheme.colorScheme.primary
+    val oc = MaterialTheme.colorScheme.outline
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        OutlinedTextField(value = config.form.minAmount,
+            onValueChange = { onFormChange(config.form.copy(minAmount = filterNonZeroPositiveAmount(it))) },
+            label = { Text("Minimum Amount (₱)") }, placeholder = { Text("e.g., 1.00") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = pc, modifier = Modifier.size(20.dp)) })
+        OutlinedTextField(value = config.form.maxAmount,
+            onValueChange = { onFormChange(config.form.copy(maxAmount = filterNonZeroPositiveAmount(it))) },
+            label = { Text("Maximum Amount (₱)") }, placeholder = { Text("e.g., 100.00") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.TrendingDown, null, tint = pc, modifier = Modifier.size(20.dp)) })
+        OutlinedTextField(value = config.form.feeAmount,
+            onValueChange = { onFormChange(config.form.copy(feeAmount = filterDecimalNumbers(it))) },
+            label = { Text("Fee Amount (₱)") }, placeholder = { Text("e.g., 5.00") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = pc, unfocusedBorderColor = oc, focusedLabelColor = pc),
+            leadingIcon = { Icon(Icons.Default.AttachMoney, null, tint = pc, modifier = Modifier.size(20.dp)) })
+        FeeDiscountSection(config.form, onFormChange)
+        if (config.errorMessage != null) {
+            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                    Text(config.errorMessage, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeeDiscountSection(form: FeeTierForm, onFormChange: (FeeTierForm) -> Unit) {
+    val onSV = MaterialTheme.colorScheme.onSurfaceVariant
+    val oc = MaterialTheme.colorScheme.outline
+    val orange = Color(0xFFFF6F00)
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = if (form.discountEnabled) BorderStroke(2.dp, orange) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Enable Discount", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    color = if (form.discountEnabled) orange else onSV)
+                Text(if (form.discountEnabled) "Discount will be applied" else "No discount applied", style = MaterialTheme.typography.bodySmall, color = onSV)
+            }
+            Switch(checked = form.discountEnabled, onCheckedChange = { onFormChange(form.copy(discountEnabled = it)) },
+                colors = SwitchDefaults.colors(checkedThumbColor = orange, checkedTrackColor = orange.copy(alpha = 0.5f)),
+                modifier = Modifier.size(48.dp))
+        }
+    }
+    if (!form.discountEnabled) return
+    OutlinedTextField(value = form.discountPercent,
+        onValueChange = { onFormChange(form.copy(discountPercent = filterPercentageUpTo100(it))) },
+        label = { Text("Discount (%)") }, placeholder = { Text("e.g., 10 (0% to 100%)") },
+        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = orange, unfocusedBorderColor = oc, focusedLabelColor = orange),
+        leadingIcon = { Icon(Icons.Default.Percent, null, tint = orange, modifier = Modifier.size(20.dp)) })
+    DiscountPreviewCard(form, onSV)
+}
+
+@Composable
+private fun DiscountPreviewCard(form: FeeTierForm, onSV: Color) {
+    val orange = Color(0xFFFF6F00)
+    val green = Color(0xFF2E7D32)
+    if (form.discountPercent.isEmpty() || form.feeAmount.isEmpty()) return
+    val cur = form.feeAmount.toDoubleOrNull() ?: 0.0
+    val disc = form.discountPercent.toDoubleOrNull() ?: 0.0
+    if (disc <= 0 || disc > 100) return
+    val finalFee = cur - (cur * disc / 100.0)
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = green.copy(alpha = 0.15f))) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Discount Calculation Preview", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = green)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column { Text("Original", style = MaterialTheme.typography.bodySmall, color = onSV)
+                    Text("₱${String.format(Locale.US, "%,.2f", cur)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFFC62828)) }
+                Column { Text("Discount", style = MaterialTheme.typography.bodySmall, color = onSV)
+                    Text("${String.format(Locale.US, "%.0f", disc)}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = orange) }
+                Column { Text("Final", style = MaterialTheme.typography.bodySmall, color = onSV)
+                    Text("₱${String.format(Locale.US, "%,.2f", finalFee)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = green) }
+            }
+            Text("You save: ₱${String.format(Locale.US, "%,.2f", cur - finalFee)}", style = MaterialTheme.typography.bodySmall, color = green, fontWeight = FontWeight.Medium)
+        }
+    }
 }
