@@ -45,26 +45,28 @@ private data class PrinterDialogCallbacks(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun ReportTopBar(onBackClick: () -> Unit) {
+    CenterAlignedTopAppBar(
+        title = { Text("Sales Report", fontWeight = FontWeight.Bold) },
+        navigationIcon = {
+            OutlinedButton(onClick = onBackClick, shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, ComposeColor.White),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ComposeColor.White),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(start = 8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp)); Text("Back", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        },
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+            containerColor = ComposeColor(0xFF1A73E8), titleContentColor = ComposeColor.White,
+            navigationIconContentColor = ComposeColor.White))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: ReportOptions) {
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Sales Report", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    OutlinedButton(onClick = callbacks.onBackClick, shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, ComposeColor.White),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ComposeColor.White),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.padding(start = 8.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp)); Text("Back", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = ComposeColor(0xFF1A73E8), titleContentColor = ComposeColor.White,
-                    navigationIconContentColor = ComposeColor.White))
-        }
-    ) { pv ->
+    Scaffold(topBar = { ReportTopBar(callbacks.onBackClick) }) { pv ->
         LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Inlined ReportHeaderCard
             item {
@@ -196,7 +198,23 @@ private fun ReportFilterCard(state: ReportState, options: ReportOptions, callbac
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             }
             Spacer(Modifier.height(12.dp))
-            ExportPdfButton(state.isExportingPDF, state.transactions.isNotEmpty(), callbacks.onExportPDF)
+            Button(onClick = callbacks.onExportPDF, enabled = !state.isExportingPDF && state.transactions.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ComposeColor(0xFFDC3545), contentColor = ComposeColor.White,
+                    disabledContainerColor = ComposeColor(0xFF6C757D),
+                    disabledContentColor = ComposeColor.White.copy(alpha = 0.5f))) {
+                if (state.isExportingPDF) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = ComposeColor.White, strokeWidth = 2.dp)
+                        Text("Generating PDF...", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    }
+                } else {
+                    Icon(Icons.Default.PictureAsPdf, "Export PDF", modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export PDF Report", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -282,27 +300,6 @@ private fun QuickDateRangeButtons(onStart: (Date?) -> Unit, onEnd: (Date?) -> Un
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                 Text(label, style = MaterialTheme.typography.labelSmall)
             }
-        }
-    }
-}
-
-@Composable
-private fun ExportPdfButton(isExportingPDF: Boolean, enabled: Boolean, onExportPDF: () -> Unit) {
-    Button(onClick = onExportPDF, enabled = !isExportingPDF && enabled,
-        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = ComposeColor(0xFFDC3545), contentColor = ComposeColor.White,
-            disabledContainerColor = ComposeColor(0xFF6C757D),
-            disabledContentColor = ComposeColor.White.copy(alpha = 0.5f))) {
-        if (isExportingPDF) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = ComposeColor.White, strokeWidth = 2.dp)
-                Text("Generating PDF...", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            }
-        } else {
-            Icon(Icons.Default.PictureAsPdf, "Export PDF", modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Export PDF Report", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
