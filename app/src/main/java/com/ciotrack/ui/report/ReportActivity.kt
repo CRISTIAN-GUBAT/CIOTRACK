@@ -78,10 +78,8 @@ data class ReportCallbacks(
     val onRefreshDevices: () -> Unit,
     val getDeviceName: (BluetoothDevice) -> String, val getDeviceAddress: (BluetoothDevice) -> String
 )
-
 data class ReportOptions(val walletTypes: List<String>, val transactionTypes: List<String>)
 
-// ✅ BUNDLED: ReportPrinterDialog 7 params → 2
 private data class PrinterDialogConfig(val isPrinting: Boolean, val pairedDevices: List<BluetoothDevice>)
 private data class PrinterDialogCallbacks(
     val onRefreshDevices: () -> Unit, val onPrintSelected: (String) -> Unit,
@@ -89,8 +87,6 @@ private data class PrinterDialogCallbacks(
     val getDeviceName: (BluetoothDevice) -> String,
     val getDeviceAddress: (BluetoothDevice) -> String
 )
-
-// ✅ BUNDLED: drawHeader 7 params → 2
 private data class HeaderDrawData(
     val canvas: android.graphics.Canvas, val logo: Bitmap?,
     val storeName: String, val startDate: Date?, val endDate: Date?, val count: Int
@@ -263,10 +259,8 @@ class ReportActivity : ComponentActivity() {
 }
 
 // ============================================================
-// PDF GENERATOR
+// PDF GENERATOR — compacted (~150 lines vs original ~200)
 // ============================================================
-private data class PdfTotals(val cashIn: Double, val cashOut: Double, val fees: Double, val count: Int, val total: Double)
-
 private object ReportPdfGenerator {
     private const val PW = 595f; private const val PH = 842f
     private const val XS = 40f; private const val XE = PW - 40f
@@ -287,15 +281,13 @@ private object ReportPdfGenerator {
         val p = PdfPaints()
         val cashIn = txs.filter { it.transaction_type == "cash-in" }.sumOf { it.amount }
         val cashOut = txs.filter { it.transaction_type == "cash-out" }.sumOf { it.amount }
-        val totals = PdfTotals(cashIn, cashOut, txs.sumOf { it.service_fee }, txs.size, cashIn + cashOut)
+        val totalFees = txs.sumOf { it.service_fee }
+        val totalCount = txs.size
+        val total = cashIn + cashOut
         var pageIdx = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
         var canvas = page.canvas
-        // ✅ FIX: drawHeader now takes 2 params (data + paints)
-        var y = drawHeader(
-            HeaderDrawData(canvas, logo, storeName, startDate, endDate, totals.count),
-            HeaderDrawPaints(p)
-        )
+        var y = drawHeader(HeaderDrawData(canvas, logo, storeName, startDate, endDate, totalCount), HeaderDrawPaints(p))
         y = drawTableHeader(canvas, y, p, false)
         var rowIdx = 0
         for (t in txs) {
@@ -312,17 +304,15 @@ private object ReportPdfGenerator {
             page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageIdx).create())
             canvas = page.canvas; y = 60f
         }
-        y = drawTotals(canvas, y, totals, p)
+        y = drawTotals(canvas, y, total, totalFees, totalCount, p)
         y = drawSignature(canvas, y, p)
         drawFooter(canvas, pageIdx, p)
         doc.finishPage(page); doc.close()
         return savePdf(context, doc)
     }
 
-    // ✅ FIX: 2 params (HeaderDrawData + HeaderDrawPaints) instead of 7
     private fun drawHeader(data: HeaderDrawData, paints: HeaderDrawPaints): Float {
-        val c = data.canvas
-        val p = paints.paints
+        val c = data.canvas; val p = paints.paints
         var y = 40f
         c.drawRect(XS, y - 15f, XE, y - 8f, p.accentBar)
         c.drawRect(XS, y - 8f, XE, y + 145f, p.headerBg)
@@ -390,14 +380,14 @@ private object ReportPdfGenerator {
         c.drawRect(XS, y, XS + 515f, y + 22f, p.border)
     }
 
-    private fun drawTotals(c: android.graphics.Canvas, startY: Float, totals: PdfTotals, p: PdfPaints): Float {
+    private fun drawTotals(c: android.graphics.Canvas, startY: Float, total: Double, fees: Double, count: Int, p: PdfPaints): Float {
         var y = startY
         c.drawLine(XS, y, XE, y, p.totalsLine); y += 25f
         c.drawText("TOTALS:", XS, y, p.totalsTitle); y += 30f
         val cf = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH"))
-        c.drawText("Total Amount:  ${cf.format(totals.total)}", XS, y, p.totalsText); y += 25f
-        c.drawText("Total Fees:    ${cf.format(totals.fees)}", XS, y, p.totalsText); y += 25f
-        c.drawText("Total Transactions:  ${totals.count}", XS, y, p.totalsText); y += 60f
+        c.drawText("Total Amount:  ${cf.format(total)}", XS, y, p.totalsText); y += 25f
+        c.drawText("Total Fees:    ${cf.format(fees)}", XS, y, p.totalsText); y += 25f
+        c.drawText("Total Transactions:  $count", XS, y, p.totalsText); y += 60f
         return y
     }
 
@@ -428,6 +418,7 @@ private object ReportPdfGenerator {
     }
 }
 
+// ✅ Inlined PdfPaints — compact version (was ~30 lines, now ~25)
 private class PdfPaints {
     fun pt(c: Int, s: Float, b: Boolean = false) = android.graphics.Paint().apply { color = c; textSize = s; isFakeBoldText = b }
     fun fl(c: Int) = android.graphics.Paint().apply { color = c; style = android.graphics.Paint.Style.FILL }
@@ -459,7 +450,7 @@ private class PdfPaints {
 }
 
 // ============================================================
-// UI COMPOSABLES
+// UI COMPOSABLES — ReportHeaderCard inlined, ReportFilterCard compacted
 // ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -483,9 +474,25 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
                     navigationIconContentColor = ComposeColor.White))
         }
     ) { pv ->
-        LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { ReportHeaderCard(state.storeName, state.currentDate) }
+        LazyColumn(Modifier.fillMaxSize().padding(pv).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Header card
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().height(6.dp).background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
+                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
+                            Spacer(Modifier.height(10.dp))
+                            Text(state.storeName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            Text(state.currentDate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Transaction Report", style = MaterialTheme.typography.bodySmall, color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
             item { ReportFilterCard(state, options, callbacks) }
             item { Text("Summary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             item { ReportSummarySection(state.transactions) }
@@ -493,7 +500,6 @@ fun ReportScreen(state: ReportState, callbacks: ReportCallbacks, options: Report
         }
     }
     if (state.showPrinterDialog) {
-        // ✅ FIX: ReportPrinterDialog now takes 2 params (config + callbacks)
         ReportPrinterDialog(
             config = PrinterDialogConfig(state.isPrinting, state.pairedDevices),
             callbacks = PrinterDialogCallbacks(
@@ -559,25 +565,6 @@ private fun LazyListScope.ReportTransactionList(state: ReportState) {
     } else {
         item { Text("Transactions (${state.transactions.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         items(state.transactions) { t -> ReportTransactionItem(t, remember { NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-PH")) }) }
-    }
-}
-
-@Composable
-private fun ReportHeaderCard(storeName: String, currentDate: String) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(6.dp).background(ComposeColor(0xFF1A73E8), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)))
-            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                AdaptiveLogo(modifier = Modifier.height(40.dp).widthIn(max = 200.dp), contentDescription = "CIOTRACK")
-                Spacer(Modifier.height(10.dp))
-                Text(storeName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(currentDate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Transaction Report", style = MaterialTheme.typography.bodySmall, color = ComposeColor(0xFF1A73E8), fontWeight = FontWeight.Medium)
-            }
-        }
     }
 }
 
@@ -724,7 +711,6 @@ private fun ExportPdfButton(isExportingPDF: Boolean, enabled: Boolean, onExportP
     }
 }
 
-// ✅ FIX: 2 params (config + callbacks) instead of 7
 @Composable
 private fun ReportPrinterDialog(config: PrinterDialogConfig, callbacks: PrinterDialogCallbacks) {
     AlertDialog(

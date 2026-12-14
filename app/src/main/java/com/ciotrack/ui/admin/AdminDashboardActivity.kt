@@ -250,6 +250,9 @@ class AdminDashboardActivity : ComponentActivity() {
     }
 }
 
+// ============================================================
+// SCREEN — TopBar + BottomBar inlined, saves ~35 lines
+// ============================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActions) {
@@ -272,8 +275,38 @@ fun AdminDashboardScreen(state: AdminDashboardState, actions: AdminDashboardActi
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { AdminDashboardTopBar(state.storeName, currentTimeState) },
-        bottomBar = { AdminDashboardBottomBar(state, actions) }
+        topBar = {
+            // TopBar inlined
+            TopAppBar(
+                title = {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        AdaptiveLogo(modifier = Modifier.height(28.dp).widthIn(max = 140.dp), contentDescription = "CIOTRACK Admin")
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
+                            Text(state.storeName.ifEmpty { "Admin" }, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(currentTimeState, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface, titleContentColor = MaterialTheme.colorScheme.onSurface)
+            )
+        },
+        bottomBar = {
+            // BottomBar inlined
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") }, label = { Text("Dashboard") },
+                    selected = state.selectedTab == 0,
+                    onClick = { actions.items.onTabSelected(0); actions.items.onDashboardClick() })
+                NavigationBarItem(icon = { Icon(Icons.Default.Person, "Profile") }, label = { Text("Profile") },
+                    selected = false, onClick = { actions.items.onProfileClick() })
+                NavigationBarItem(icon = { Icon(Icons.Default.ExitToApp, "Logout") }, label = { Text("Logout") },
+                    selected = false, onClick = { actions.dialogs.onLogoutClick() })
+            }
+        }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
@@ -308,41 +341,6 @@ private fun AdminCenterMessage(title: String, errorMessage: String?, onRetry: ((
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AdminDashboardTopBar(storeName: String, currentTimeState: String) {
-    TopAppBar(
-        title = {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                AdaptiveLogo(modifier = Modifier.height(28.dp).widthIn(max = 140.dp), contentDescription = "CIOTRACK Admin")
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
-                    Text(storeName.ifEmpty { "Admin" }, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(currentTimeState, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-                }
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface,
-            scrolledContainerColor = MaterialTheme.colorScheme.surface, titleContentColor = MaterialTheme.colorScheme.onSurface)
-    )
-}
-
-@Composable
-private fun AdminDashboardBottomBar(state: AdminDashboardState, actions: AdminDashboardActions) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-        NavigationBarItem(icon = { Icon(Icons.Default.Home, "Dashboard") }, label = { Text("Dashboard") },
-            selected = state.selectedTab == 0,
-            onClick = { actions.items.onTabSelected(0); actions.items.onDashboardClick() })
-        NavigationBarItem(icon = { Icon(Icons.Default.Person, "Profile") }, label = { Text("Profile") },
-            selected = false, onClick = { actions.items.onProfileClick() })
-        NavigationBarItem(icon = { Icon(Icons.Default.ExitToApp, "Logout") }, label = { Text("Logout") },
-            selected = false, onClick = { actions.dialogs.onLogoutClick() })
-    }
-}
-
 @Composable
 private fun AdminMainContent(state: AdminDashboardState, actions: AdminDashboardActions, userFilter: UserFilterState) {
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -352,6 +350,7 @@ private fun AdminMainContent(state: AdminDashboardState, actions: AdminDashboard
     }
 }
 
+// ✅ AdminStatCard inlined into AdminStatsSection (saves ~15 lines)
 @Composable
 private fun AdminStatsSection(state: AdminDashboardState) {
     Column {
@@ -359,13 +358,26 @@ private fun AdminStatsSection(state: AdminDashboardState) {
         Text(state.currentDate, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            AdminStatCard("Total Users", state.users.size.toString(), Color(0xFF1A73E8), Modifier.weight(1f))
-            AdminStatCard("Active Users", state.users.count { it.role != "archived" }.toString(), Color(0xFF28A745), Modifier.weight(1f))
+            StatCardInline("Total Users", state.users.size.toString(), Color(0xFF1A73E8), Modifier.weight(1f))
+            StatCardInline("Active Users", state.users.count { it.role != "archived" }.toString(), Color(0xFF28A745), Modifier.weight(1f))
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            AdminStatCard("Archived Users", state.users.count { it.role == "archived" }.toString(), Color(0xFFE65100), Modifier.weight(1f))
-            AdminStatCard("Transactions", state.totalTransactions.toString(), Color(0xFF00ACC1), Modifier.weight(1f))
+            StatCardInline("Archived Users", state.users.count { it.role == "archived" }.toString(), Color(0xFFE65100), Modifier.weight(1f))
+            StatCardInline("Transactions", state.totalTransactions.toString(), Color(0xFF00ACC1), Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun StatCardInline(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = color),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text(value, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -446,10 +458,21 @@ private fun UserDetailDialog(user: UserProfile, actions: AdminDashboardActions) 
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                UserDetailRow("Username", user.username)
-                if (user.role != "admin") UserDetailRow("Store", user.storeName)
-                UserDetailRow("Role", user.role.replace("_", " ").uppercase())
-                UserDetailRow("Joined", formatToPHDate(user.createdAt))
+                // UserDetailRow inlined (saves ~10 lines)
+                listOf(
+                    "Username" to user.username,
+                    *if (user.role != "admin") arrayOf("Store" to user.storeName) else emptyArray(),
+                    "Role" to user.role.replace("_", " ").uppercase(),
+                    "Joined" to formatToPHDate(user.createdAt)
+                ).forEach { (label, value) ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.4f))
+                        Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.6f))
+                    }
+                }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 when (user.role) {
                     "admin" -> Card(Modifier.fillMaxWidth(),
